@@ -1597,3 +1597,476 @@ class JourneyLandingTests(TestCase):
         resp = self.client.get(reverse('journey'), {'player': player.id})
         self.assertContains(resp, 'class="journey-hero"')
         self.assertNotContains(resp, 'class="journey-hero is-landing"')
+
+
+# --- Elo -----------------------------------------------------------------------
+
+from main import elo as _elo
+from main.models import (EloSeedOverride as _EloSeedOverride, EloTier as _EloTier,
+                         PlayerRating as _PlayerRating, RankingListEntry as _RankingListEntry,
+                         SetRating as _SetRating)
+
+
+class EloMathTests(SimpleTestCase):
+    def test_expected_score_is_even_for_equal_ratings_and_symmetric(self):
+        self.assertAlmostEqual(_elo.expected_score(1500, 1500), 0.5)
+        self.assertAlmostEqual(_elo.expected_score(1900, 1500) + _elo.expected_score(1500, 1900), 1.0)
+        # A 400-point gap is 10:1 odds.
+        self.assertAlmostEqual(_elo.expected_score(1900, 1500), 10 / 11)
+
+    def test_margin_rewards_sweeps_and_is_neutral_on_odd_scores(self):
+        m = _elo.margin_multiplier
+        self.assertLess(m(3, 2), m(2, 1))
+        self.assertLess(m(2, 1), m(3, 1))
+        self.assertLess(m(3, 1), m(3, 0))
+        self.assertEqual(m(2, 0), m(3, 0))
+        self.assertAlmostEqual(m(2, 1), 1.0)
+        for odd in ((1, 0), (0, 3), (1, 1), (0, 0), (None, 2), (3, -1)):
+            self.assertEqual(m(*odd), 1.0, odd)
+
+    def test_provisional_boost_fades_to_one(self):
+        self.assertAlmostEqual(_elo.provisional_multiplier(0), 1 + _elo.PROVISIONAL_BOOST)
+        self.assertAlmostEqual(_elo.provisional_multiplier(_elo.PROVISIONAL_SETS), 1.0)
+        self.assertAlmostEqual(_elo.provisional_multiplier(500), 1.0)
+
+    def test_parse_rank(self):
+        self.assertEqual(_elo.parse_rank('12'), 12)
+        self.assertEqual(_elo.parse_rank('=7'), 7)
+        self.assertIsNone(_elo.parse_rank('HM'))
+        self.assertIsNone(_elo.parse_rank(''))
+
+    def test_seed_from_rank_decreases_with_rank(self):
+        self.assertGreater(_elo.seed_from_rank(1), _elo.seed_from_rank(10))
+        self.assertGreater(_elo.seed_from_rank(100), _elo.DEFAULT_RATING)
+
+    def test_tier_precedence(self):
+        tiers = [_EloTier(name=str(mn), min_entrants=mn, k_multiplier=k)
+                 for mn, k in ((0, 1.0), (16, 1.1), (33, 1.25), (65, 1.5), (400, 1.75))]
+        f = _elo.tournament_k_multiplier
+        self.assertEqual(f(8, None, None, tiers), 1.0)
+        self.assertEqual(f(16, None, None, tiers), 1.1)
+        self.assertEqual(f(64, None, None, tiers), 1.25)
+        self.assertEqual(f(1000, None, None, tiers), 1.75)
+        self.assertEqual(f(None, None, None, tiers), 1.0)
+        # An assigned tier beats entrant count; an explicit multiplier beats both.
+        self.assertEqual(f(20, tiers[4], None, tiers), 1.75)
+        self.assertEqual(f(20, tiers[4], 0.6, tiers), 0.6)
+        self.assertEqual(f(20, None, None, []), 1.0)
+
+
+class EloEngineTests(SimpleTestCase):
+    def _set(self, sid, p1, p2, winner, s1=2, s2=0, k=1.0):
+        return _elo.SetInput(sid, _dt.date(2025, 1, 1), p1, p2, winner, s1, s2, k)
+
+    def test_equal_k_update_is_zero_sum(self):
+        o = _elo.Engine().play(self._set(1, 1, 2, 1))
+        self.assertAlmostEqual((o.p1_after - o.p1_before) + (o.p2_after - o.p2_before), 0.0)
+        self.assertGreater(o.p1_after, o.p1_before)
+
+    def test_major_and_sweep_move_ratings_more(self):
+        def gain(**kw):
+            return _elo.Engine().play(self._set(1, 1, 2, 1, **kw)).p1_after - _elo.DEFAULT_RATING
+        self.assertGreater(gain(k=1.75), gain(k=1.0))
+        self.assertGreater(gain(s1=3, s2=0), gain(s1=3, s2=2))
+
+    def test_upset_moves_more_than_expected_win(self):
+        seeds = {1: _elo.Seed(2500, 'test', provisional_credit=999)}
+        fav = _elo.Engine(seeds=dict(seeds)).play(self._set(1, 1, 2, 1))
+        upset = _elo.Engine(seeds=dict(seeds)).play(self._set(1, 1, 2, 2))
+        self.assertLess(fav.p1_after - fav.p1_before, upset.p1_before - upset.p1_after)
+
+    def test_seeded_player_starts_from_seed_with_less_provisional_k(self):
+        o = _elo.Engine(seeds={1: _elo.Seed(2800, 'SSBMRank #10')}).play(self._set(1, 1, 2, 2))
+        self.assertEqual(o.p1_before, 2800)
+        # Seeded player 1 loses less than unseeded player 2 gains.
+        self.assertLess(o.p1_before - o.p1_after, o.p2_after - o.p2_before)
+
+    def test_unratable_and_excluded_sets_are_skipped(self):
+        e = _elo.Engine()
+        self.assertIsNone(e.play(self._set(1, 1, 1, 1)))        # same player
+        self.assertIsNone(e.play(self._set(2, 1, 2, 99)))       # winner not in set
+        self.assertIsNone(e.play(self._set(3, 1, None, 1)))
+        self.assertIsNone(e.play(self._set(4, 1, 2, 1, k=0)))   # tournament excluded
+        self.assertEqual(e.players, {})
+
+    def test_choose_seed_rank_prefers_latest_prior_list_and_limits_lookahead(self):
+        d = _dt.date
+        entries = [(d(2023, 12, 17), 30, 'A'), (d(2024, 12, 15), 12, 'B'), (d(2025, 12, 14), 5, 'C')]
+        self.assertEqual(_elo.choose_seed_rank(d(2025, 3, 1), entries), (12, 'B'))
+        self.assertEqual(_elo.choose_seed_rank(d(2023, 6, 1), entries), (30, 'A'))
+        # First seen long before any list: don't seed from a much later one.
+        self.assertIsNone(_elo.choose_seed_rank(d(2021, 1, 1), entries))
+
+    def test_spearman(self):
+        self.assertAlmostEqual(_elo.spearman([1, 2, 3, 4], [10, 20, 30, 40]), 1.0)
+        self.assertAlmostEqual(_elo.spearman([1, 2, 3, 4], [40, 30, 20, 10]), -1.0)
+        self.assertIsNone(_elo.spearman([1, 2], [1, 2]))
+
+
+class EloRecomputeTests(TestCase):
+    """The rebuild reads only PR-eligible sets and is repeatable."""
+
+    def setUp(self):
+        for name, mn, k in (('Small weekly', 0, 1.0), ('Large weekly', 16, 1.1), ('Major', 400, 1.75)):
+            _EloTier.objects.create(name=name, min_entrants=mn, k_multiplier=k)
+        self.a = Player.objects.create(id=1, name='A')
+        self.b = Player.objects.create(id=2, name='B')
+        self.c = Player.objects.create(id=3, name='C')
+        self.weekly = Tournament.objects.create(id=10, name='Weekly', date=_dt.date(2025, 3, 1), entrant_count=12)
+        self.major = Tournament.objects.create(id=11, name='Major', date=_dt.date(2025, 4, 1), entrant_count=900)
+
+    def _set(self, sid, t, p1, p2, winner, s1=2, s2=0, eligible=True):
+        return Set.objects.create(id=sid, tournament=t, player1=p1, player2=p2, winner_id=winner.id,
+                                  player1_score=s1, player2_score=s2, pr_eligible=eligible)
+
+    def test_only_pr_eligible_sets_are_rated(self):
+        self._set(1, self.weekly, self.a, self.b, self.a)
+        self._set(2, self.weekly, self.a, self.c, self.a, -1, 0, eligible=False)
+        stats = _elo.recompute_ratings()
+        self.assertEqual(stats['rated'], 1)
+        self.assertEqual(set(_SetRating.objects.values_list('set_id', flat=True)), {1})
+        self.assertFalse(_PlayerRating.objects.filter(player=self.c).exists())
+        a = _PlayerRating.objects.get(player=self.a)
+        self.assertEqual((a.sets_played, a.wins, a.losses), (1, 1, 0))
+        self.assertGreater(a.rating, _elo.DEFAULT_RATING)
+
+    def test_tier_override_and_exclusion_reach_the_history(self):
+        self._set(1, self.weekly, self.a, self.b, self.a)
+        self._set(2, self.major, self.a, self.b, self.a)
+        _elo.recompute_ratings()
+        self.assertEqual(_SetRating.objects.get(set_id=1).tournament_k, 1.0)
+        self.assertEqual(_SetRating.objects.get(set_id=2).tournament_k, 1.75)
+
+        self.weekly.elo_tier = _EloTier.objects.get(name='Major')
+        self.weekly.save()
+        self.major.elo_k_multiplier = 0
+        self.major.save()
+        _elo.recompute_ratings()
+        self.assertEqual(_SetRating.objects.get(set_id=1).tournament_k, 1.75)
+        self.assertFalse(_SetRating.objects.filter(set_id=2).exists())
+
+    def test_rebuild_is_repeatable(self):
+        self._set(1, self.weekly, self.a, self.b, self.a, 2, 1)
+        self._set(2, self.major, self.b, self.c, self.c, 1, 3)
+        _elo.recompute_ratings()
+        first = dict(_PlayerRating.objects.values_list('player_id', 'rating'))
+        _elo.recompute_ratings()
+        self.assertEqual(first, dict(_PlayerRating.objects.values_list('player_id', 'rating')))
+        self.assertEqual(_SetRating.objects.count(), 2)
+
+    def test_sets_replay_in_date_order(self):
+        # The weekly set has the higher id but the earlier date, so it goes first.
+        self._set(5, self.major, self.a, self.b, self.a)
+        self._set(9, self.weekly, self.a, self.b, self.a)
+        _elo.recompute_ratings()
+        self.assertEqual(_SetRating.objects.get(set_id=9).player1_before, _elo.DEFAULT_RATING)
+
+    def test_seeds_from_national_list_and_manual_override(self):
+        nat = _Region.objects.create(id=100, name='National')
+        season = PRSeason.objects.create(name='SSBMRank 2024', region_code=nat,
+                                         start_date=_dt.date(2023, 12, 18), end_date=_dt.date(2024, 12, 15))
+        _RankingListEntry.objects.create(pr_season=season, player=self.a, source_tag='A', rank='10')
+        _EloSeedOverride.objects.create(player=self.b, rating=2222, note='luckystats')
+        self._set(1, self.weekly, self.a, self.b, self.a)
+        _elo.recompute_ratings()
+        a = _PlayerRating.objects.get(player=self.a)
+        b = _PlayerRating.objects.get(player=self.b)
+        self.assertAlmostEqual(a.seed_rating, _elo.seed_from_rank(10))
+        self.assertEqual(a.seed_source, 'SSBMRank 2024 #10')
+        self.assertEqual(b.seed_rating, 2222)
+        self.assertEqual(b.seed_source, 'Manual: luckystats')
+
+    def test_command_dry_run_writes_nothing(self):
+        self._set(1, self.weekly, self.a, self.b, self.a)
+        out = _StringIO()
+        _call_command('recompute_elo', '--dry-run', '--report', '--top', '3', stdout=out)
+        self.assertIn('[DRY RUN] Rated 1 sets', out.getvalue())
+        self.assertEqual(_PlayerRating.objects.count(), 0)
+        _call_command('recompute_elo', stdout=_StringIO())
+        self.assertEqual(_PlayerRating.objects.count(), 2)
+
+
+class SyncRecomputesEloTests(SyncMiTournamentsTests):
+    """The nightly sync rebuilds Elo only when it imported something."""
+
+    def test_recompute_runs_after_an_import_and_not_otherwise(self):
+        Tournament.objects.create(id=1, name='Old', date=_dt.date(2026, 6, 29))
+        with _mock.patch('main.elo.recompute_ratings', return_value={'rated': 0, 'players': 0}) as rec:
+            out, _ = self._run([self._node(777)])
+            rec.assert_called_once()
+            self.assertIn('Elo recomputed', out)
+            rec.reset_mock()
+            self._run([])
+            rec.assert_not_called()
+
+    def test_recompute_failure_is_logged_not_raised(self):
+        from main.models import SyncErrorLog
+        Tournament.objects.create(id=1, name='Old', date=_dt.date(2026, 6, 29))
+        with _mock.patch('main.elo.recompute_ratings', side_effect=RuntimeError('boom')):
+            out, _ = self._run([self._node(777)])
+        self.assertIn('Elo recompute failed: boom', out)
+        self.assertTrue(SyncErrorLog.objects.filter(tournament_name='Elo recompute').exists())
+
+
+class EloAdminTests(TestCase):
+    def setUp(self):
+        _EloTier.objects.create(name='Small weekly', min_entrants=0, k_multiplier=1.0)
+        _EloTier.objects.create(name='Major', min_entrants=400, k_multiplier=1.75)
+        Tournament.objects.create(id=1, name='Big One', date=_dt.date(2025, 1, 1), entrant_count=900)
+        Tournament.objects.create(id=2, name='Tiny One', date=_dt.date(2025, 1, 2), entrant_count=9)
+        self.admin = get_user_model().objects.create_superuser('eloadmin', 'e@x.com', 'pw')
+
+    def test_tournament_list_shows_effective_k_and_filters_by_effective_tier(self):
+        self.client.force_login(self.admin)
+        resp = self.client.get('/admin/main/tournament/')
+        self.assertContains(resp, 'x1.75')
+        major = _EloTier.objects.get(name='Major')
+        resp = self.client.get('/admin/main/tournament/', {'effective_tier': major.pk})
+        self.assertContains(resp, 'Big One')
+        self.assertNotContains(resp, 'Tiny One')
+
+    def test_ratings_are_read_only_and_staff_only(self):
+        self.assertEqual(self.client.get('/admin/main/playerrating/').status_code, 302)
+        self.client.force_login(self.admin)
+        self.assertEqual(self.client.get('/admin/main/playerrating/').status_code, 200)
+        self.assertEqual(self.client.get('/admin/main/playerrating/add/').status_code, 403)
+
+    def test_player_with_a_rating_can_still_be_deleted_in_admin(self):
+        p = Player.objects.create(id=50, name='Dupe')
+        _PlayerRating.objects.create(player=p, rating=1500, peak_rating=1500, sets_played=1, wins=1, losses=0,
+                                     updated_at=_dt.datetime(2025, 1, 1, tzinfo=_dt.timezone.utc))
+        self.client.force_login(self.admin)
+        resp = self.client.post(f'/admin/main/player/{p.pk}/delete/', {'post': 'yes'})
+        self.assertEqual(resp.status_code, 302)
+        self.assertFalse(Player.objects.filter(pk=50).exists())
+
+
+from django.test import override_settings as _override_settings
+
+
+class EloManualTierTests(SimpleTestCase):
+    def test_manual_only_tiers_are_never_picked_from_entrants(self):
+        tiers = [_EloTier(name='Weekly', min_entrants=0, k_multiplier=1.0),
+                 _EloTier(name='Major', min_entrants=400, k_multiplier=1.5),
+                 _EloTier(name='National invitational', min_entrants=None, k_multiplier=1.6),
+                 _EloTier(name='Supermajor', min_entrants=900, k_multiplier=1.75)]
+        self.assertEqual(_elo.auto_tier(16, tiers).name, 'Weekly')
+        self.assertEqual(_elo.auto_tier(500, tiers).name, 'Major')
+        self.assertEqual(_elo.auto_tier(2000, tiers).name, 'Supermajor')
+        # Pinned by hand, an invitational of 16 players counts at 1.6.
+        self.assertEqual(_elo.tournament_k_multiplier(16, tiers[2], None, tiers), 1.6)
+
+
+@_override_settings(ELO_AUTO_RECOMPUTE=True)
+class EloAutoRecomputeTests(TestCase):
+    """Changes that affect ratings queue exactly one background rebuild."""
+
+    def setUp(self):
+        self.weekly = _EloTier.objects.create(name='Small weekly', min_entrants=0, k_multiplier=1.0)
+        self.invit = _EloTier.objects.create(name='Michigan invitational', min_entrants=None, k_multiplier=1.4)
+        self.a = Player.objects.create(id=1, name='A')
+        self.b = Player.objects.create(id=2, name='B')
+        self.t = Tournament.objects.create(id=10, name='Weekly', date=_dt.date(2025, 3, 1), entrant_count=12)
+        self.s1 = Set.objects.create(id=1, tournament=self.t, player1=self.a, player2=self.b, winner_id=1,
+                                     player1_score=2, player2_score=0, pr_eligible=True)
+        self.s2 = Set.objects.create(id=2, tournament=self.t, player1=self.a, player2=self.b, winner_id=2,
+                                     player1_score=-1, player2_score=0, pr_eligible=False)
+        self.admin = get_user_model().objects.create_superuser('autoelo', 'ae@x.com', 'pw')
+        self.client.force_login(self.admin)
+        patcher = _mock.patch('main.elo.start_background_recompute')
+        self.start = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_many_requests_in_one_transaction_start_one_rebuild(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            _elo.request_recompute()
+            _elo.request_recompute()
+        self.start.assert_called_once()
+
+    @_override_settings(ELO_AUTO_RECOMPUTE=False)
+    def test_switched_off_by_setting(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            _elo.request_recompute()
+        self.start.assert_not_called()
+
+    def test_tournament_actions_flip_eligibility_and_rebuild(self):
+        url = '/admin/main/tournament/'
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(url, {'action': 'mark_tournaments_pr_ineligible', '_selected_action': [self.t.pk]})
+        self.assertFalse(Set.objects.filter(pr_eligible=True).exists())
+        self.start.assert_called_once()
+
+    # Each test checks one request: Django's captureOnCommitCallbacks leaves run
+    # callbacks in the connection's queue, so a second request in the same test
+    # would be deduplicated against the first. In production the queue empties
+    # at commit.
+    def test_mark_eligible_restores_valid_sets_only(self):
+        Set.objects.update(pr_eligible=False)
+        url = '/admin/main/tournament/'
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(url, {'action': 'mark_tournaments_pr_eligible', '_selected_action': [self.t.pk]})
+        self.assertTrue(Set.objects.get(id=1).pr_eligible)
+        self.assertFalse(Set.objects.get(id=2).pr_eligible)   # the -1 score stays out
+        self.start.assert_called_once()
+
+    def _change_tournament(self, **overrides):
+        data = {'id': self.t.pk, 'name': self.t.name, 'date': '2025-03-01', 'entrant_count': 12, 'elo_tier': '',
+                'elo_k_multiplier': ''}
+        data.update(overrides)
+        with self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(f'/admin/main/tournament/{self.t.pk}/change/', data)
+
+    def test_a_rename_does_not_rebuild(self):
+        self.assertEqual(self._change_tournament(name='Renamed').status_code, 302)
+        self.start.assert_not_called()
+
+    def test_tier_change_rebuilds(self):
+        self.assertEqual(self._change_tournament(elo_tier=self.invit.pk).status_code, 302)
+        self.start.assert_called_once()
+
+    def test_set_eligibility_edit_rebuilds(self):
+        data = {'id': 1, 'player1': 1, 'player2': 2, 'player1_score': 2, 'player2_score': 0, 'winner_id': 1,
+                'tournament': self.t.pk, 'location': '', 'played': 'unknown'}
+        with self.captureOnCommitCallbacks(execute=True):
+            resp = self.client.post('/admin/main/set/1/change/', data)   # pr_eligible unticked
+        self.assertEqual(resp.status_code, 302, getattr(resp, 'context', None) and resp.context['adminform'].errors)
+        self.assertFalse(Set.objects.get(id=1).pr_eligible)
+        self.start.assert_called_once()
+
+    def test_tier_edit_rebuilds(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post(f'/admin/main/elotier/{self.weekly.pk}/change/',
+                             {'name': 'Small weekly', 'min_entrants': 0, 'k_multiplier': 1.05})
+        self.start.assert_called_once()
+
+    def test_seed_edit_rebuilds(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            self.client.post('/admin/main/eloseedoverride/add/', {'player': 1, 'rating': 2400, 'note': 'x'})
+        self.start.assert_called_once()
+
+    def test_merge_rebuilds_and_keeps_the_seed(self):
+        dupe = Player.objects.create(id=3, name='A2')
+        Set.objects.create(id=3, tournament=self.t, player1=dupe, player2=self.b, winner_id=3,
+                           player1_score=2, player2_score=1, pr_eligible=True)
+        _EloSeedOverride.objects.create(player=dupe, rating=2500, note='luckystats')
+        # tournament_results is unmanaged and has no table in the test DB.
+        with self.captureOnCommitCallbacks(execute=True), _mock.patch('main.views.TournamentResults'):
+            merge_accounts(self.a.id, dupe.id)
+        self.assertEqual(Set.objects.get(id=3).player1_id, self.a.id)
+        self.assertEqual(_EloSeedOverride.objects.get().player_id, self.a.id)
+        self.start.assert_called_once()
+
+    def test_effective_tier_filter_handles_manual_tiers(self):
+        self.t.elo_tier = self.invit
+        self.t.save()
+        Tournament.objects.create(id=11, name='Other weekly', date=_dt.date(2025, 3, 2), entrant_count=10)
+        resp = self.client.get('/admin/main/tournament/', {'effective_tier': self.invit.pk})
+        self.assertContains(resp, '>Weekly<')
+        self.assertContains(resp, '1/2')   # PR sets column: 1 of 2 sets eligible
+        self.assertNotContains(resp, 'Other weekly')
+        resp = self.client.get('/admin/main/tournament/', {'effective_tier': self.weekly.pk})
+        self.assertContains(resp, 'Other weekly')
+        self.assertNotContains(resp, '>Weekly<')
+
+
+class EloOpponentConfidenceTests(SimpleTestCase):
+    """Damping for sets against thin opponents. Off by default (see elo.py)."""
+
+    def test_off_by_default(self):
+        self.assertEqual(_elo.CONFIDENCE_SETS, 0)
+        self.assertEqual(_elo.opponent_confidence(100, 0), 1.0)
+
+    def test_damps_only_the_more_established_player(self):
+        with _mock.patch.object(_elo, 'CONFIDENCE_SETS', 10), _mock.patch.object(_elo, 'CONFIDENCE_FLOOR', 0.25):
+            self.assertEqual(_elo.opponent_confidence(100, 5), 0.5)
+            self.assertEqual(_elo.opponent_confidence(100, 0), 0.25)    # floor
+            self.assertEqual(_elo.opponent_confidence(100, 50), 1.0)    # cap
+            self.assertEqual(_elo.opponent_confidence(3, 100), 1.0)     # newcomer keeps full K
+            self.assertEqual(_elo.opponent_confidence(2, 2), 1.0)       # two newcomers
+
+    def test_engine_moves_a_veteran_less_against_a_visitor(self):
+        veteran = {1: _elo.Seed(2000, 'test', provisional_credit=100)}
+        visitor_win = _elo.SetInput(1, _dt.date(2025, 1, 1), 1, 2, 2, 0, 2, 1.0)
+        plain = _elo.Engine(seeds=dict(veteran)).play(visitor_win)
+        with _mock.patch.object(_elo, 'CONFIDENCE_SETS', 10):
+            damped = _elo.Engine(seeds=dict(veteran)).play(visitor_win)
+        self.assertLess(damped.p1_before - damped.p1_after, plain.p1_before - plain.p1_after)
+        # The visitor's own gain is unchanged.
+        self.assertAlmostEqual(damped.p2_after - damped.p2_before, plain.p2_after - plain.p2_before)
+
+
+class EloRegionalNoteTests(SimpleTestCase):
+    def test_parses_the_three_tag_shapes(self):
+        p = _elo.parse_regional_note
+        self.assertEqual(p('Raymond (#6, Chicagoland 2025 Act 3)'), (6, 'Chicagoland 2025 Act 3', 2025))
+        self.assertEqual(p('Mulan (#6 Cincinnati, Summer 2024)'), (6, 'Cincinnati, Summer 2024', 2024))
+        self.assertEqual(p('Jada (Pittsburgh #2)'), (2, 'Pittsburgh', None))
+
+    def test_tolerates_odd_typing_and_honorable_mentions(self):
+        p = _elo.parse_regional_note
+        self.assertEqual(p('Charlie Wu (#4, Columbus 2025 Jul-Dec))')[0], 4)
+        self.assertEqual(p('Conflict (#15, New England / #6 Conn)')[0], 15)
+        self.assertEqual(p('NetherCole (#HM, Indiana Jan-Apr 2024)')[0], _elo.REGIONAL_HM_RANK)
+
+    def test_ignores_national_michigan_and_plain_tags(self):
+        p = _elo.parse_regional_note
+        for tag in ('Ossify (#20, SSBM Rank 2025)', 'SFAT (SSBMRank 2022 #27)', 'X (#3, Michigan 2024)',
+                    'Y (#3, MI Summer 2024)', 'Zain', 'Team | Name', 'Odd (#1)', '', None):
+            self.assertIsNone(p(tag), tag)
+
+    def test_dated_notes_only_apply_to_recent_arrivals(self):
+        lb = _elo.REGIONAL_LOOKBACK_YEARS
+        self.assertTrue(_elo.regional_note_applies(_dt.date(2025, 5, 1), 2025))
+        self.assertTrue(_elo.regional_note_applies(_dt.date(2025 - lb, 1, 1), 2025))
+        self.assertFalse(_elo.regional_note_applies(_dt.date(2025 - lb - 1, 12, 31), 2025))
+        self.assertTrue(_elo.regional_note_applies(_dt.date(2015, 1, 1), None))
+
+    def test_regional_seeds_sit_below_national_ones(self):
+        self.assertLess(_elo.seed_from_regional_rank(1), _elo.seed_from_rank(100))
+        self.assertGreater(_elo.seed_from_regional_rank(_elo.REGIONAL_HM_RANK), _elo.DEFAULT_RATING)
+
+
+class EloSeedPrecedenceTests(TestCase):
+    """Manual beats national, national beats a regional tag."""
+
+    def setUp(self):
+        _EloTier.objects.create(name='Small weekly', min_entrants=0, k_multiplier=1.0)
+        self.t = Tournament.objects.create(id=10, name='W', date=_dt.date(2025, 3, 1), entrant_count=12)
+        self.reg = Player.objects.create(id=1, name='Raymond (#6, Chicagoland 2025 Act 3)')
+        self.both = Player.objects.create(id=2, name='Star (#1, Chicagoland 2025)')
+        self.manual = Player.objects.create(id=3, name='Visitor (Pittsburgh #2)')
+        self.old = Player.objects.create(id=4, name='Veteran (#3, Ohio 2025)')
+        self.local = Player.objects.create(id=5, name='Local')
+        nat = _Region.objects.create(id=100, name='National')
+        season = PRSeason.objects.create(name='SSBMRank 2024', region_code=nat,
+                                         start_date=_dt.date(2023, 12, 18), end_date=_dt.date(2024, 12, 15))
+        _RankingListEntry.objects.create(pr_season=season, player=self.both, source_tag='Star', rank='40')
+        _EloSeedOverride.objects.create(player=self.manual, rating=2600, note='luckystats')
+        sid = 1
+        for p in (self.reg, self.both, self.manual):
+            Set.objects.create(id=sid, tournament=self.t, player1=p, player2=self.local, winner_id=p.id,
+                               player1_score=2, player2_score=0)
+            sid += 1
+        # The veteran first played here long before the dated note.
+        old_t = Tournament.objects.create(id=11, name='Old', date=_dt.date(2019, 1, 1), entrant_count=12)
+        Set.objects.create(id=sid, tournament=old_t, player1=self.old, player2=self.local, winner_id=self.old.id,
+                           player1_score=2, player2_score=0)
+
+    def test_precedence_and_date_rule(self):
+        seeds = _elo.build_seeds(_elo.first_set_dates())
+        self.assertEqual(seeds[1].source, 'Regional: Chicagoland 2025 Act 3 #6')
+        self.assertAlmostEqual(seeds[1].rating, _elo.seed_from_regional_rank(6))
+        self.assertEqual(seeds[2].source, 'SSBMRank 2024 #40')
+        self.assertEqual(seeds[3].rating, 2600)
+        self.assertNotIn(4, seeds)
+        self.assertNotIn(5, seeds)
+
+    def test_calibrate_command_reports_both_curves(self):
+        out = _StringIO()
+        _call_command('recompute_elo', '--calibrate-seeds', stdout=out)
+        self.assertIn('National (SSBMRank)', out.getvalue())
+        self.assertIn('Regional (rank in tag)', out.getvalue())
+
+    def test_snapshot_for_now_uses_final_ratings(self):
+        snaps = _elo.snapshot_ratings([_dt.date.max], seeds={})
+        self.assertEqual(snaps[_dt.date.max][1][1], 1)   # player 1 has one set

@@ -1,12 +1,14 @@
+from django import forms
 from django.contrib import admin, messages
+from django.db.models import Count, Q
 
-
-from .models import AgentTurn, Player, Set, Tournament, Region, PRSeason, PRSeasonResult, SyncErrorLog, Character
+from . import elo
+from .models import (AgentTurn, Player, Set, Tournament, Region, PRSeason, PRSeasonResult, SyncErrorLog, Character,
+                     EloSeedOverride, EloTier, PlayerRating)
 
 # 1. Register simple models as before
 admin.site.register(Region)
 admin.site.register(PRSeason)
-admin.site.register(Tournament)
 admin.site.register(Character)
 
 @admin.register(SyncErrorLog)
@@ -76,13 +78,48 @@ class PRSeasonResultAdmin(admin.ModelAdmin):
     list_display = ('player', 'rank', 'pr_season')
     list_filter = ('pr_season',)
 
+class RecomputesEloMixin:
+    """Queue an Elo rebuild when an admin save or delete could change ratings.
+
+    `elo_fields` lists the form fields that matter; None means any change does.
+    Adding or deleting always counts. Covers single edits, list edits and bulk
+    deletes. Several in one request start one rebuild (see elo.request_recompute).
+    """
+    elo_fields = None
+
+    def _queue_elo(self, request):
+        elo.request_recompute()
+        if not getattr(request, '_elo_notice_sent', False):
+            request._elo_notice_sent = True
+            self.message_user(request, 'Elo ratings will update in the background in under a minute.',
+                              messages.INFO)
+
+    def save_model(self, request, obj, form, change):
+        super().save_model(request, obj, form, change)
+        if not change or self.elo_fields is None or set(form.changed_data) & set(self.elo_fields):
+            self._queue_elo(request)
+
+    def delete_model(self, request, obj):
+        super().delete_model(request, obj)
+        self._queue_elo(request)
+
+    def delete_queryset(self, request, queryset):
+        super().delete_queryset(request, queryset)
+        self._queue_elo(request)
+
+
 @admin.register(Set)
-class SetAdmin(admin.ModelAdmin):
+class SetAdmin(RecomputesEloMixin, admin.ModelAdmin):
     # Use the method name 'get_winner_name' in list_display
-    list_display = ('__str__', 'tournament', 'get_winner_name')
+    list_display = ('__str__', 'tournament', 'get_winner_name', 'pr_eligible')
+    list_editable = ('pr_eligible',)
+    list_filter = ('pr_eligible',)
+    search_fields = ('tournament__name', 'player1__name', 'player2__name')
     autocomplete_fields = ('player1', 'player2')
     list_select_related = ('player1', 'player2', 'tournament')
     list_per_page = 50
+    elo_fields = ('pr_eligible', 'player1', 'player2', 'player1_score', 'player2_score', 'winner_id',
+                  'tournament')
 
     @admin.display(description='Winner') # Sets the column header text
     def get_winner_name(self, obj):
@@ -95,3 +132,247 @@ class SetAdmin(admin.ModelAdmin):
 
 # 3. Register Player with the new Admin class
 admin.site.register(Player, PlayerAdmin)
+
+
+# --- Elo ------------------------------------------------------------------------
+# Inputs staff control: Elo tiers, each tournament's tier and multiplier, and
+# seed overrides. Ratings are derived and read-only here. Edits that affect
+# them queue a background rebuild on their own; the action below is a manual
+# fallback.
+
+@admin.action(description='Recompute all Elo ratings now (runs in the background, ignores the selection)')
+def recompute_elo_action(modeladmin, request, queryset):
+    elo.start_background_recompute()
+    modeladmin.message_user(
+        request, f'Elo recompute started. Ratings update within a minute; output goes to {elo.recompute_log_path()}.',
+        messages.SUCCESS)
+
+
+def _tiers():
+    return list(EloTier.objects.all())
+
+
+class EffectiveTierFilter(admin.SimpleListFilter):
+    """Filter by the tier a tournament actually gets, assigned or automatic."""
+    title = 'Elo tier (effective)'
+    parameter_name = 'effective_tier'
+
+    def lookups(self, request, model_admin):
+        return [(t.pk, t.name) for t in _tiers()]
+
+    def queryset(self, request, queryset):
+        if not self.value():
+            return queryset
+        tiers = _tiers()
+        tier = next((t for t in tiers if str(t.pk) == self.value()), None)
+        if tier is None:
+            return queryset
+        if tier.min_entrants is None:
+            # Manual-only tier (an invitational): only pinned tournaments.
+            return queryset.filter(elo_tier=tier)
+        auto_mins = [t.min_entrants for t in tiers if t.min_entrants is not None]
+        higher = [m for m in auto_mins if m > tier.min_entrants]
+        auto = Q(elo_tier__isnull=True, entrant_count__gte=tier.min_entrants)
+        if higher:
+            auto &= Q(entrant_count__lt=min(higher))
+        if tier.min_entrants == min(auto_mins):
+            auto |= Q(elo_tier__isnull=True, entrant_count__isnull=True)
+        return queryset.filter(Q(elo_tier=tier) | auto)
+
+
+class KOverrideFilter(admin.SimpleListFilter):
+    title = 'K multiplier override'
+    parameter_name = 'k_override'
+
+    def lookups(self, request, model_admin):
+        return [('yes', 'Has override'), ('no', 'Uses tier'), ('excluded', 'Excluded (0)')]
+
+    def queryset(self, request, queryset):
+        if self.value() == 'yes':
+            return queryset.filter(elo_k_multiplier__isnull=False)
+        if self.value() == 'no':
+            return queryset.filter(elo_k_multiplier__isnull=True)
+        if self.value() == 'excluded':
+            return queryset.filter(elo_k_multiplier=0)
+        return queryset
+
+
+@admin.action(description='Make selected tournaments PR-ineligible (all their sets)')
+def mark_tournaments_pr_ineligible(modeladmin, request, queryset):
+    n = Set.objects.filter(tournament__in=queryset, pr_eligible=True).update(pr_eligible=False)
+    modeladmin.message_user(request, f'{n} sets marked PR-ineligible.', messages.SUCCESS)
+    modeladmin._queue_elo(request)
+
+
+@admin.action(description='Make selected tournaments PR-eligible (every set with a valid score)')
+def mark_tournaments_pr_eligible(modeladmin, request, queryset):
+    # Same rule as import: a missing score (stored as -1) or a DQ stays out.
+    n = (Set.objects.filter(tournament__in=queryset, pr_eligible=False)
+         .exclude(Q(player1_score__isnull=True) | Q(player2_score__isnull=True)
+                  | Q(player1_score=-1) | Q(player2_score=-1))
+         .update(pr_eligible=True))
+    modeladmin.message_user(request, f'{n} sets marked PR-eligible.', messages.SUCCESS)
+    modeladmin._queue_elo(request)
+
+
+@admin.register(Tournament)
+class TournamentAdmin(RecomputesEloMixin, admin.ModelAdmin):
+    """Tournament management, including Elo tier, K multiplier and PR eligibility.
+
+    "Elo tier" pins a tournament to a tier (blank = by entrant count); the
+    invitational tiers are only ever set here. "Elo k multiplier" overrides the
+    tier's weight for this event only. The actions make a whole tournament PR
+    eligible or not. Ratings update on their own after any of these.
+    """
+    list_display = ('name', 'date', 'state', 'entrant_count', 'pr_sets', 'auto_tier', 'elo_tier',
+                    'elo_k_multiplier', 'effective_k')
+    list_editable = ('elo_tier', 'elo_k_multiplier')
+    list_filter = (EffectiveTierFilter, KOverrideFilter, 'online', 'state')
+    search_fields = ('name', 'slug', 'city')
+    ordering = ('-date',)
+    list_per_page = 50
+    list_select_related = ('elo_tier',)
+    actions = (mark_tournaments_pr_ineligible, mark_tournaments_pr_eligible, recompute_elo_action)
+    elo_fields = ('elo_tier', 'elo_k_multiplier', 'date', 'entrant_count')
+    _tier_cache = None
+
+    def get_queryset(self, request):
+        qs = super().get_queryset(request)
+        if request.resolver_match and request.resolver_match.url_name.endswith('_changelist'):
+            qs = qs.annotate(_pr_sets=Count('set', filter=Q(set__pr_eligible=True)), _sets=Count('set'))
+        return qs
+
+    @admin.display(description='PR sets')
+    def pr_sets(self, obj):
+        return f'{obj._pr_sets}/{obj._sets}' if hasattr(obj, '_sets') else '-'
+
+    def changelist_view(self, request, extra_context=None):
+        # One tier query per page instead of one per row. gunicorn's sync
+        # workers serve one request at a time, so this per-instance cache is safe.
+        self._tier_cache = _tiers()
+        return super().changelist_view(request, extra_context=extra_context)
+
+    def _cached_tiers(self):
+        return self._tier_cache if self._tier_cache is not None else _tiers()
+
+    @admin.display(description='Tier by entrants')
+    def auto_tier(self, obj):
+        tier = elo.auto_tier(obj.entrant_count, self._cached_tiers())
+        return tier.name if tier else '-'
+
+    @admin.display(description='Effective K')
+    def effective_k(self, obj):
+        k = elo.tournament_k_multiplier(obj.entrant_count, obj.elo_tier, obj.elo_k_multiplier,
+                                        self._cached_tiers())
+        return f'x{k:g}'
+
+
+@admin.register(EloTier)
+class EloTierAdmin(RecomputesEloMixin, admin.ModelAdmin):
+    list_display = ('name', 'min_entrants', 'k_multiplier', 'pinned_tournaments')
+    list_editable = ('min_entrants', 'k_multiplier')
+    actions = (recompute_elo_action,)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(_pinned=Count('tournaments'))
+
+    @admin.display(description='Tournaments pinned to this tier', ordering='_pinned')
+    def pinned_tournaments(self, obj):
+        return obj._pinned
+
+
+def _seed_scale_help():
+    points = ', '.join(f'#{r} = {elo.seed_from_rank(r):.0f}' for r in (1, 10, 25, 50, 100))
+    return (f"Starting rating on this site's scale. SSBMRank seeds use {points}; a new player starts at "
+            f"{elo.DEFAULT_RATING:.0f}. Other sites (e.g. luckystats) use different scales, so translate "
+            f"through national rank rather than copying their number.")
+
+
+class EloSeedOverrideForm(forms.ModelForm):
+    class Meta:
+        model = EloSeedOverride
+        fields = ('player', 'rating', 'note')
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['rating'].help_text = _seed_scale_help()
+
+
+@admin.register(EloSeedOverride)
+class EloSeedOverrideAdmin(RecomputesEloMixin, admin.ModelAdmin):
+    """Hand-set starting ratings for strong players with few sets here."""
+    form = EloSeedOverrideForm
+    autocomplete_fields = ('player',)
+    list_display = ('player', 'rating', 'note', 'created_at')
+    search_fields = ('player__name', 'note')
+    actions = (recompute_elo_action,)
+
+
+class EstablishedFilter(admin.SimpleListFilter):
+    title = 'sets played'
+    parameter_name = 'established'
+
+    def lookups(self, request, model_admin):
+        return [('yes', f'Established ({elo.ESTABLISHED_SETS}+ sets)'),
+                ('no', f'Provisional (under {elo.ESTABLISHED_SETS})')]
+
+    def queryset(self, request, queryset):
+        if self.value() == 'yes':
+            return queryset.filter(sets_played__gte=elo.ESTABLISHED_SETS)
+        if self.value() == 'no':
+            return queryset.filter(sets_played__lt=elo.ESTABLISHED_SETS)
+        return queryset
+
+
+class SeededFilter(admin.SimpleListFilter):
+    title = 'seeded'
+    parameter_name = 'seeded'
+
+    def lookups(self, request, model_admin):
+        return [('yes', 'Seeded'), ('no', 'Not seeded')]
+
+    def queryset(self, request, queryset):
+        if self.value() == 'yes':
+            return queryset.exclude(seed_source='')
+        if self.value() == 'no':
+            return queryset.filter(seed_source='')
+        return queryset
+
+
+@admin.register(PlayerRating)
+class PlayerRatingAdmin(admin.ModelAdmin):
+    """Read-only rating list. Rebuilt by recompute_elo, so nothing here is editable."""
+    list_display = ('player', 'rating_display', 'peak_display', 'sets_played', 'record', 'seed_source',
+                    'last_set_date')
+    list_filter = (EstablishedFilter, SeededFilter, 'player__pr_eligible', 'player__region_code')
+    search_fields = ('player__name',)
+    ordering = ('-rating',)
+    list_select_related = ('player',)
+    list_per_page = 100
+    actions = (recompute_elo_action,)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    # Delete stays allowed: deleting a Player in admin cascades to its rating,
+    # and Django refuses that delete if this model denies delete permission.
+    # The bulk action is removed so ratings aren't deleted by mistake.
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop('delete_selected', None)
+        return actions
+
+    @admin.display(description='Rating', ordering='rating')
+    def rating_display(self, obj):
+        return f'{obj.rating:.0f}'
+
+    @admin.display(description='Peak', ordering='peak_rating')
+    def peak_display(self, obj):
+        return f'{obj.peak_rating:.0f}'
+
+    @admin.display(description='W-L')
+    def record(self, obj):
+        return f'{obj.wins}-{obj.losses}'

@@ -6,8 +6,9 @@ from django.http import HttpResponse
 from django.core.paginator import Paginator
 from django.core.serializers.json import DjangoJSONEncoder
 from django.shortcuts import render, get_object_or_404
+from . import elo
 from .models import (
-    Player, Set, Tournament, TournamentResults, PRSeason, PRSeasonResult, RankingListEntry,
+    Player, Set, Tournament, TournamentResults, PRSeason, PRSeasonResult, RankingListEntry, EloSeedOverride,
     MICHIGAN_REGION_CODE, NATIONAL_REGION_CODE,
 )
 from .forms import TournamentForm, PRSeasonForm, DuplicatePlayer, ConfirmMergeForm, PRSeasonResultForm
@@ -244,7 +245,9 @@ def put_tournament(request):
             else:
                 # Run synchronously for normal tournaments
                 try:
-                    return enter_tournament(tournament_url, is_pr_eligible)
+                    response = enter_tournament(tournament_url, is_pr_eligible)
+                    elo.request_recompute()
+                    return response
                 except Exception as e:
                     messages.error(request, f"Error: {str(e)}")
                     context = {'form': form}
@@ -314,6 +317,10 @@ def merge_accounts(main_account, duplicate_account):
         PRSeasonResult.objects.filter(player_id=duplicate_account).exclude(
             pr_season_id__in=taken).update(player_id=main_account)
 
+        # Keep a hand-set Elo seed unless the main account already has one.
+        if not EloSeedOverride.objects.filter(player_id=main_account).exists():
+            EloSeedOverride.objects.filter(player_id=duplicate_account).update(player_id=main_account)
+
         # Delete the old player record
         Player.objects.filter(id=duplicate_account).delete()
 
@@ -329,6 +336,10 @@ def merge_accounts(main_account, duplicate_account):
                 default=F('winner_id')
             )
         )
+
+        # The duplicate's sets now belong to the main account; rebuild Elo once
+        # this transaction commits.
+        elo.request_recompute()
 
         return print("COMPLETED")
 

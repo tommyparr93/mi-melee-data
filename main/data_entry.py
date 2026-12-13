@@ -344,6 +344,8 @@ def enter_tournament_async(tournament_url: str, is_pr_eligible: bool = True):
     try:
         enter_tournament(tournament_url, is_pr_eligible=is_pr_eligible)
         print(f"Background ingestion completed successfully for {tournament_url}")
+        from .elo import request_recompute
+        request_recompute()
     except Exception as e:
         from .models import SyncErrorLog
         print(f"Background ingestion failed: {e}")

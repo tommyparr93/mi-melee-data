@@ -268,3 +268,16 @@ class Command(BaseCommand):
                 f"Dry run complete: {new_ingest_count} tournaments would be added. Nothing was written."))
         else:
             self.stdout.write(self.style.SUCCESS(f"Sync complete! {new_ingest_count} new tournaments added to the database."))
+            if new_ingest_count:
+                self._recompute_elo()
+
+    def _recompute_elo(self):
+        """Rebuild Elo after new sets arrive. A failure here never fails the sync."""
+        from main.elo import recompute_ratings
+        try:
+            stats = recompute_ratings()
+            self.stdout.write(self.style.SUCCESS(
+                f"Elo recomputed: {stats['rated']} sets, {stats['players']} players."))
+        except Exception as e:
+            self.stdout.write(self.style.ERROR(f"Elo recompute failed: {e}"))
+            SyncErrorLog.objects.create(tournament_name='Elo recompute', error_message=str(e))

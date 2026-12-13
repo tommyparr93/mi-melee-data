@@ -1,6 +1,6 @@
 # Django model that represents the database
 from django.db import models
-from django.core.validators import FileExtensionValidator
+from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
 
 
 class AuthGroup(models.Model):
@@ -269,6 +269,14 @@ class Tournament(models.Model):
     venue_name = models.CharField(max_length=255, blank=True, null=True)
     venue_address = models.CharField(max_length=500, blank=True, null=True)
     postal_code = models.CharField(max_length=20, blank=True, null=True)
+    # Elo weighting. Blank tier means "pick from entrant count"; a blank
+    # multiplier means "use the tier's". See main/elo.py.
+    elo_tier = models.ForeignKey('EloTier', on_delete=models.SET_NULL, null=True, blank=True,
+                                 related_name='tournaments',
+                                 help_text='Leave blank to assign a tier from the entrant count.')
+    elo_k_multiplier = models.FloatField(
+        null=True, blank=True, validators=[MinValueValidator(0.0), MaxValueValidator(5.0)],
+        help_text="Overrides the tier's K multiplier for this tournament only. 0 excludes it from Elo.")
 
     def __str__(self):
         return self.name
@@ -350,3 +358,93 @@ class AgentTurn(models.Model):
 
     class Meta:
         db_table = 'agent_turn'
+
+
+# --- Elo rating -----------------------------------------------------------------
+# The maths and the rebuild live in main/elo.py. PlayerRating and SetRating are
+# derived data: `manage.py recompute_elo` deletes and rebuilds them, so never
+# edit them by hand. EloTier, EloSeedOverride and the two Tournament elo_*
+# fields are the inputs staff control.
+
+class EloTier(models.Model):
+    """A tournament tier and how much its sets count.
+
+    A tournament without an assigned tier gets the automatic tier with the
+    highest min_entrants its entrant count reaches. Tiers with no min_entrants
+    (the invitationals) are never picked automatically; staff assign them.
+    """
+    name = models.CharField(max_length=50, unique=True)
+    min_entrants = models.PositiveIntegerField(
+        unique=True, null=True, blank=True,
+        help_text='Tournaments with at least this many entrants fall into this tier automatically. '
+                  'Leave blank for a tier that is only ever assigned by hand, like an invitational.')
+    k_multiplier = models.FloatField(
+        validators=[MinValueValidator(0.0), MaxValueValidator(5.0)],
+        help_text='How much a set here moves ratings, relative to a small weekly (1.0).')
+
+    def __str__(self):
+        return f'{self.name} (x{self.k_multiplier:g})'
+
+    class Meta:
+        db_table = 'elo_tier'
+        ordering = ('k_multiplier', 'name')
+
+
+class EloSeedOverride(models.Model):
+    """A hand-set starting rating, for strong players with few sets in our data.
+
+    Wins over the automatic SSBMRank seed. Takes effect at the next recompute.
+    """
+    player = models.OneToOneField(Player, on_delete=models.CASCADE, related_name='elo_seed_override')
+    rating = models.FloatField(validators=[MinValueValidator(0.0), MaxValueValidator(4000.0)])
+    note = models.CharField(max_length=255, blank=True,
+                            help_text='Where the number came from, e.g. "luckystats 2026-12" or "national top 10".')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'{self.player} seed {self.rating:g}'
+
+    class Meta:
+        db_table = 'elo_seed_override'
+
+
+class PlayerRating(models.Model):
+    """A player's current Elo. Rebuilt by recompute_elo."""
+    player = models.OneToOneField(Player, on_delete=models.CASCADE, primary_key=True, related_name='rating')
+    rating = models.FloatField(db_index=True)
+    peak_rating = models.FloatField()
+    sets_played = models.IntegerField()
+    wins = models.IntegerField()
+    losses = models.IntegerField()
+    seed_rating = models.FloatField(null=True, blank=True)
+    seed_source = models.CharField(max_length=255, blank=True)
+    first_set_date = models.DateField(null=True, blank=True)
+    last_set_date = models.DateField(null=True, blank=True)
+    updated_at = models.DateTimeField()
+
+    def __str__(self):
+        return f'{self.player} {self.rating:.0f}'
+
+    class Meta:
+        db_table = 'player_rating'
+
+
+class SetRating(models.Model):
+    """Both players' ratings either side of one set. Rebuilt by recompute_elo.
+
+    Keeping the full history means a rating on any past date (say, the end of a
+    PR season) can be read back without replaying anything.
+    """
+    set = models.OneToOneField(Set, on_delete=models.CASCADE, primary_key=True, related_name='rating')
+    date = models.DateField(db_index=True)
+    player1_before = models.FloatField()
+    player1_after = models.FloatField()
+    player2_before = models.FloatField()
+    player2_after = models.FloatField()
+    # Player 1's predicted chance of winning, before the set.
+    player1_expected = models.FloatField()
+    tournament_k = models.FloatField()
+    margin_k = models.FloatField()
+
+    class Meta:
+        db_table = 'set_rating'
