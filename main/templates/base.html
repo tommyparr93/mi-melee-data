@@ -9,11 +9,11 @@
       {% bootstrap_css %}
       {% bootstrap_javascript %}
     <link rel="icon" type="image/jpeg" href="{% static '/images/mi_melee_icon.jpg' %}">
-    <link href="https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/css/bootstrap.min.css" rel="stylesheet">
-      <script src="https://code.jquery.com/jquery-3.3.1.slim.min.js"></script>
-      <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.14.7/umd/popper.min.js"></script>
-      <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/js/bootstrap.min.js"></script>
-      <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <link href="{% static 'vendor/bootstrap-4.3.1/bootstrap.min.css' %}" rel="stylesheet">
+      <script src="{% static 'vendor/jquery/jquery-3.3.1.slim.min.js' %}"></script>
+      <script src="{% static 'vendor/popper/popper-1.14.7.min.js' %}"></script>
+      <script src="{% static 'vendor/bootstrap-4.3.1/bootstrap.min.js' %}"></script>
+      <script src="{% static 'vendor/htmx/htmx-1.9.10.min.js' %}"></script>
     {% block extra_head %}{% endblock %}
   </head>
     <div class="container" style="max-width: 1366px">

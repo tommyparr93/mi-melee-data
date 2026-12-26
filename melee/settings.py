@@ -173,6 +173,11 @@ STATIC_ROOT = os.path.join(BASE_DIR, 'staticfiles')
 # User-uploaded files (PR season graphics)
 MEDIA_URL = '/media/'
 MEDIA_ROOT = os.path.join(BASE_DIR, 'media')
+# Bootstrap 5 from static/vendor instead of a CDN, so pages work without internet.
+BOOTSTRAP5 = {
+    'css_url': {'url': '/static/vendor/bootstrap-5.3.3/bootstrap.min.css'},
+    'javascript_url': {'url': '/static/vendor/bootstrap-5.3.3/bootstrap.bundle.min.js'},
+}
 STATICFILES_DIRS = (
   os.path.join(BASE_DIR, 'static'),
 )

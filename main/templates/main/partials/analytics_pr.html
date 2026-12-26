@@ -165,7 +165,7 @@
 <script id="win-rate-data" type="application/json">{{ win_rate_data|safe }}</script>
 <script id="activity-data" type="application/json">{{ activity_data|safe }}</script>
 <script id="pr-history-data" type="application/json">{{ pr_history_data|safe }}</script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+{% load static %}<script src="{% static 'vendor/chart/chart-4.4.0.umd.min.js' %}"></script>
 <script>
 function initPRCharts() {
     const parse = (id) => JSON.parse(document.getElementById(id).textContent);
