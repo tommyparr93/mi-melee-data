@@ -278,6 +278,11 @@ class Tournament(models.Model):
     elo_tier = models.ForeignKey('EloTier', on_delete=models.SET_NULL, null=True, blank=True,
                                  related_name='tournaments',
                                  help_text='Leave blank to assign a tier from the entrant count.')
+    # Tournament picture from start.gg (its profile image), for maps and lists.
+    # image_url is where start.gg serves it; image is our local copy, so pages
+    # don't depend on start.gg's CDN. Filled by `manage.py pull_tournament_images`.
+    image_url = models.URLField(max_length=500, blank=True, default='')
+    image = models.ImageField(upload_to='tournament_images/', blank=True, null=True)
     series = models.ForeignKey('TournamentSeries', on_delete=models.SET_NULL, null=True, blank=True,
                                related_name='tournaments')
     # 'auto' = put there by the grouping command, 'manual' = set by staff (never changed automatically).
