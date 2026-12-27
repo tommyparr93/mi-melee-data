@@ -7,20 +7,41 @@ stable API; change it only together with everyone who uses it.
 ## Shared
 
 ### Feature switches (`main/site_settings.py`, model `SiteSettings`)
-- A single row (pk=1) edited at `/admin/main/sitesettings/`. All switches default to **off**.
-- Switches:
+- A single row (pk=1) edited at `/admin/main/sitesettings/`.
+- **Access levels.** Most switches are an access level, `'off'` | `'login'` | `'public'`. They are:
   - `elo_player_tile`, `elo_player_tab`, `elo_page`, `elo_journey`, `elo_analytics`
-  - `journey_v2`, `journey_default_layout` (`timeline` | `split` | `cinematic`)
-  - `replays_public`, `replay_upload`
+  - `stage_analytics`
+  - `replays_public`: watching and browsing
+  - `replay_downloads`: .slp and zip downloads
+  - `journey_access`, `analytics_access`: the existing pages, default `'public'`
+  - New features default to `'off'`.
+- **Plain settings:** `journey_v2` (bool), `journey_default_layout`, `replay_upload` (bool), `replay_daily_game_limit`, `replay_daily_download_limit`.
 - Python:
-  - `get_site_settings()`
-  - `feature_enabled(name)`
-  - `@feature_required(name, ...)`: returns 404 when off. Class-based views use `method_decorator(..., name='dispatch')`.
-  - `can_upload_replays(user)`: true for staff or for anyone with `main.upload_replays` (the "Tournament Organizers" group).
-- Templates: `{% if features.elo_page %}`. The context processor is `main.context_processors.site_features`.
+  - `feature_enabled(name)`: true if the feature is on at all.
+  - `feature_enabled(name, request.user)`: true if this user may see it.
+  - `@feature_required(name, ...)`: 404 when off. For `'login'` features it redirects anonymous users to `LOGIN_URL`?next=..., or sends an `HX-Redirect` for HTMX requests.
+  - `use_quota(user, 'replay_games'|'replay_downloads')` returns `(allowed, remaining)`. It counts per day in `DailyUsage`; staff are exempt.
+  - `can_upload_replays(user)`.
+  - **Never read `get_site_settings().<access field>` as a boolean**: `'off'` is a truthy string.
+- Templates:
+  - `{% if features.elo_page %}` is true when this user may see the feature.
+  - `{% if feature_locks.replays_public %}` is true when it exists but the visitor must log in. Use it to show a "Log in to watch" teaser.
+- In tests, set levels with `SiteSettings(elo_page='public').save()`.
 - Caching: `_data_version()` (main/views.py) includes the switches' `updated_at`, the newest `PlayerRating.updated_at` and the published replay count.
-  - Don't wrap views with `cached_partial` if their output depends on the user.
-  - Output that depends only on the switches is safe to cache.
+  - Never wrap anything that varies by user or login state with `cached_partial`.
+
+### Accounts (django-allauth)
+- Viewer accounts sign up and log in through allauth (`/accounts/...`).
+- `UserProfile` (user → optional `player`, `player_verified`) is the "this is me" link. For now only the model and admin exist.
+- `DailyUsage` holds the per-day counters.
+
+### Per-game data (`Stage`, `Game`, `Character.melee_id` / `startgg_id`)
+- `Stage.id` is Melee's stage id (the same as in .slp files), seeded with all stages, with `is_legal` set on the 6 usual tournament stages.
+- `Character.melee_id` is Melee's external id; all 26 are filled. `Character.startgg_id` gets filled by a sync command when start.gg is reachable.
+- `Game` has one row per game of a Set: stage, winner, characters and stocks, with player 1/2 following `Set.player1/2`.
+  - `source` is startgg | replay | manual.
+  - `replay_game` links to the replay when there is one.
+  - Replays are exact, so replay data wins over start.gg data.
 
 ### Elo reads (`main/elo_queries.py`)
 - `player_elo_series(player_id)` returns a list, oldest first, of:
