@@ -1,0 +1,27 @@
+{% load pr_badges %}
+<div class="card shadow-sm mb-4" style="border-radius: 12px;">
+    <div class="card-body p-3">
+        <div class="d-flex flex-wrap align-items-baseline mb-2" style="gap: 8px;">
+            <h3 class="h5 mb-0">This week in Michigan</h3>
+            <span class="small text-muted">{{ this_week.start|date:"M j" }} &ndash; {{ this_week.end|date:"M j" }}</span>
+            <a href="{{ this_week.link }}" class="small ml-auto ms-auto text-decoration-none">See them all &rarr;</a>
+        </div>
+        {% if this_week.groups %}
+        <div class="d-flex flex-wrap" style="gap: 10px;">
+            {% for group in this_week.groups %}
+            <div class="border rounded p-2" style="min-width: 210px; flex: 1 1 210px; max-width: 340px;">
+                {% if group.series %}<a href="{% url 'series_detail' group.series.slug %}" class="small fw-bold font-weight-bold text-decoration-none">{{ group.series.name }}</a>{% endif %}
+                {% for t in group.tournaments %}
+                <div class="{% if not forloop.first %}mt-1{% endif %}">
+                    <a href="{% url 'tournament_details' t.id %}" class="text-decoration-none text-dark">{{ t.name }}</a>
+                    <div class="small text-muted">{{ t.date|date:"D M j" }}{% if t.entrant_count %} &middot; {{ t.entrant_count }} entrants{% endif %}{% if t.winner_list %} &middot; won by {% for pid, name in t.winner_list %}<a href="{% url 'player_detail' pid %}">{{ name|clean_tag }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</div>
+                </div>
+                {% endfor %}
+            </div>
+            {% endfor %}
+        </div>
+        {% else %}
+        <p class="text-muted small mb-0">No Michigan events in our data for the last 7 days yet.</p>
+        {% endif %}
+    </div>
+</div>

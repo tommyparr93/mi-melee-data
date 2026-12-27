@@ -19,7 +19,10 @@
     <p class="mb-2"><a href="{% url 'tournaments' %}" class="text-decoration-none">&larr; All tournaments</a></p>
 
     <div class="d-flex flex-wrap justify-content-between align-items-start mb-2" style="gap: 8px;">
-        <h2 class="mb-0">{{ tournament.name }}</h2>
+        <div>
+            <h2 class="mb-0">{{ tournament.name }}</h2>
+            {% if series %}{% include 'main/series/_tournament_series_nav.html' %}{% endif %}
+        </div>
         <div class="d-flex" style="gap: 8px;">
             {% if tournament.slug %}<a href="https://www.start.gg/tournament/{{ tournament.slug }}" target="_blank" rel="noopener" class="btn btn-primary">View on start.gg</a>{% endif %}
             {% if user.is_staff %}<a href="{% url 'admin:main_tournament_change' tournament.id %}" class="btn btn-outline-secondary">Edit</a>{% endif %}

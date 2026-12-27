@@ -1,0 +1,5 @@
+<div class="small mt-1 d-flex flex-wrap align-items-center" style="gap: 8px;">
+    <a href="{% url 'series_detail' series.slug %}" class="badge badge-primary bg-primary text-white text-decoration-none" style="font-size: .8rem;">{{ series.name }}</a>
+    {% if series_previous %}<a href="{% url 'tournament_details' series_previous.id %}" class="text-decoration-none" title="{{ series_previous.name }}">&larr; previous ({{ series_previous.date|date:"M j" }})</a>{% endif %}
+    {% if series_next %}<a href="{% url 'tournament_details' series_next.id %}" class="text-decoration-none" title="{{ series_next.name }}">next ({{ series_next.date|date:"M j" }}) &rarr;</a>{% endif %}
+</div>

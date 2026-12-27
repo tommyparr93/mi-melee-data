@@ -1,0 +1,97 @@
+{% with sid=series.id %}
+<div id="series-card-{{ sid }}" class="card review-card shadow-sm mb-3" hx-target="this" hx-swap="outerHTML">
+    <div class="card-body p-3">
+        <div class="d-flex flex-wrap align-items-center" style="gap: 10px;">
+            <div class="flex-grow-1" style="min-width: 220px;">
+                <h5 class="mb-0">{{ series.name }} <small class="text-muted">({{ members|length }} event{{ members|length|pluralize }})</small></h5>
+                <div class="small text-muted">
+                    {{ series.get_status_display }} &middot; {{ series.get_kind_display }}{% if weekday_name %} &middot; {{ weekday_name }}s{% endif %}{% if series.venue_name or series.city %} &middot; {{ series.venue_name|default:series.city }}{% endif %}
+                    {% if members %} &middot; latest {{ members.0.date|date:"M j, Y" }}{% endif %}
+                    &middot; <a href="{% url 'series_detail' series.slug %}" target="_blank">preview</a>
+                </div>
+            </div>
+            <div class="text-nowrap" title="Confidence {{ confidence }}: size, same venue, regular schedule, numbered names">
+                <span class="conf conf-{{ confidence_label }}">{{ confidence_label }}</span>
+                <span class="conf-bar"><span style="width: {% widthratio confidence 1 100 %}%;"></span></span>
+            </div>
+            <div class="btn-group btn-group-sm">
+                {% if series.status != 'confirmed' %}
+                <button class="btn btn-success" hx-post="{% url 'series_action' sid 'confirm' %}">Confirm</button>
+                {% endif %}
+                {% if series.status != 'hidden' %}
+                <button class="btn btn-outline-secondary" hx-post="{% url 'series_action' sid 'hide' %}">Hide</button>
+                {% endif %}
+                {% if series.status != 'suggested' %}
+                <button class="btn btn-outline-secondary" hx-post="{% url 'series_action' sid 'suggest' %}">Back to suggested</button>
+                {% endif %}
+            </div>
+        </div>
+
+        {% if summary.venue_share is not None and summary.venue_share < 0.6 or missed_count %}
+        <div class="small mt-1 text-muted">
+            {% if summary.venue_share is not None and summary.venue_share < 0.6 %}Only {% widthratio summary.venue_share 1 100 %}% at the usual venue. {% endif %}
+            {% if missed_count %}{{ missed_count }} expected date{{ missed_count|pluralize }} with no event (breaks not counted).{% endif %}
+        </div>
+        {% endif %}
+
+        <details class="mt-2">
+            <summary class="small">Edit details</summary>
+            <form class="mt-2" method="post" action="{% url 'series_action' sid 'edit' %}" enctype="multipart/form-data"
+                  hx-post="{% url 'series_action' sid 'edit' %}" hx-encoding="multipart/form-data">
+                {% csrf_token %}
+                <div class="row">
+                    {% for field in form %}
+                    <div class="col-md-{% if field.name == 'description' %}12{% elif field.name == 'match_pattern' or field.name == 'name' %}6{% else %}3{% endif %} mb-2">
+                        <label class="small mb-0" for="{{ field.id_for_label }}">{{ field.label }}</label>
+                        {% if field.name == 'is_active' %}<div>{{ field }}</div>{% else %}{{ field }}{% endif %}
+                        {% if field.errors %}<div class="small text-danger">{{ field.errors|join:" " }}</div>{% endif %}
+                    </div>
+                    {% endfor %}
+                </div>
+                <button type="submit" class="btn btn-sm btn-primary">Save</button>
+            </form>
+        </details>
+
+        {% if merge_choices %}
+        <form class="d-flex flex-wrap align-items-center mt-2" style="gap: 6px;" method="post" action="{% url 'series_action' sid 'merge' %}"
+              hx-post="{% url 'series_action' sid 'merge' %}" hx-confirm="Merge the chosen series into {{ series.name }}? Its tournaments move here and it is deleted.">
+            {% csrf_token %}
+            <label class="small mb-0">Move another series into this one:</label>
+            <select name="other" class="form-control form-control-sm" style="max-width: 320px;" required>
+                <option value="">Choose a series&hellip;</option>
+                {% for id, name, st in merge_choices %}{% if id != sid %}<option value="{{ id }}">{{ name }}{% if st != 'suggested' %} ({{ st }}){% endif %}</option>{% endif %}{% endfor %}
+            </select>
+            <button type="submit" class="btn btn-sm btn-outline-primary">Merge</button>
+        </form>
+        {% endif %}
+
+        <details class="mt-2">
+            <summary class="small">Tournaments ({{ members|length }})</summary>
+            <form method="post" action="{% url 'series_action' sid 'split' %}" hx-post="{% url 'series_action' sid 'split' %}">
+                {% csrf_token %}
+                <div class="member-scroll mt-2">
+                    <table class="table table-sm mb-0">
+                        <thead><tr><th></th><th>Name</th><th>Date</th><th>Venue / city</th><th class="text-right text-end">Entrants</th><th></th></tr></thead>
+                        <tbody>
+                        {% for t in members %}
+                        <tr>
+                            <td><input type="checkbox" name="tournament_ids" value="{{ t.id }}" aria-label="Select {{ t.name }}"></td>
+                            <td><a href="{% url 'tournament_details' t.id %}" target="_blank">{{ t.name }}</a>{% if t.series_source == 'manual' %} <span class="badge badge-light bg-light text-dark">manual</span>{% endif %}</td>
+                            <td class="text-nowrap">{{ t.date|date:"D M j, Y" }}</td>
+                            <td>{{ t.venue_name|default:"" }}{% if t.venue_name and t.city %}, {% endif %}{{ t.city|default:"" }}</td>
+                            <td class="text-right text-end">{{ t.entrant_count|default_if_none:"" }}</td>
+                            <td><button type="button" class="btn btn-link btn-sm p-0 text-danger" hx-post="{% url 'series_action' sid 'remove' %}" hx-vals='{"tournament": "{{ t.id }}"}'>remove</button></td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+                <div class="d-flex flex-wrap align-items-center mt-2" style="gap: 6px;">
+                    <input type="text" name="new_name" class="form-control form-control-sm" style="max-width: 260px;" placeholder="Name for the new series">
+                    <button type="submit" class="btn btn-sm btn-outline-primary">Split selected into a new series</button>
+                </div>
+            </form>
+        </details>
+    </div>
+</div>
+{% endwith %}

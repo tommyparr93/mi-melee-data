@@ -478,3 +478,65 @@ class GameAdmin(admin.ModelAdmin):
     list_display = ('set', 'game_number', 'stage', 'player1_character', 'player2_character', 'winner', 'source')
     list_filter = ('source', 'stage')
     raw_id_fields = ('set', 'winner', 'replay_game')
+
+
+# --- Tournament series (main/series.py; review page at /series/review/) ----------
+from django.db.models import Max as _Max  # noqa: E402
+from django.urls import reverse as _reverse  # noqa: E402
+from django.utils.html import format_html as _format_html  # noqa: E402
+from .models import TournamentSeries  # noqa: E402
+
+
+class SeriesTournamentInline(admin.TabularInline):
+    """Members as read-only links. Move tournaments on /series/review/ instead."""
+    model = Tournament
+    fields = ('link', 'date', 'city', 'entrant_count', 'series_source')
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+    ordering = ('-date',)
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    @admin.display(description='Tournament')
+    def link(self, obj):
+        return _format_html('<a href="{}">{}</a>', _reverse('admin:main_tournament_change', args=[obj.id]), obj.name)
+
+
+@admin.register(TournamentSeries)
+class TournamentSeriesAdmin(admin.ModelAdmin):
+    list_display = ('name', 'status', 'kind', 'usual_weekday', 'city', 'event_count', 'last_event', 'is_active')
+    list_filter = ('status', 'kind', 'is_active')
+    list_editable = ('status',)
+    search_fields = ('name', 'organizer', 'venue_name', 'city')
+    prepopulated_fields = {'slug': ('name',)}
+    readonly_fields = ('created_at', 'updated_at', 'public_page')
+    inlines = [SeriesTournamentInline]
+    actions = ['confirm_series', 'hide_series']
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).annotate(n=Count('tournaments'), last=_Max('tournaments__date'))
+
+    @admin.display(description='Events', ordering='n')
+    def event_count(self, obj):
+        return obj.n
+
+    @admin.display(description='Last event', ordering='last')
+    def last_event(self, obj):
+        return obj.last
+
+    @admin.display(description='Public page')
+    def public_page(self, obj):
+        if not obj.pk:
+            return ''
+        url = _reverse('series_detail', args=[obj.slug])
+        return _format_html('<a href="{}">{}</a> (the public only sees confirmed series)', url, url)
+
+    @admin.action(description='Confirm selected series')
+    def confirm_series(self, request, queryset):
+        self.message_user(request, f'Confirmed {queryset.update(status="confirmed")} series.')
+
+    @admin.action(description='Hide selected series')
+    def hide_series(self, request, queryset):
+        self.message_user(request, f'Hid {queryset.update(status="hidden")} series.')

@@ -1,0 +1,173 @@
+{% extends 'base.html' %}
+{% load static pr_badges %}
+{% block title %}{{ series.name }}{% endblock %}
+{% block extra_head %}<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+    .viz-root { --surface-1: #fcfcfb; --text-primary: #0b0b0b; --text-secondary: #52514e; --grid: #e6e5e0; --series-1: #2a78d6; }
+    .stat-tile { border-radius: 12px; }
+    .stat-tile .value { font-size: 1.6rem; font-weight: 700; line-height: 1.1; }
+    .stat-tile .label { font-size: .72rem; color: #6c6b66; text-transform: uppercase; letter-spacing: .5px; }
+    .series-logo { width: 64px; height: 64px; object-fit: contain; border-radius: 10px; background: #f4f4f2; }
+    .mini-table td, .mini-table th { padding: .35rem .5rem; }
+    .chart-box { position: relative; height: 260px; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container mt-4 viz-root">
+    <p class="mb-2"><a href="{% url 'series_list' %}" class="text-decoration-none">&larr; All series</a></p>
+    {% if series.status != 'confirmed' %}<div class="alert alert-warning py-2">Staff preview: this series is <strong>{{ series.get_status_display|lower }}</strong> and not shown to the public.</div>{% endif %}
+
+    <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 12px;">
+        {% if series.logo %}<img src="{{ series.logo.url }}" alt="" class="series-logo">{% endif %}
+        <div class="flex-grow-1">
+            <h2 class="mb-0">{{ series.name }}</h2>
+            <div class="text-muted">
+                {{ series.get_kind_display }}{% if weekday_name %} &middot; {{ weekday_name }}s{% endif %}{% if series.venue_name %} &middot; {{ series.venue_name }}{% endif %}{% if series.city %} &middot; {{ series.city }}{% endif %}{% if series.organizer %} &middot; run by {{ series.organizer }}{% endif %}
+                &middot; {% if active_now %}<span class="text-success">Active</span>{% else %}Dormant{% endif %}
+            </div>
+        </div>
+        <div class="d-flex" style="gap: 8px;">
+            <a href="{% url 'tournaments' %}?series={{ series.slug }}" class="btn btn-outline-primary">All events</a>
+            {% if startgg_link %}<a href="{{ startgg_link }}" target="_blank" rel="noopener" class="btn btn-primary">start.gg</a>{% endif %}
+            {% if user.is_staff %}<a href="{% url 'admin:main_tournamentseries_change' series.id %}" class="btn btn-outline-secondary">Edit</a>{% endif %}
+        </div>
+    </div>
+    {% if series.description %}<p>{{ series.description|linebreaksbr }}</p>{% endif %}
+
+    <div class="row g-3 mb-3">
+        <div class="col-6 col-md-3 mb-2"><div class="card stat-tile shadow-sm h-100"><div class="card-body p-3 text-center">
+            <div class="value">{{ data.event_count }}</div><div class="label">events</div></div></div></div>
+        <div class="col-6 col-md-3 mb-2"><div class="card stat-tile shadow-sm h-100"><div class="card-body p-3 text-center">
+            <div class="value">{{ data.avg_entrants|floatformat:0 }}</div><div class="label">average entrants (best {{ data.max_entrants }})</div></div></div></div>
+        <div class="col-6 col-md-3 mb-2"><div class="card stat-tile shadow-sm h-100"><div class="card-body p-3 text-center">
+            <div class="value" style="font-size: 1.1rem; padding-top: .35rem;">{{ data.first_date|date:"M Y" }} &ndash; {{ data.last_date|date:"M j, Y" }}</div><div class="label">first and latest</div></div></div></div>
+        <div class="col-6 col-md-3 mb-2"><div class="card stat-tile shadow-sm h-100"><div class="card-body p-3 text-center">
+            {% if replay_count is not None %}
+                <div class="value">{{ replay_count }}</div><div class="label">sets with replays</div>
+            {% else %}
+                <div class="value">{{ data.cadence.median_gap|default_if_none:"-"|floatformat:0 }}</div><div class="label">usual days between events</div>
+            {% endif %}
+        </div></div></div>
+    </div>
+
+    <div class="card shadow-sm mb-3">
+        <div class="card-body">
+            <h5 class="mb-1">Attendance over time</h5>
+            <p class="small text-muted mb-2">Entrants at each event in the main singles bracket.</p>
+            <div class="chart-box"><canvas id="attendance-chart" aria-label="Entrants per event" role="img"></canvas></div>
+            <details class="mt-2"><summary class="small text-muted">Show as a table</summary>
+                <table class="table table-sm mini-table mt-2"><thead><tr><th>Date</th><th>Event</th><th class="text-right text-end">Entrants</th></tr></thead><tbody>
+                {% for m in data.members reversed %}<tr><td class="text-nowrap">{{ m.date|date:"M j, Y" }}</td><td><a href="{% url 'tournament_details' m.id %}">{{ m.name }}</a></td><td class="text-right text-end">{{ m.entrant_count|default_if_none:"" }}</td></tr>{% endfor %}
+                </tbody></table>
+            </details>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-4 mb-3">
+            <div class="card shadow-sm h-100"><div class="card-body">
+                <h5>Most events attended</h5>
+                <table class="table table-sm mini-table mb-0"><tbody>
+                {% for pid, name, n in data.attendance %}<tr><td><a href="{% url 'player_detail' pid %}">{{ name|clean_tag }}</a></td><td class="text-right text-end">{{ n }}</td></tr>
+                {% empty %}<tr><td class="text-muted">No placements recorded.</td></tr>{% endfor %}
+                </tbody></table>
+            </div></div>
+        </div>
+        <div class="col-lg-4 mb-3">
+            <div class="card shadow-sm h-100"><div class="card-body">
+                <h5>Most wins</h5>
+                <table class="table table-sm mini-table mb-0"><tbody>
+                {% for pid, name, n in data.wins %}<tr><td><a href="{% url 'player_detail' pid %}">{{ name|clean_tag }}</a></td><td class="text-right text-end">{{ n }} win{{ n|pluralize }}</td></tr>
+                {% empty %}<tr><td class="text-muted">No winners recorded.</td></tr>{% endfor %}
+                </tbody></table>
+            </div></div>
+        </div>
+        <div class="col-lg-4 mb-3">
+            <div class="card shadow-sm h-100"><div class="card-body">
+                <h5>Best set records</h5>
+                <table class="table table-sm mini-table mb-0"><tbody>
+                {% for r in data.records %}<tr><td><a href="{% url 'player_detail' r.id %}">{{ r.name|clean_tag }}</a></td><td class="text-right text-end text-nowrap">{{ r.wins }}-{{ r.losses }} <span class="text-muted">({{ r.rate }}%)</span></td></tr>
+                {% empty %}<tr><td class="text-muted">Not enough sets yet.</td></tr>{% endfor %}
+                </tbody></table>
+                <div class="small text-muted mt-1">Minimum {% if data.event_count >= 10 %}10{% else %}3{% endif %} sets. DQs not counted.</div>
+            </div></div>
+        </div>
+    </div>
+
+    <div class="row">
+        <div class="col-lg-8 mb-3">
+            <div class="card shadow-sm h-100"><div class="card-body">
+                <h5>Recent results</h5>
+                <table class="table table-sm mini-table mb-0">
+                    <thead><tr><th>Date</th><th>Event</th><th class="text-right text-end">Entrants</th><th>Winner</th></tr></thead>
+                    <tbody>
+                    {% for m in data.recent %}<tr>
+                        <td class="text-nowrap">{{ m.date|date:"M j, Y" }}</td>
+                        <td><a href="{% url 'tournament_details' m.id %}">{{ m.name }}</a></td>
+                        <td class="text-right text-end">{{ m.entrant_count|default_if_none:"" }}</td>
+                        <td>{% for pid, name in m.winners %}<a href="{% url 'player_detail' pid %}">{{ name|clean_tag }}</a>{% if not forloop.last %}, {% endif %}{% empty %}<span class="text-muted">&mdash;</span>{% endfor %}</td>
+                    </tr>{% endfor %}
+                    </tbody>
+                </table>
+            </div></div>
+        </div>
+        <div class="col-lg-4 mb-3">
+            {% if regulars_elo %}
+            <div class="card shadow-sm mb-3"><div class="card-body">
+                <h5>Regulars by Elo</h5>
+                <table class="table table-sm mini-table mb-0"><tbody>
+                {% for r in regulars_elo %}<tr><td><a href="{% url 'player_detail' r.id %}">{{ r.name|clean_tag }}</a></td><td class="text-right text-end">{{ r.rating }}</td></tr>{% endfor %}
+                </tbody></table>
+            </div></div>
+            {% endif %}
+            <div class="card shadow-sm"><div class="card-body">
+                <h5>Schedule</h5>
+                <ul class="small mb-0 pl-3 ps-3">
+                    <li>Looks {{ data.cadence.kind }}{% if data.cadence.weekday %}, usually on {{ data.cadence.weekday }}s{% endif %}{% if data.cadence.median_gap %}; usual gap {{ data.cadence.median_gap|floatformat:0 }} days{% endif %}.</li>
+                    {% if data.missed %}<li>{{ data.missed|length }} expected date{{ data.missed|length|pluralize }} in the last year with no event in our data: {% for d in data.missed|slice:":8" %}{{ d|date:"M j" }}{% if not forloop.last %}, {% endif %}{% endfor %}{% if data.missed|length > 8 %} and more{% endif %}.</li>{% endif %}
+                    {% for b in data.breaks|slice:"-4:" %}<li>Break of {{ b.weeks }} {% if series.kind == 'biweekly' %}events{% else %}weeks{% endif %} after {{ b.after|date:"M j, Y" }}{% if b.before %}, back {{ b.before|date:"M j, Y" }}{% else %} (no event since){% endif %}.</li>{% endfor %}
+                    <li class="text-muted">Events with 4 or fewer entrants are not imported, so a "missed" date may just have been small.</li>
+                </ul>
+            </div></div>
+        </div>
+    </div>
+</div>
+
+<script src="{% static 'vendor/chart/chart-4.4.0.umd.min.js' %}"></script>
+<script>
+(function () {
+    const data = {{ chart_json|safe }};
+    const root = document.querySelector('.viz-root');
+    const css = (name) => getComputedStyle(root).getPropertyValue(name).trim();
+    const canvas = document.getElementById('attendance-chart');
+    if (!canvas || !window.Chart || !data.values.length) return;
+    new Chart(canvas, {
+        type: 'line',
+        data: {
+            labels: data.labels,
+            datasets: [{
+                label: 'Entrants', data: data.values, borderColor: css('--series-1'), backgroundColor: css('--series-1'),
+                borderWidth: 2, pointRadius: data.values.length > 60 ? 0 : 3, pointHoverRadius: 5, tension: 0.2,
+            }],
+        },
+        options: {
+            maintainAspectRatio: false,
+            interaction: { mode: 'index', intersect: false },
+            plugins: {
+                legend: { display: false },
+                tooltip: { callbacks: {
+                    title: (items) => data.names[items[0].dataIndex],
+                    label: (item) => `${data.labels[item.dataIndex]}: ${item.formattedValue} entrants`,
+                } },
+            },
+            scales: {
+                x: { ticks: { color: css('--text-secondary'), maxTicksLimit: 8, autoSkip: true,
+                              callback: function (value) { return (this.getLabelForValue(value) || '').slice(0, 7); } },
+                     grid: { display: false } },
+                y: { beginAtZero: true, ticks: { color: css('--text-secondary'), precision: 0 }, grid: { color: css('--grid') } },
+            },
+        },
+    });
+})();
+</script>
+{% endblock %}

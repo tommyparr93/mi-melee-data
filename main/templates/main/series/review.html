@@ -1,0 +1,50 @@
+{% extends 'base.html' %}
+{% block title %}Review series{% endblock %}
+{% block extra_head %}<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+    .review-card { border-radius: 10px; }
+    .conf { display: inline-block; padding: 1px 8px; border-radius: 10px; font-size: .75rem; font-weight: 600; }
+    .conf-high { background: #dff3ea; color: #0f6b49; }
+    .conf-medium { background: #fdf0d5; color: #8a5a00; }
+    .conf-low { background: #fbe3e0; color: #9b2c1f; }
+    .conf-bar { display: inline-block; width: 60px; height: 6px; background: #e6e5e0; border-radius: 3px; vertical-align: middle; overflow: hidden; }
+    .conf-bar span { display: block; height: 100%; background: #2a78d6; }
+    .member-scroll { max-height: 320px; overflow-y: auto; }
+    .member-scroll td, .member-scroll th { padding: .25rem .4rem; font-size: .85rem; }
+    .review-card.htmx-request { opacity: .6; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container mt-4" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+    <p class="mb-2"><a href="{% url 'series_list' %}" class="text-decoration-none">&larr; Public series page</a></p>
+    <h2>Review series</h2>
+    <p class="text-muted">Suggestions come from <code>manage.py group_tournament_series</code>: same name stem, same area, and a regular schedule.
+        Confirm to publish a series. Removing or splitting tournaments marks them as placed by hand, so regrouping never moves them back.</p>
+
+    <div class="d-flex flex-wrap align-items-center mb-3" style="gap: 8px;">
+        <div class="btn-group" role="group">
+            {% for value, label, count in status_tabs %}
+            <a href="?status={{ value }}" class="btn btn-sm {% if status == value %}btn-secondary{% else %}btn-outline-secondary{% endif %}">{{ label }} ({{ count }})</a>
+            {% endfor %}
+        </div>
+        <form method="get" class="d-flex ml-auto ms-auto" style="gap: 6px;">
+            <input type="hidden" name="status" value="{{ status }}">
+            <input type="search" name="q" value="{{ q }}" class="form-control form-control-sm" placeholder="Filter by name">
+        </form>
+    </div>
+
+    {% if merges %}
+    <div class="alert alert-info py-2">
+        <strong>Possible merges</strong> (related names at the same venue):
+        <ul class="mb-0">{% for a, b, why in merges %}<li>{{ a }} + {{ b }} <span class="text-muted">({{ why }})</span></li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    <div id="series-new-cards"></div>
+    {% for card in cards %}
+        {% include 'main/series/_review_card.html' with series=card.series members=card.members summary=card.summary confidence=card.confidence confidence_label=card.confidence_label weekday_name=card.weekday_name missed_count=card.missed_count form=card.form merge_choices=card.merge_choices kinds=card.kinds %}
+    {% empty %}
+        <p class="text-muted">Nothing here.</p>
+    {% endfor %}
+</div>
+{% endblock %}
