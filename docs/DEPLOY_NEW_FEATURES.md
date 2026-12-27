@@ -44,6 +44,13 @@ ACCOUNT_EMAIL_VERIFICATION=none              # 'mandatory' once email works
 
 Behind the planned Cloudflare Tunnel, add the site origin to `CSRF_TRUSTED_ORIGINS` (see `melee/settings.py`).
 
+Three more settings are read with `getattr` and default to True; they are plain Python settings, not env vars:
+- `STARTGG_IMPORT_GAMES`: fetch per-game data during imports.
+- `STARTGG_IMPORT_IMAGES`: fetch tournament pictures during imports.
+- `PR_NOTABLE_AUTO`: recalculate PR notable automatically.
+
+The test settings turn the third off.
+
 ## 3. nginx
 
 ```nginx
@@ -70,7 +77,7 @@ location /replay-assets/zips/ { alias /path/to/SLIPPILAB_ZIPS_ROOT/; add_header 
 
 Optional: let nginx send replay files instead of Django by setting `REPLAY_X_ACCEL_PREFIX`. The `location` block is in the docstring of `main.views_replays.replay_file`; it must re-add `Content-Encoding: gzip`.
 
-## 4. Migrations (0055 to 0060)
+## 4. Migrations (0055 to 0062)
 
 | Migration | What it does |
 | --- | --- |
@@ -79,6 +86,8 @@ Optional: let nginx send replay files instead of Django by setting `REPLAY_X_ACC
 | 0057 and 0058 | Access levels (Off / Logged-in / Everyone), user profiles, daily usage, and the `Stage` and `Game` tables. Fills the stage list and `Character.melee_id`. |
 | 0059 | Tournament series |
 | 0060 | Tournament image fields |
+| 0061 | Confirmed series details (day, time, address, notes, Discord link) and series managers |
+| 0062 | Label change only: "Bi-weekly" |
 
 allauth adds its own `account` tables. `manage.py migrate` applies all of it. Every change adds tables or nullable columns, so old code keeps working on the new schema.
 
