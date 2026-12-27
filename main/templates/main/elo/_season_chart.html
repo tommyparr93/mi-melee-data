@@ -3,7 +3,7 @@
 <div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
     <div>
         <div class="fw-bold">Elo across {{ season.name }}</div>
-        <small class="text-muted">Ranked players' ratings through the season. Hover a line or pick a name to follow one player.</small>
+        <small class="text-muted">{% if nominated %}The players nominated for this PR (PR-eligible), by current Elo{% else %}Ranked players' ratings through the season{% endif %}. Hover a line or pick a name to follow one player.</small>
     </div>
     <div id="elo-season-mode-{{ season.id }}"></div>
 </div>
@@ -18,7 +18,7 @@
             {% for p in players %}
             <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-1"
                     data-pid="{{ p.id }}">
-                <span><span class="text-muted me-1">#{{ p.rank }}</span>{{ p.name }}</span>
+                <span>{% if p.rank %}<span class="text-muted me-1">#{{ p.rank }}</span>{% endif %}{{ p.name }}</span>
                 <span class="fw-semibold" data-end></span>
             </button>
             {% endfor %}
@@ -28,7 +28,7 @@
 <details class="mt-2 small">
     <summary class="text-muted">Table view</summary>
     <table class="table table-sm mt-2 mb-0">
-        <thead><tr><th>PR</th><th>Player</th><th class="text-end">Going in</th><th class="text-end">Now / at end</th><th class="text-end">Change</th><th class="text-end">Events</th></tr></thead>
+        <thead><tr><th>{% if nominated %}{% else %}PR{% endif %}</th><th>Player</th><th class="text-end">Going in</th><th class="text-end">Now / at end</th><th class="text-end">Change</th><th class="text-end">Events</th></tr></thead>
         <tbody id="elo-season-table-{{ season.id }}"></tbody>
     </table>
 </details>

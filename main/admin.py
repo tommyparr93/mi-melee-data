@@ -38,8 +38,10 @@ class PlayerAdmin(admin.ModelAdmin):
     # PERFORMANCE FIX: Replaces giant dropdown with a searchable box
     autocomplete_fields = ('main_account',)
 
-    # SPEED FIX: Edit status without opening each player page
-    list_editable = ('pr_notable', 'pr_eligible', 'region_code')
+    # SPEED FIX: Edit status without opening each player page.
+    # pr_notable is computed from the active season (main/pr_notable.py), so it
+    # is read-only; changing pr_eligible here recalculates it after saving.
+    list_editable = ('pr_eligible', 'region_code')
     fields = (
         'name',
         'region_code',
@@ -48,6 +50,41 @@ class PlayerAdmin(admin.ModelAdmin):
         'pr_notable',
         'pr_eligible'
     )
+    readonly_fields = ('pr_notable',)
+    change_list_template = 'admin/main/player/change_list.html'
+
+    def get_urls(self):
+        from django.urls import path
+        return [path('recalculate-pr-notable/', self.admin_site.admin_view(self.recalculate_pr_notable),
+                     name='main_player_recalculate_pr_notable')] + super().get_urls()
+
+    def recalculate_pr_notable(self, request):
+        """Preview (GET) and apply (POST) the PR notable recalculation."""
+        from django.shortcuts import redirect
+        from django.template.response import TemplateResponse
+        from .pr_notable import recompute_pr_notable
+        if not request.user.has_perm('main.change_player'):
+            from django.core.exceptions import PermissionDenied
+            raise PermissionDenied
+        if request.method == 'POST':
+            result = recompute_pr_notable()
+            if result is None:
+                messages.warning(request, 'No active PR season, so nothing changed.')
+            else:
+                messages.success(request, f"PR notable recalculated for {result['season'].name}: "
+                                          f"{len(result['added'])} added, {len(result['removed'])} removed, "
+                                          f"{result['total']} notable now.")
+            return redirect('admin:main_player_changelist')
+        result = recompute_pr_notable(dry_run=True)
+        names = {}
+        if result:
+            names = dict(Player.objects.filter(id__in=result['added'] + result['removed']).values_list('id', 'name'))
+        return TemplateResponse(request, 'admin/main/player/recalculate_pr_notable.html', {
+            **self.admin_site.each_context(request), 'opts': self.model._meta, 'title': 'Recalculate PR notable',
+            'result': result,
+            'added': [names.get(i, i) for i in result['added']] if result else [],
+            'removed': [names.get(i, i) for i in result['removed']] if result else [],
+        })
 
     # This removes the initial list but keeps the search bar active
     def changelist_view(self, request, extra_context=None):

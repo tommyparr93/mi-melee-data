@@ -341,6 +341,8 @@ def merge_accounts(main_account, duplicate_account):
 
         # Delete the old player record
         Player.objects.filter(id=duplicate_account).delete()
+        from .pr_notable import request_recompute as request_pr_notable
+        request_pr_notable()
 
         # UpdateWinnerID
         Set.objects.filter(

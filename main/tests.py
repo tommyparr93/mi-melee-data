@@ -5135,3 +5135,95 @@ class EloKeyWinsAndSeasonTests(TestCase):
         r = self.client.get(url)
         self.assertContains(r, 'Elo across S')
         self.assertContains(r, "'elo-mode:pr', 'dates'")
+
+
+class PrNotableTests(TestCase):
+    """pr_notable = PR-eligible, or beat a PR-eligible player in the active season."""
+
+    def setUp(self):
+        from main.models import Region
+        Region.objects.get_or_create(id=7, defaults={'name': 'Michigan'})
+        self.season = PRSeason.objects.create(name='Now', start_date='2026-06-30', end_date='2026-12-31',
+                                              is_active=True, region_code_id=7)
+        self.old = PRSeason.objects.create(name='Old', start_date='2026-01-01', end_date='2026-06-29',
+                                           is_active=False, region_code_id=7)
+        self.star = Player.objects.create(name='Star', pr_eligible=True)
+        self.upsetter = Player.objects.create(name='Upsetter')
+        self.loser = Player.objects.create(name='Loser', pr_notable=True)   # notable by hand before
+        self.old_hero = Player.objects.create(name='OldHero')
+        t = make_tournament(1, date='2026-08-01')
+        t.pr_season = self.season
+        t.save()
+        old_t = make_tournament(2, date='2026-03-01')
+        old_t.pr_season = self.old
+        old_t.save()
+        make_set(1, self.upsetter, self.star, self.upsetter, t)          # counts
+        make_set(2, self.loser, self.star, self.star, t)                 # lost: doesn't count
+        make_set(3, self.old_hero, self.star, self.old_hero, old_t)      # other season
+        make_set(4, self.loser, self.star, self.loser, t, pr_eligible=False)  # set not PR-eligible
+        dq = make_set(5, self.old_hero, self.star, self.old_hero, t)
+        dq.player2_score = -1
+        dq.save()
+
+    def test_rule(self):
+        from main.pr_notable import notable_ids
+        self.assertEqual(notable_ids(), {self.star.id, self.upsetter.id})
+
+    def test_recompute_adds_and_removes(self):
+        from main.pr_notable import recompute_pr_notable
+        r = recompute_pr_notable()
+        self.assertEqual(set(r['added']), {self.star.id, self.upsetter.id})
+        self.assertEqual(r['removed'], [self.loser.id])
+        self.assertEqual(set(Player.objects.filter(pr_notable=True).values_list('id', flat=True)),
+                         {self.star.id, self.upsetter.id})
+
+    def test_dry_run_saves_nothing_and_no_active_season_is_a_no_op(self):
+        from main.pr_notable import recompute_pr_notable
+        recompute_pr_notable(dry_run=True)
+        self.assertTrue(Player.objects.get(pk=self.loser.pk).pr_notable)
+        PRSeason.objects.update(is_active=False)
+        self.assertIsNone(recompute_pr_notable())
+        self.assertTrue(Player.objects.get(pk=self.loser.pk).pr_notable)
+
+    def test_eligibility_change_recomputes_after_commit(self):
+        from django.test import override_settings
+        with override_settings(PR_NOTABLE_AUTO=True):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.loser.pr_eligible = True
+                self.loser.save()
+        notable = set(Player.objects.filter(pr_notable=True).values_list('id', flat=True))
+        # Loser is eligible now (so notable), and Star beat Loser this season anyway.
+        self.assertEqual(notable, {self.star.id, self.upsetter.id, self.loser.id})
+
+    def test_saving_a_name_alone_does_not_queue_a_recompute(self):
+        from django.test import override_settings
+        with override_settings(PR_NOTABLE_AUTO=True):
+            with self.captureOnCommitCallbacks() as callbacks:
+                self.upsetter.name = 'Renamed'
+                self.upsetter.save()
+        self.assertEqual(len(callbacks), 0)
+
+    def test_admin_button_previews_then_applies(self):
+        User = get_user_model()
+        User.objects.create_superuser('boss', 'b@x.com', 'x')
+        self.client.login(username='boss', password='x')
+        url = reverse('admin:main_player_recalculate_pr_notable')
+        r = self.client.get(url)
+        self.assertContains(r, 'Would be removed (1)')
+        self.assertContains(r, 'Loser')
+        self.assertTrue(Player.objects.get(pk=self.loser.pk).pr_notable)
+        self.client.post(url)
+        self.assertFalse(Player.objects.get(pk=self.loser.pk).pr_notable)
+
+    def test_active_season_chart_uses_eligible_players(self):
+        import datetime
+        from main.models import SetRating, SiteSettings
+        SiteSettings(elo_analytics='public').save()
+        s = Set.objects.get(pk=1)
+        SetRating.objects.create(set=s, date=datetime.date(2026, 8, 1), player1_before=1500, player1_after=1520,
+                                 player2_before=1600, player2_after=1580, player1_expected=0.36,
+                                 tournament_k=1, margin_k=1)
+        r = self.client.get(f'/elo/season/{self.season.id}/chart/')
+        self.assertContains(r, 'nominated for this PR')
+        self.assertContains(r, 'Star')
+        self.assertNotContains(r, 'Upsetter</span>')

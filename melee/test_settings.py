@@ -44,3 +44,4 @@ PASSWORD_HASHERS = ['django.contrib.auth.hashers.MD5PasswordHasher']
 # Never start background Elo rebuilds from tests. Tests that check the hooks
 # switch it on and mock the process start.
 ELO_AUTO_RECOMPUTE = False
+PR_NOTABLE_AUTO = False

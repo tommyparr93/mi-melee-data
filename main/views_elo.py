@@ -12,6 +12,7 @@ import json
 
 from django.core.paginator import Paginator
 from django.http import QueryDict
+from django.db.models import F
 from django.shortcuts import get_object_or_404, render
 
 from . import elo
@@ -207,7 +208,7 @@ def analytics_elo(request):
         'gains': eq.biggest_event_gains(limit=15, region=board.region, season_id=season_id),
         'provisional_sets': elo.PROVISIONAL_SETS,
         # Elo across a season: the season picked above, else the PR comparison season.
-        'season_chart_id': season_id or (comparison['season'].id if comparison else None),
+        'season_chart_id': season_id or _current_season_id() or (comparison['season'].id if comparison else None),
     })
 
 
@@ -263,6 +264,12 @@ def elo_chart_styles(request):
 
 # --- Elo across a PR season (analytics Elo tab, PR season page) -------------------
 
+def _current_season_id():
+    """The Michigan PR season in progress, if any."""
+    return (PRSeason.objects.filter(is_active=True, region_code_id=MICHIGAN_REGION_CODE)
+            .order_by('-start_date').values_list('id', flat=True).first())
+
+
 @feature_required('elo_analytics')
 @cached_partial(timeout=900)
 def elo_season_chart(request, season_id):
@@ -273,18 +280,26 @@ def elo_season_chart(request, season_id):
     from .views import _rank_sort_key
     season = get_object_or_404(PRSeason, pk=season_id)
     results = sorted(PRSeasonResult.objects.filter(pr_season=season).select_related('player'), key=_rank_sort_key)
-    ranked = [r for r in results if elo.parse_rank(r.rank)]
+    # (player, rank label) in display order. A season still in progress has no
+    # PR yet, so it shows the players nominated for it (pr_eligible), by current Elo.
+    nominated = season.is_active or not any(elo.parse_rank(r.rank) for r in results)
+    if nominated:
+        people = [(p, '') for p in Player.objects.filter(pr_eligible=True)
+                  .select_related('rating').order_by(F('rating__rating').desc(nulls_last=True), 'name')]
+    else:
+        people = [(r.player, r.rank) for r in results if elo.parse_rank(r.rank)]
     start = season.start_date
-    end = season.end_date or datetime.date.today()
-    window = eq.players_elo_window([r.player_id for r in ranked], start, end) if ranked and start else {}
+    end = min(season.end_date, datetime.date.today()) if season.end_date else datetime.date.today()
+    window = eq.players_elo_window([p.id for p, _ in people], start, end) if people and start else {}
     players = []
-    for r in ranked:
-        w = window.get(r.player_id)
+    for p, rank in people:
+        w = window.get(p.id)
         if not w or (w['start'] is None and not w['events']):
             continue
-        players.append({'id': r.player_id, 'name': r.player.name or '', 'rank': r.rank,
-                        'label': f'#{r.rank} {r.player.name or ""}', 'start': w['start'], 'events': w['events']})
+        name = p.name or ''
+        players.append({'id': p.id, 'name': name, 'rank': rank,
+                        'label': f'#{rank} {name}' if rank else name, 'start': w['start'], 'events': w['events']})
     return render(request, 'main/elo/_season_chart.html', {
-        'season': season, 'players': players, 'players_json': _json(players),
+        'season': season, 'players': players, 'players_json': _json(players), 'nominated': nominated,
         'start': start.isoformat() if start else '', 'end': end.isoformat(),
     })

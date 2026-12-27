@@ -348,6 +348,10 @@ def enter_tournament(tournament_url: str, is_pr_eligible: bool = True, player_li
     except Exception as exc:
         print(f"Series assignment skipped for {tournament_slug}: {exc}")
 
+    # New sets can make players PR notable (beat a PR-eligible player this season).
+    from .pr_notable import request_recompute as request_pr_notable
+    request_pr_notable()
+
     # Best effort, after the import has saved: a miss is picked up by backfill_player_slugs.
     new_player_ids = [player.id for player in players_to_create]
     for start in range(0, len(new_player_ids), 50):
