@@ -1,0 +1,12 @@
+{% extends 'account/site_base.html' %}
+{% block head_title %}Log out{% endblock %}
+{% block card %}
+<h1>Log out</h1>
+<p>Log out of <strong>{{ user.username }}</strong>?</p>
+<form method="post" action="{% url 'account_logout' %}" class="d-flex gap-2">
+  {% csrf_token %}
+  {{ redirect_field }}
+  <button type="submit" class="btn btn-primary">Log out</button>
+  <a class="btn btn-outline-secondary" href="{% url 'account_profile' %}">Cancel</a>
+</form>
+{% endblock %}

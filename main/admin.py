@@ -478,3 +478,69 @@ class GameAdmin(admin.ModelAdmin):
     list_display = ('set', 'game_number', 'stage', 'player1_character', 'player2_character', 'winner', 'source')
     list_filter = ('source', 'stage')
     raw_id_fields = ('set', 'winner', 'replay_game')
+
+
+# --- Users (viewer accounts) -------------------------------------------------------
+from django.contrib.auth import get_user_model  # noqa: E402
+from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin  # noqa: E402
+
+_User = get_user_model()
+
+
+class UserProfileInline(admin.StackedInline):
+    model = UserProfile
+    can_delete = False
+    extra = 0
+    max_num = 1
+    fields = ('player', 'player_verified', 'created_at')
+    readonly_fields = ('created_at',)
+    raw_id_fields = ('player',)
+    verbose_name = verbose_name_plural = 'Profile ("this is me" player link)'
+
+
+class HasPlayerFilter(admin.SimpleListFilter):
+    title = 'linked player'
+    parameter_name = 'has_player'
+
+    def lookups(self, request, model_admin):
+        return (('yes', 'Linked'), ('no', 'Not linked'))
+
+    def queryset(self, request, queryset):
+        if self.value() == 'yes':
+            return queryset.filter(profile__player__isnull=False)
+        if self.value() == 'no':
+            return queryset.exclude(profile__player__isnull=False)
+        return queryset
+
+
+if admin.site.is_registered(_User):
+    admin.site.unregister(_User)
+
+
+@admin.register(_User)
+class UserAdmin(DjangoUserAdmin):
+    """Viewer accounts and staff. To let someone upload replays, add them to the
+    Tournament Organizers group (it carries the main.upload_replays permission)."""
+    inlines = (UserProfileInline,)
+    list_display = ('username', 'email', 'linked_player', 'is_active', 'is_staff', 'is_superuser', 'date_joined',
+                    'last_login')
+    list_filter = ('is_staff', 'is_superuser', 'is_active', 'groups', HasPlayerFilter, 'date_joined')
+    search_fields = ('username', 'email', 'first_name', 'last_name', 'profile__player__name')
+    ordering = ('-date_joined',)
+    list_per_page = 50
+
+    fieldsets = tuple(
+        (name, {**opts, 'description': (
+            'Tournament Organizers: add a user to the <b>Tournament Organizers</b> group to let them upload '
+            'replays. Staff status gives access to this admin; only give it to site admins.')})
+        if opts.get('fields') and 'groups' in opts['fields'] else (name, opts)
+        for name, opts in DjangoUserAdmin.fieldsets
+    )
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).select_related('profile__player')
+
+    @admin.display(description='Player', ordering='profile__player__name')
+    def linked_player(self, obj):
+        profile = getattr(obj, 'profile', None)
+        return profile.player if profile and profile.player_id else ''

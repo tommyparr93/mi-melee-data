@@ -441,7 +441,7 @@
 <p class="pr-foot">Set records count PR-eligible sets at tracked tournaments during this season.</p>
 {% if not graphic %}
 <div class="pr-links">
-    <a href="{% url 'pr_table' %}">Head-to-Head Matrix</a>
+    {% if user.is_superuser %}<a href="{% url 'pr_table' %}">Head-to-Head Matrix</a>{% endif %}
     <a href="{% url 'analytics' %}">Rank movement &amp; analytics</a>
     <a href="{% url 'journey' %}">Player Journey</a>
 </div>

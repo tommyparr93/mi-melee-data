@@ -22,6 +22,10 @@ from django.urls import include, path
 urlpatterns = [
     path('', include('main.urls')),
     path('admin/', admin.site.urls),
+    # Viewer accounts: our own pages (profile, delete) first, then allauth's
+    # (login, signup, logout, password, email).
+    path('accounts/', include('main.urls_accounts')),
+    path('accounts/', include('allauth.urls')),
 ]
 
 # Uploads are served by nginx in production; this is the local-dev fallback.

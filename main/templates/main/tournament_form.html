@@ -1,5 +1,6 @@
 {% extends 'base.html' %}
 {% block title %}Tournament form{% endblock %}
+{% block messages %}{# shown inside the form below #}{% endblock %}
 {% block content %}
 {% if user.is_superuser %}
 <h1>Tournament Form</h1>

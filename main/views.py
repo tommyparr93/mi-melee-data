@@ -28,11 +28,26 @@ from django.core.cache import cache
 from django.utils.decorators import method_decorator
 from functools import wraps
 from urllib.parse import urlencode
+from django.contrib.auth.views import redirect_to_login
+from django.core.exceptions import PermissionDenied
 
 # Admin tools are superuser-only. Match base.html's `is_superuser` convention
 # (the only staff are superusers). Hiding a menu link is not access control:
 # every view that changes data needs this or an equivalent server-side check.
-superuser_required = user_passes_test(lambda u: u.is_superuser)
+def superuser_required(view_func):
+    """Logged-out visitors go to the login page; logged-in non-superusers get 403.
+
+    Not user_passes_test: that sends *logged-in* users to the login page too, and
+    allauth sends a logged-in user straight back to ?next=, which would loop.
+    """
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if not request.user.is_superuser:
+            raise PermissionDenied
+        return view_func(request, *args, **kwargs)
+    return wrapper
 
 class HomeView(generic.TemplateView):
     template_name = 'main/home.html'
@@ -995,6 +1010,7 @@ def cached_partial(timeout=900):
     return decorator
 
 
+@superuser_required            # outside the cache, so nobody else is served a cached copy
 @cached_partial(timeout=900)
 def pr_table(request):
     # 1. Get eligible players and the active season

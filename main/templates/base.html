@@ -56,13 +56,13 @@
       <a class="nav-link link-light" href="{% url 'ask_tom' %}">Ask Tom</a>
     </li>
     {% endif %}
-     <li class="btn-group dropdown ms-auto ml-auto">
-        <a href="/admin" type="button" class="btn btn-danger">
-          Admin
-        </a>
-       <button type="button" class="btn btn-danger dropdown-toggle" data-bs-toggle="dropdown"></button>
+    {# Right side. The Admin button is for staff only; everyone else sees log in / sign up or their account menu. #}
+    {% if user.is_authenticated %}
+     {% if user.is_staff %}
+     <li class="btn-group dropdown ms-auto ml-auto" id="nav-admin">
+        <a href="/admin/" class="btn btn-danger">Admin</a>
        {% if user.is_superuser %}
-
+       <button type="button" class="btn btn-danger dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Admin tools"></button>
         <ul class="dropdown-menu dropdown-menu-end dropdown-menu-right">
           <li><a class="dropdown-item" href="{% url 'tournament_form' %}">Tournament Form</a></li>
           <li><a class="dropdown-item" href="{% url 'join_duplicate' %}">Duplicate Account Tool</a></li>
@@ -71,8 +71,42 @@
         </ul>
        {% endif %}
      </li>
+     {% endif %}
+     <li class="nav-item dropdown {% if not user.is_staff %}ms-auto ml-auto{% endif %}" id="nav-user">
+       <a class="nav-link link-light dropdown-toggle" href="{% url 'account_profile' %}" role="button" data-bs-toggle="dropdown" aria-expanded="false">{{ user.username|truncatechars:20 }}</a>
+       <ul class="dropdown-menu dropdown-menu-end dropdown-menu-right">
+         <li><a class="dropdown-item" href="{% url 'account_profile' %}">My account</a></li>
+         {% if user.is_superuser %}<li><a class="dropdown-item" href="{% url 'admin:main_sitesettings_changelist' %}">Site Switches</a></li>{% endif %}
+         <li><hr class="dropdown-divider"></li>
+         <li>
+           <form method="post" action="{% url 'account_logout' %}" class="m-0">{% csrf_token %}
+             <button type="submit" class="dropdown-item">Log out</button>
+           </form>
+         </li>
+       </ul>
+     </li>
+    {% else %}
+     <li class="nav-item ms-auto ml-auto" id="nav-login">
+       <a class="nav-link link-light" href="{% url 'account_login' %}{% if request.path != '/' and not '/accounts/' in request.path %}?next={{ request.get_full_path|urlencode }}{% endif %}">Log in</a>
+     </li>
+     <li class="nav-item" id="nav-signup">
+       <a class="btn btn-outline-light btn-sm my-1 me-1 mr-1" href="{% url 'account_signup' %}{% if request.path != '/' and not '/accounts/' in request.path %}?next={{ request.get_full_path|urlencode }}{% endif %}">Sign up</a>
+     </li>
+    {% endif %}
 
   </ul>
+  {% block messages %}
+  {% if messages %}
+  <div class="site-messages mt-2">
+    {% for message in messages %}
+    <div class="alert alert-{% if message.tags == 'error' %}danger{% elif message.tags %}{{ message.tags }}{% else %}info{% endif %} alert-dismissible fade show py-2 mb-2" role="alert">
+      {{ message }}
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endblock %}
     <main>
       {% block content %}
       {% endblock %}

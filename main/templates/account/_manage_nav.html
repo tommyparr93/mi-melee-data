@@ -1,0 +1,7 @@
+{% url 'account_profile' as profile_url %}{% url 'account_email' as email_url %}{% url 'account_change_password' as password_url %}
+<ul class="nav nav-pills acct-nav mb-3 flex-wrap">
+  <li class="nav-item"><a class="nav-link {% if request.path == profile_url %}active{% endif %}" href="{{ profile_url }}">My account</a></li>
+  <li class="nav-item"><a class="nav-link {% if request.path == email_url %}active{% endif %}" href="{{ email_url }}">Email</a></li>
+  <li class="nav-item"><a class="nav-link {% if request.path == password_url %}active{% endif %}" href="{{ password_url }}">Password</a></li>
+  <li class="nav-item ms-auto ml-auto"><a class="nav-link text-secondary" href="{% url 'account_logout' %}">Log out</a></li>
+</ul>
