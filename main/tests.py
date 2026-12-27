@@ -2396,6 +2396,18 @@ class EloLeaderboardQueryTests(_EloSurfaceData):
         self.assertEqual([r['rank'] for r in rows], [1, 2, 3])
         self.assertEqual(rows[0]['player_id'], self.m1.id)
 
+    def test_running_season_reads_current_ratings_not_a_future_date(self):
+        from main.elo_queries import Board, leaderboard
+        today = _dt.date.today()
+        running = PRSeason.objects.create(name='Running', start_date=today, end_date=today + _dt.timedelta(days=200),
+                                          region_code_id=MICHIGAN_REGION_CODE)
+        done = PRSeason.objects.create(name='Done', start_date=today - _dt.timedelta(days=400),
+                                       end_date=today - _dt.timedelta(days=60), region_code_id=MICHIGAN_REGION_CODE)
+        self.assertEqual(Board(season_id=running.id).as_of(), (None, None))
+        self.assertEqual(Board(year=today.year).as_of(), (None, None))
+        self.assertEqual(Board(season_id=done.id).as_of(), (done.end_date, 'end of Done'))
+        self.assertEqual(self.ids(leaderboard(season_id=running.id)), self.ids(leaderboard()))
+
     def test_region_filters(self):
         from main.elo_queries import leaderboard
         self.assertEqual(set(self.ids(leaderboard(region='all', min_sets=0, active_days=0))),
@@ -3359,10 +3371,23 @@ class ReplayIngestTests(TestCase):
         self.assertFalse(_os.path.exists(_os.path.join(self.root, '500')))
         self.assertTrue(any('Mute City' in line for line in res.lines))
 
+    def test_games_count_only_while_published(self):
+        """Unreviewed uploads must not reach the stage and character stats."""
+        from main.models import Game, ReplaySet
+        from main.replays import review
+        Game.objects.create(set=self.wsf, game_number=1, source='startgg', stage_id=10)
+        self.ingest()
+        self.assertEqual(list(Game.objects.values_list('source', 'stage_id')), [('startgg', 10)])   # untouched
+        rs = ReplaySet.objects.get(set=self.wsf)
+        review.set_published(rs, True)
+        self.assertEqual(Game.objects.filter(set=self.wsf, source='replay').count(), 3)
+        review.set_published(rs, False)
+        self.assertFalse(Game.objects.filter(source='replay').exists())
+
     def test_replay_data_overrides_startgg_game_rows(self):
         from main.models import Game
         Game.objects.create(set=self.wsf, game_number=1, source='startgg', stage_id=10)
-        self.ingest()
+        self.ingest(publish=True)
         g = Game.objects.get(set=self.wsf, game_number=1)
         self.assertEqual((g.source, g.stage_id), ('replay', 31))
 
@@ -3378,6 +3403,7 @@ class ReplayIngestTests(TestCase):
         review.match_to_set(rs, self.wsf)
         rs.refresh_from_db()
         self.assertEqual((rs.match_status, rs.player1, rs.p1_score), ('manual', self.keaton, 2))
+        review.set_published(rs, True)
         self.assertEqual(Game.objects.filter(set=self.wsf, source='replay').count(), 3)
         # Swapping ports on game 1 flips its winner and the set score.
         review.swap_ports(rs.games.get(game_number=1))
@@ -4972,6 +4998,7 @@ class SeriesPublicPageTests(TournamentPagesTestBase):
         self.assertIsNone(resp.context['series'])
 
     def test_player_fragment(self):
+        _TournamentSeries.objects.update(details_confirmed=True)     # "Home series" ignores guessed kinds
         resp = self.client.get(reverse('player_series_fragment', args=[self.ana.id]))
         self.assertContains(resp, 'Home series')
         row = resp.context['rows'][0]
@@ -5217,6 +5244,27 @@ class PrNotableTests(TestCase):
         self.assertEqual(set(Player.objects.filter(pr_notable=True).values_list('id', flat=True)),
                          {self.star.id, self.upsetter.id})
 
+    @_override_settings(PR_NOTABLE_AUTO=True)
+    def test_bulk_eligibility_actions_and_season_delete_recompute(self):
+        # The admin actions use .update(), which sends no signals.
+        user = _get_user_model().objects.create_superuser('pradmin', 'pr@x.com', 'pw')
+        self.client.force_login(user)
+        def notable():
+            return set(Player.objects.filter(pr_notable=True).values_list('id', flat=True))
+        url = reverse('admin:main_tournament_changelist')
+        with _mock.patch('main.elo.request_recompute'):
+            with self.captureOnCommitCallbacks(execute=True):
+                self.client.post(url, {'action': 'mark_tournaments_pr_ineligible', '_selected_action': [1]})
+            self.assertEqual(notable(), {self.star.id})                       # the only win no longer counts
+            with _mock.patch('main.pr_notable.request_recompute') as again:
+                self.client.post(url, {'action': 'mark_tournaments_pr_eligible', '_selected_action': [1]})
+            self.assertTrue(again.called)
+        with _mock.patch('main.pr_notable.request_recompute') as again:
+            PRSeason.objects.create(name='Empty', start_date='2020-01-01', region_code_id=7)
+            again.reset_mock()
+            PRSeason.objects.get(name='Empty').delete()
+        self.assertTrue(again.called)
+
     def test_dry_run_saves_nothing_and_no_active_season_is_a_no_op(self):
         from main.pr_notable import recompute_pr_notable
         recompute_pr_notable(dry_run=True)
@@ -5398,6 +5446,18 @@ class SeriesConfirmedDetailsTests(TournamentPagesTestBase):
                 'startgg_url': ''}
         data.update(extra)
         return data
+
+    def test_home_series_needs_confirmed_details(self):
+        url = reverse('player_series_fragment', args=[self.ana.id])
+        self.assertNotContains(self.client.get(url), 'Home series')      # kind is still a guess
+        self.client.force_login(self.to)
+        self.client.post(self.manage_url(), self.form_data(kind='monthly'))
+        self.assertNotContains(self.client.get(url), 'Home series')
+        self.client.post(self.manage_url(), self.form_data(kind='weekly'))
+        self.assertContains(self.client.get(url), 'Home series')
+        self.client.post(self.manage_url(), self.form_data())            # left out: unchanged
+        self.series.refresh_from_db()
+        self.assertEqual(self.series.kind, 'weekly')
 
     def test_public_page_hides_guesses_until_confirmed(self):
         resp = self.client.get(reverse('series_detail', args=['fairlane']))
@@ -5760,3 +5820,46 @@ class ReviewFixTests(TestCase):
             self.assertIsNone(ti.make_thumbnail(buf.getvalue()))
         finally:
             ti.MAX_PIXELS = old
+
+
+class QueryParamTests(SimpleTestCase):
+    def test_bad_values_become_none(self):
+        from main.query_params import safe_date, safe_year
+        self.assertEqual(safe_date('2026-12-01'), _dt.date(2026, 12, 1))
+        for bad in ('2026-13-45', '2026-02-30', '2026 Michigan Major', '', None):
+            self.assertIsNone(safe_date(bad))
+        self.assertEqual(safe_year('2026'), 2026)
+        for bad in ('99999', '0', '-5', 'abc', '', None):
+            self.assertIsNone(safe_year(bad))
+
+
+class BadFilterValuesTests(_ReplayFixture):
+    """Typed-in dates and years are ignored when they make no sense; they used to give a 500."""
+
+    def test_pages_survive_bad_dates_and_years(self):
+        self._level(stage_analytics='public')
+        for url in ('/tournaments?year=99999', '/tournaments?date_from=2026-13-45', '/replays/?date_from=2026-13-45',
+                    '/replays/?date_to=2026-02-30', '/analytics/tab/stages/?year=99999'):
+            with _mock.patch('main.views.TournamentResults'):
+                self.assertEqual(self.client.get(url).status_code, 200, url)
+
+    def test_upload_search_accepts_names_that_start_with_a_year(self):
+        self._level(replay_upload=True)
+        user = _get_user_model().objects.create_superuser('up', 'up@x.com', 'pw')
+        self.client.force_login(user)
+        t = make_tournament(8801, name='2026 Michigan Major', date='2026-12-05')
+        url = reverse('replay_upload_tournament_search')
+        for q in ('2026 Michigan Major', '2026-12-05', '2026-12', '2026-13-45'):
+            resp = self.client.get(url, {'q': q})
+            self.assertEqual(resp.status_code, 200, q)
+            if q != '2026-13-45':
+                self.assertContains(resp, t.name)
+
+    def test_logged_out_visitors_are_told_replays_need_a_login(self):
+        player = f'/player/{self.alpha.id}/?tab=replays'
+        for level, link, teaser in (('login', True, True), ('off', False, False)):
+            self._level(replays_public=level)
+            with _mock.patch('main.views.TournamentResults'):
+                html = self.client.get(player).content.decode()
+            self.assertEqual(reverse('replay_login') in html, link, level)
+            self.assertEqual('Accounts are free.' in html, teaser, level)

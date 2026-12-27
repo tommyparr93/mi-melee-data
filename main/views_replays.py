@@ -37,6 +37,7 @@ from django.views.decorators.clickjacking import xframe_options_sameorigin
 from django.views.decorators.http import require_GET
 
 from .models import Character, Player, ReplayGame, ReplayPlayerGame, ReplaySet, Tournament
+from .query_params import safe_date
 from .replays.constants import (
     CHARACTERS, FIRST_FRAME, LEGAL_STAGES, SHORT_CHARACTER_NAMES, STAGE_SHORT, character_name, stage_name,
 )
@@ -884,11 +885,11 @@ def replay_browser(request):
                        .values('game__replay_set_id'))
     if f['stage'] is not None:
         qs = qs.filter(id__in=ReplayGame.objects.filter(stage_id=f['stage']).values('replay_set_id'))
-    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', f['date_from']):
+    if safe_date(f['date_from']):
         qs = qs.filter(tournament__date__gte=f['date_from'])
     else:
         f['date_from'] = ''
-    if re.fullmatch(r'\d{4}-\d{2}-\d{2}', f['date_to']):
+    if safe_date(f['date_to']):
         qs = qs.filter(tournament__date__lte=f['date_to'])
     else:
         f['date_to'] = ''

@@ -25,13 +25,14 @@ from django.db.models import Case, Count, F, IntegerField, Q, When
 from django.db.models.functions import ExtractYear
 
 from .models import MICHIGAN_REGION_CODE, Character, Game, Set, Stage
+from .query_params import safe_year
 
 REGIONS = ('mi_events', 'mi_players', 'all')
 SOURCES = ('replay', 'startgg', 'manual')
 
 
 def make_scope(season=None, year=None, pr_only=False, region='mi_events'):
-    return {'season': season, 'year': year, 'pr_only': bool(pr_only),
+    return {'season': season, 'year': safe_year(year), 'pr_only': bool(pr_only),
             'region': region if region in REGIONS else 'mi_events'}
 
 

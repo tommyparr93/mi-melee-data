@@ -25,7 +25,8 @@ export class JourneyController {
         this.onSpeed = onSpeed;
         this.abort = new AbortController();
         this.timer = null;
-        this.raf = null;
+        this.raf = null;                // set while a leg is being travelled
+        this.advanceAt = 0;             // when the current leg and its stop are over (performance.now())
         this.playing = false;
         this.routePos = 0;
         this.lastStop = 0;
@@ -157,6 +158,14 @@ export class JourneyController {
 
     play() {
         if (this.playing || this.destroyed) return;
+        if (this.raf !== null) {
+            // Paused (or speed changed) partway through a leg: routePos is already the
+            // destination, so let that leg and its stop finish before starting the next.
+            this.playing = true;
+            this._showPlaying();
+            this.timer = setTimeout(() => this._advance(), Math.max(0, this.advanceAt - performance.now()));
+            return;
+        }
         if (this.routePos >= this.route.nodes.length - 1) this._goTo(0, false);   // replay from the start
         this.playing = true;
         this._showPlaying();
@@ -184,6 +193,7 @@ export class JourneyController {
         let dwell = next.kind === 'home' ? cycle * HOME_DWELL_RATIO : cycle * (1 - TRAVEL_RATIO);
         if (next.kind === 'stop' && this.chapterAt.has(next.stopIdx)) dwell += Math.max(CHAPTER_MIN_MS, cycle * CHAPTER_DWELL);
         this._goTo(this.routePos + 1, true, { travel, dwell });
+        this.advanceAt = performance.now() + travel + dwell;
         this.timer = setTimeout(() => this._advance(), travel + dwell);
     }
 

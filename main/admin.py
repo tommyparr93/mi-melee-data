@@ -2,7 +2,7 @@ from django import forms
 from django.contrib import admin, messages
 from django.db.models import Count, Q
 
-from . import elo
+from . import elo, pr_notable
 from .models import (AgentTurn, Player, Set, Tournament, Region, PRSeason, PRSeasonResult, SyncErrorLog, Character,
                      EloSeedOverride, EloTier, PlayerRating)
 
@@ -239,6 +239,7 @@ def mark_tournaments_pr_ineligible(modeladmin, request, queryset):
     n = Set.objects.filter(tournament__in=queryset, pr_eligible=True).update(pr_eligible=False)
     modeladmin.message_user(request, f'{n} sets marked PR-ineligible.', messages.SUCCESS)
     modeladmin._queue_elo(request)
+    pr_notable.request_recompute()   # .update() sends no signals
 
 
 @admin.action(description='Make selected tournaments PR-eligible (every set with a valid score)')
@@ -250,6 +251,7 @@ def mark_tournaments_pr_eligible(modeladmin, request, queryset):
          .update(pr_eligible=True))
     modeladmin.message_user(request, f'{n} sets marked PR-eligible.', messages.SUCCESS)
     modeladmin._queue_elo(request)
+    pr_notable.request_recompute()   # .update() sends no signals
 
 
 @admin.register(Tournament)

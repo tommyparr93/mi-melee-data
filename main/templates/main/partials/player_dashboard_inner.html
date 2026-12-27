@@ -92,6 +92,10 @@
             id="btn-replays">
         Replays
     </button>
+    {% elif feature_locks.replays_public %}
+    <a href="{% url 'player_detail' player.id %}?tab=replays"
+       class="btn btn-outline-primary btn-lg flex-grow-1 shadow-sm tab-btn {% if request.GET.tab == 'replays' %}active btn-primary text-white{% endif %}"
+       id="btn-replays">Replays &#128274;</a>
     {% endif %}
     {% if features.stage_analytics %}
     <button hx-get="{% url 'player_stages_tab' player.id %}"
@@ -112,6 +116,8 @@
         <div hx-get="{% url 'player_elo_tab' player.id %}" hx-trigger="load" hx-swap="outerHTML"></div>
     {% elif request.GET.tab == 'replays' and features.replays_public %}
         <div hx-get="{% url 'player_replays_tab' player.id %}" hx-trigger="load" hx-swap="outerHTML"></div>
+    {% elif request.GET.tab == 'replays' and feature_locks.replays_public %}
+        {% include 'main/partials/login_teaser.html' with message='Log in to watch replays' %}
     {% elif request.GET.tab == 'stages' and features.stage_analytics %}
         <div hx-get="{% url 'player_stages_tab' player.id %}" hx-trigger="load" hx-swap="outerHTML"></div>
     {% else %}

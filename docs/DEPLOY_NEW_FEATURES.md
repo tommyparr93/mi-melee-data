@@ -2,7 +2,12 @@
 
 This covers the Elo pages, journey v2 (MapLibre + Protomaps), replays, viewer accounts, stage and character data, tournament series, and automatic PR notable. All of it was built on branch `feature/elo-journey-replays`.
 
-**Everything new starts switched off.** Deploying the code changes nothing visible until you turn features on in Site Switches. There are two exceptions:
+**Most new features start switched off.** Elo pages, journey v2, replays and stage stats stay hidden until you turn them on in Site Switches. These changes show as soon as you deploy:
+- **Series.** The Series link and pages, and "This week in Michigan" on the home page. Only confirmed series appear.
+- **Tournaments page.** New filters, and online events are hidden by default.
+- **Accounts.** The Log in and Sign up buttons.
+- **Set tables.** A Round column on player pages.
+- **`/pr-table/`.** Now for superusers only.
 - **Login page.** It moves from `/admin/login/` to `/accounts/login/`, and the red Admin button only shows for staff.
 - **PR notable.** It now recalculates from the active season as soon as eligibility, seasons or sets change. See step 7 to preview it first.
 
@@ -19,25 +24,29 @@ Follow the usual deploy order from CLAUDE.md: backup, clear tracked `.pyc`, pull
 
 ## 2. Settings (`.env`)
 
-All of these are optional; the defaults are shown.
+All of these are optional except `ALLAUTH_TRUSTED_CLIENT_IP_HEADER` behind nginx. Values shown are the defaults unless a comment says otherwise. Keep comments on their own lines: anything after a value becomes part of the value.
 
 ```
 # Replays
-REPLAY_ROOT=<project>/media/replays          # uploads + gzipped .slp files
+# Uploads and gzipped .slp files
+REPLAY_ROOT=<project>/media/replays
 REPLAY_NODE_BIN=node
 REPLAY_ANALYZE_TIMEOUT=120
 REPLAY_MAX_UPLOAD_MB=1024
-SLIPPILAB_ZIPS_ROOT=<project>/media/slippilab-zips   # character animations, see step 5
+# Character animations, see step 5
+SLIPPILAB_ZIPS_ROOT=<project>/media/slippilab-zips
 
 # Journey map
 MAP_FILES_ROOT=<project>/media/maps
 MAP_FILES_URL=/maps/
-MAP_PMTILES_FILE=us.pmtiles                  # blank = built-in outline map
+# Default is blank, which shows the built-in outline map
+MAP_PMTILES_FILE=us.pmtiles
 
 # Accounts (production values)
 SESSION_COOKIE_SECURE=true
 CSRF_COOKIE_SECURE=true
-ACCOUNT_EMAIL_VERIFICATION=none              # 'mandatory' once email works
+# Change to mandatory once email works
+ACCOUNT_EMAIL_VERIFICATION=none
 # Required behind nginx with a unix socket, or every login gives 403
 ALLAUTH_TRUSTED_CLIENT_IP_HEADER=X-Real-IP
 # EMAIL_URL=smtp+tls://user:password@host:587   (or EMAIL_HOST / EMAIL_PORT / ...)

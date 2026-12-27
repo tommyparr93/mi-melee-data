@@ -16,12 +16,12 @@ from django.db.models import Avg, Count, Exists, Max, Min, OuterRef, Q
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
-from django.utils.dateparse import parse_date
 from django.views.decorators.http import require_POST
 
 from . import series as S
 from .models import (EloTier, MICHIGAN_REGION_CODE, Player, PlayerRating, ReplaySet, Set, Tournament,
                      TournamentSeries)
+from .query_params import safe_date, safe_year
 from .site_settings import feature_enabled
 
 def staff_required(view_func):
@@ -187,16 +187,16 @@ def series_detail(request, slug):
 
 # --- Manage: real details, for staff and the series' managers -----------------------
 
-GUESSED_FIELDS = ('schedule_day', 'venue_name', 'city', 'organizer', 'is_active', 'description', 'startgg_url')
+GUESSED_FIELDS = ('kind', 'schedule_day', 'venue_name', 'city', 'organizer', 'is_active', 'description', 'startgg_url')
 STAFF_ONLY_FIELDS = ('name', 'logo')
 
 
 class SeriesDetailsForm(forms.ModelForm):
     class Meta:
         model = TournamentSeries
-        fields = ('name', 'logo', 'description', 'is_active', 'schedule_day', 'start_time', 'venue_name',
+        fields = ('name', 'logo', 'description', 'is_active', 'kind', 'schedule_day', 'start_time', 'venue_name',
                   'venue_address', 'city', 'schedule_notes', 'organizer', 'discord_url', 'startgg_url')
-        labels = {'is_active': 'Still running', 'schedule_day': 'Day', 'start_time': 'Start time',
+        labels = {'is_active': 'Still running', 'kind': 'How often', 'schedule_day': 'Day', 'start_time': 'Start time',
                   'schedule_notes': 'Notes', 'discord_url': 'Discord link', 'startgg_url': 'start.gg link',
                   'venue_name': 'Venue', 'venue_address': 'Address'}
         help_texts = {'schedule_day': '', 'schedule_notes': 'Shown on the public series page.',
@@ -213,6 +213,7 @@ class SeriesDetailsForm(forms.ModelForm):
         if not staff:
             for name in STAFF_ONLY_FIELDS:
                 self.fields.pop(name)
+        self.fields['kind'].required = False    # left out means unchanged, see clean_kind
         series = self.instance
         if not series.details_confirmed and not self.is_bound and series.schedule_day is None:
             self.initial['schedule_day'] = series.usual_weekday
@@ -226,6 +227,10 @@ class SeriesDetailsForm(forms.ModelForm):
             value = self.initial.get(name)
             field.suggested = (not series.details_confirmed and name in GUESSED_FIELDS
                                and value is not None and value != '' and value is not False)
+
+
+    def clean_kind(self):
+        return self.cleaned_data.get('kind') or self.initial.get('kind') or 'other'
 
 
 def _manager_or_403(request, slug):
@@ -330,7 +335,8 @@ def player_series_fragment(request, player_id):
                          'current_streak': current, 'last_date': last_date, 'recent': recent,
                          'share': round(100 * went / len(events[s.id])) if events[s.id] else 0})
     rows.sort(key=lambda r: (-r['went'], r['series'].name))
-    weeklies = [r for r in rows if r['series'].kind in ('weekly', 'biweekly')]
+    # `kind` starts as a guess, so only trust it once a person has saved the details.
+    weeklies = [r for r in rows if r['series'].details_confirmed and r['series'].kind in ('weekly', 'biweekly')]
     home = max(weeklies, key=lambda r: (r['recent'], r['went']), default=None)
     return render(request, 'main/series/_player_series.html', {
         'player': player, 'rows': rows[:6], 'home': home, 'more': max(len(rows) - 6, 0)})
@@ -365,7 +371,7 @@ def this_week_strip(today=None):
 
 # Query parameters the Tournaments page understands, in URL order. The first
 # three keep their old positions so existing links and tests stay the same.
-TOURNAMENT_FILTER_PARAMS = ('q', 'pr_season', 'sort', 'series', 'kind', 'tier', 'year', 'date_from', 'date_to',
+TOURNAMENT_FILTER_PARAMS = ('q', 'pr_season', 'sort', 'series', 'tier', 'year', 'date_from', 'date_to',
                             'place', 'min_entrants', 'max_entrants', 'region', 'online', 'replays', 'view')
 NON_FILTER_PARAMS = {'sort', 'view'}
 
@@ -404,14 +410,11 @@ def filter_tournaments(request, queryset, tiers):
     tier = next((t for t in tiers if t.id == tier_id), None)
     if tier:
         queryset = queryset.filter(tier_filter(tier, tiers))
-    year = _int(get.get('year'))
+    year = safe_year(get.get('year'))
     if year:
         queryset = queryset.filter(date__year=year)
     for name, lookup in (('date_from', 'date__gte'), ('date_to', 'date__lte')):
-        try:
-            value = parse_date(get.get(name, '') or '')
-        except ValueError:
-            value = None
+        value = safe_date(get.get(name))
         if value:
             queryset = queryset.filter(**{lookup: value})
     place = get.get('place', '').strip()

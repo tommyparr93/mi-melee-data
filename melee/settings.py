@@ -258,6 +258,8 @@ AGENT_SQL_ENABLED = env.bool('AGENT_SQL_ENABLED', default=bool(AGENT_DB_USER))
 REPLAY_ROOT = env('REPLAY_ROOT', default=os.path.join(BASE_DIR, 'media', 'replays'))
 # Node.js runs the bundled slippi-js analyser (main/replays/node/analyze.cjs).
 REPLAY_NODE_BIN = env('REPLAY_NODE_BIN', default='node')
+# Optional: let nginx send replay files after Django's checks. See main.views_replays.replay_file.
+REPLAY_X_ACCEL_PREFIX = env('REPLAY_X_ACCEL_PREFIX', default='')
 REPLAY_ANALYZE_TIMEOUT = env.int('REPLAY_ANALYZE_TIMEOUT', default=120)
 # Largest archive the upload page accepts, in MB (nginx client_max_body_size must allow it too).
 REPLAY_MAX_UPLOAD_MB = env.int('REPLAY_MAX_UPLOAD_MB', default=1024)

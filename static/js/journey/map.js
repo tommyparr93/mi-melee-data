@@ -567,8 +567,8 @@ export class JourneyMap {
                 properties: { freq: pairCount.get(pairOf(i)), toHome: to.kind === 'home',
                     delta: to.kind === 'stop' ? data[to.stopIdx].elo_delta : null } });
         }
+        this.setDone(0);            // feature state outlives setData: clear the old journey's travelled legs
         this.data.legs = { type: 'FeatureCollection', features };
-        this.doneUpTo = 0;
         this._set('j-legs', this.data.legs);
         this.endLeg();
         this.setHome(route.home);

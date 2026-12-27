@@ -34,7 +34,7 @@ What the site's terms mean, and where each rule lives in code. When a rule chang
 | **Series** | A recurring tournament: a weekly, monthly, circuit or recurring major (`TournamentSeries`). Tournaments link to one with `Tournament.series`. | `main/series.py` |
 | **Series status** | `suggested` means made by `group_tournament_series` and not yet reviewed. `confirmed` means accepted by staff; public pages only show confirmed series. `hidden` means rejected. | `TournamentSeries.status` |
 | **Series source** | On each tournament: `auto` means placed by the grouping command (which may move it again); `manual` means placed by staff and never changed automatically. | `Tournament.series_source` |
-| **Kind** | Weekly, Bi-weekly, Monthly, Circuit, Major or Other. At first it is a **guess** from the spacing of event dates, and guesses aren't reliable, so there is no public filter on it. | `TournamentSeries.kind` |
+| **Kind** | Weekly, Bi-weekly, Monthly, Circuit, Major or Other. At first it is a **guess** from the spacing of event dates, and guesses aren't reliable, so there is no public filter on it. It can be corrected on the manage page, and a player's "Home series" only uses series with confirmed details. | `TournamentSeries.kind` |
 | **Confirmed details** | Schedule day and time, venue, address, notes and links that a person has saved on `/series/<slug>/manage/`. Public pages show only these. Guessed values (kind, usual weekday, venue, city) stay staff-only until saved. | `details_confirmed` |
 | **Series manager** | A user, usually a TO, allowed to edit one series' details. Staff can edit every series. | `TournamentSeries.managers` |
 | **Active series** | For a confirmed series: `is_active`, as set by staff or managers. For a series with no saved details: an event in the **last 60 days**. A stopgap, because annual events don't fit it; the goal is fully user-managed. | `views_series` |
@@ -45,7 +45,7 @@ What the site's terms mean, and where each rule lives in code. When a rule chang
 | --- | --- | --- |
 | **Replay archive** | A TO's zip of per-set zips named `<Bracket> <Round> - <Tag> (<Chars>) vs <Tag> (<Chars>)`, each holding `.slp` games. Anything that isn't a `.slp` file, such as `enforcer.csv`, is ignored and never stored. | `main/replays/archive.py` |
 | **Match status** | `auto` or `manual` means linked to a site `Set`. `side` means a side bracket (e.g. an amateur bracket) that isn't in the site's data. `unmatched` means it needs review. | `ReplaySet.match_status` |
-| **Published** | Only published replay sets are visible, downloadable or counted anywhere. | `ReplaySet.is_published` |
+| **Published** | Only published replay sets are visible, downloadable or counted anywhere. Unpublishing takes a set's games back out of the stats. | `ReplaySet.is_published` |
 | **Tag alias** | Another tag a player appeared under, learned from replays (e.g. FalcoYaoi → Soph). | `PlayerTagAlias` |
 | **Game** | One game of a set: stage, characters, winner and stocks. `source` is `replay` (exact, and always wins), `startgg` (as reported) or `manual`. | `Game` |
 | **Coverage** | The share of sets in scope that have game data. It is shown with every stage and character stat. | `main/game_stats.py` |
@@ -56,7 +56,7 @@ What the site's terms mean, and where each rule lives in code. When a rule chang
 | Term | Meaning | Where |
 | --- | --- | --- |
 | **Access level** | Each feature switch is **Off**, **Logged-in users** or **Everyone**, set in Site Switches (`/admin/main/sitesettings/`). Off returns "not found"; Logged-in sends visitors to the login page. | `main/site_settings.py` |
-| **Plain switches** | `journey_v2`, `replay_upload` and the journey layout and camera defaults: plain on/off settings, not access levels. | `SiteSettings` |
+| **Plain switches** | `journey_v2`, `replay_upload` and the default journey layout: plain on/off settings, not access levels. | `SiteSettings` |
 | **Daily limits** | The replay games each account can watch per day (200) and downloads per day (20). Staff are exempt. | `site_settings.use_quota` |
 | **Tournament Organizer (TO)** | A user in the "Tournament Organizers" group: can upload replays, and can manage any series they are a manager of. | migration 0056 |
 | **"This is me"** | `UserProfile.player` links an account to a Player. It exists in the database only; there is no page for it yet. | `UserProfile` |

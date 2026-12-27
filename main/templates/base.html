@@ -53,6 +53,10 @@
     <li class="nav-item">
       <a class="nav-link link-light" href="/replays/">Replays</a>
     </li>
+    {% elif feature_locks.replays_public %}
+    <li class="nav-item">
+      <a class="nav-link link-light" href="{% url 'replay_login' %}" title="Log in to watch replays">Replays &#128274;</a>
+    </li>
     {% endif %}
     {% if user.is_superuser %}
     <li class="nav-item">

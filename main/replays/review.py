@@ -148,17 +148,26 @@ def publish_good(upload):
     with transaction.atomic():
         for rs in upload.replay_sets.select_related('set'):
             if not rs.is_published and is_publishable(rs):
-                rs.is_published = True
-                rs.save(update_fields=['is_published'])
+                set_published(rs, True)
                 n += 1
         upload.status = 'published'
         upload.save(update_fields=['status'])
     return n
 
 
+def set_published(rs, published):
+    """Publish or unpublish one ReplaySet, and add or remove its games from the stats."""
+    rs.is_published = published
+    rs.save(update_fields=['is_published'])
+    sync_game_rows(rs)
+
+
 def unpublish_all(upload):
     with transaction.atomic():
-        n = upload.replay_sets.filter(is_published=True).update(is_published=False)
+        published = list(upload.replay_sets.filter(is_published=True).select_related('set'))
+        for rs in published:
+            set_published(rs, False)
+        n = len(published)
         upload.status = 'review'
         upload.save(update_fields=['status'])
     return n
@@ -169,15 +178,18 @@ def unpublish_all(upload):
 def sync_game_rows(rs):
     """Make main.models.Game agree with this ReplaySet.
 
-    Linked to a Set (auto or manual): one Game per replay game, source='replay',
-    replacing any start.gg row for the same (set, game_number), because replays
-    are exact. Player 1/2 on Game follow Set.player1/2, not replay port order.
-    Not linked (side, unmatched): replay-sourced Games of these games are deleted,
-    and any other Game pointing at them is unlinked.
+    Published and linked to a Set (auto or manual): one Game per replay game,
+    source='replay', replacing any start.gg row for the same (set, game_number),
+    because replays are exact. Player 1/2 on Game follow Set.player1/2, not replay
+    port order.
+    Otherwise (unpublished, side, unmatched): replay-sourced Games of these games are
+    deleted, so nothing unreviewed reaches the stats, and any other Game pointing at
+    them is unlinked. Start.gg rows that a published replay replaced don't come back
+    by themselves: run `backfill_games --tournament <id>`.
     """
     from main.models import Character, Game, Stage
     games = list(rs.games.all().prefetch_related('players'))
-    linked = rs.set_id is not None and rs.match_status in ('auto', 'manual')
+    linked = rs.is_published and rs.set_id is not None and rs.match_status in ('auto', 'manual')
     stale = Game.objects.filter(replay_game__in=games)
     if linked:
         stale = stale.exclude(set_id=rs.set_id)

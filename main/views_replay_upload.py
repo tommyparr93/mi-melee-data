@@ -12,6 +12,7 @@ below; every view goes through them.
 """
 import hashlib
 import os
+import re
 import zipfile
 from functools import wraps
 
@@ -31,6 +32,7 @@ from django.views.decorators.http import require_POST
 from .models import ReplayGame, ReplaySet, ReplayUpload, Set, Tournament
 from .replays import review, storage
 from .replays.constants import character_name, stage_name
+from .query_params import safe_date
 from .site_settings import can_upload_replays, feature_required
 
 
@@ -194,10 +196,13 @@ def replay_upload_tournament_search(request):
     qs = tournaments_for_uploader(request.user).order_by('-date', '-id')
     if q:
         cond = Q(name__icontains=q)
-        if q.isdigit():
+        if q.isdecimal():
             cond |= Q(id=int(q))
-        if len(q) >= 4 and q[:4].isdigit():
-            cond |= Q(date__startswith=q) if len(q) < 10 else Q(date=q)
+        day = safe_date(q)
+        if day:
+            cond |= Q(date=day)
+        elif re.fullmatch(r'\d{4}(-\d{0,2}(-\d?)?)?', q):   # part of a date: 2026, 2026-12
+            cond |= Q(date__startswith=q)
         qs = qs.filter(cond)
     return render(request, 'main/replay_upload/partials/tournament_options.html',
                   {'tournaments': qs.annotate(replay_count=Count('replay_sets'))[:20], 'q': q})
@@ -301,8 +306,8 @@ def replay_game_swap(request, pk, game_id):
 def replay_set_publish(request, pk, rs_id):
     upload = _get_upload(request, pk)
     rs = get_object_or_404(ReplaySet, pk=rs_id, upload=upload)
-    rs.is_published = request.POST.get('publish') == '1' and rs.match_status != 'unmatched'
-    rs.save(update_fields=['is_published'])
+    with transaction.atomic():
+        review.set_published(rs, request.POST.get('publish') == '1' and rs.match_status != 'unmatched')
     return _back(upload, f'#rs-{rs.pk}')
 
 

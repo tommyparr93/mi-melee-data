@@ -20,6 +20,7 @@ def _player_saved(sender, instance, created, **kwargs):
 
 
 @receiver(post_save, sender=PRSeason)
+@receiver(post_delete, sender=PRSeason)
 @receiver(post_save, sender=Set)
 @receiver(post_delete, sender=Set)
 def _season_or_set_changed(sender, **kwargs):

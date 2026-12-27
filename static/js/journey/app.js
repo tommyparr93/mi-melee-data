@@ -72,6 +72,7 @@ async function load(player, year) {
     state.fetchAbort = new AbortController();
     state.player = player;
     state.year = year || null;
+    state.payload = null;           // a home base set while this loads must not restart the previous journey
     hero.classList.remove('is-landing');
     document.body.classList.add('jv-has-player');
     updateLayoutLinks();

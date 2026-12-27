@@ -154,8 +154,10 @@ class Board:
         if self.season_id:
             season = PRSeason.objects.filter(pk=self.season_id).first()
             if season and season.end_date:
+                if season.end_date >= _today():     # still running: today's ratings are the latest there are
+                    return None, None
                 return season.end_date, f'end of {season.name}'
-        if self.year:
+        if self.year and self.year < _today().year:
             return datetime.date(self.year, 12, 31), f'end of {self.year}'
         return None, None
 
