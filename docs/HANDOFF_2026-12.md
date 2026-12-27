@@ -10,7 +10,18 @@ This is for the next working session (human or agent) that brings this work into
 - **Branch:** `feature/elo-journey-replays` (about 55 commits), based on `offline-work`. It comes home in `melee-return-<date>.zip` from `offline/melee.sh pack`; bring it in with `bring_back.py`.
 - **Merging:** nothing has been merged to `main` or pushed. The branch merges into `main` as one unit. Migrations 0055–0062 run in order and only add tables or nullable columns (0058 also fills data).
 - **Tests:** 534 pass with `python manage.py test main --settings=melee.test_settings`. The suite runs on SQLite; the Postgres-only paths (the `tournament_results` raw SQL, advisory locks) are not covered.
-- **Review:** a code review was run on the branch just before packing. Its fixes are in the last commits.
+- **Review:** a medium-depth code review ran on the branch before packing (commit `bdee7fe` has the fixes):
+  - the merge tool now moves replay, game, alias and profile links
+  - replay files are only deleted after an ingest commits
+  - the series review page gives 403 instead of a login loop
+  - series names in the review page are escaped
+  - the 29 February date bug is fixed
+  - the stage analytics gate now includes `analytics_access`
+  - cache versions now always change
+  - tournament-picture memory is bounded
+  - the start.gg paging overlap is fixed
+
+  The review concentrated on the riskier server paths. **New templates and front-end JS were only partly reviewed**, so run another review focused on `main/templates/` and `static/js/` before making features public.
 
 ## What was built
 
