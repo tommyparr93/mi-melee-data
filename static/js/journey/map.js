@@ -123,11 +123,57 @@ function disc(lng, lat, meters, steps = 28) {
 }
 
 const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
-// Map bearing that leans the view toward the direction of travel without
+
+// Tournament pictures on the map: a rounded square with a white border, drawn at
+// 2x (THUMB px, shown at THUMB/2 CSS px times icon-size).
+const THUMB = 96;
+function roundedThumb(img) {
+    const c = document.createElement('canvas');
+    c.width = c.height = THUMB;
+    const ctx = c.getContext('2d');
+    const r = 18;
+    const path = (inset) => {
+        const a = inset;
+        const b = THUMB - inset;
+        ctx.beginPath();
+        ctx.moveTo(a + r, a);
+        ctx.arcTo(b, a, b, b, r);
+        ctx.arcTo(b, b, a, b, r);
+        ctx.arcTo(a, b, a, a, r);
+        ctx.arcTo(a, a, b, a, r);
+        ctx.closePath();
+    };
+    path(2);
+    ctx.fillStyle = '#ffffff';
+    ctx.fill();
+    ctx.save();
+    path(7);
+    ctx.clip();
+    const s = Math.min(img.naturalWidth, img.naturalHeight) || 1;
+    ctx.drawImage(img, (img.naturalWidth - s) / 2, (img.naturalHeight - s) / 2, s, s, 7, 7, THUMB - 14, THUMB - 14);
+    ctx.restore();
+    path(2);
+    ctx.lineWidth = 2;
+    ctx.strokeStyle = 'rgba(15,23,42,0.35)';
+    ctx.stroke();
+    return ctx.getImageData(0, 0, THUMB, THUMB);
+}
+const easeInOutSine = (t) => -(Math.cos(Math.PI * t) - 1) / 2;
+
+// Calm camera (see the Camera section below). Tweak these to taste.
+const CALM_PITCH = 30;           // degrees, the whole journey (0 when 3D is off)
+const CALM_DEFAULT_ZOOM = 7;     // cruise zoom when there's no home region
+const CALM_MIN_ZOOM = 5.5;       // the cruise zoom frames the home region, clamped to these
+const CALM_MAX_ZOOM = 8;
+const CALM_COMFORT = 0.6;        // no pan while the destination is inside the middle 60% of the view
+const CALM_MS_PER_PX = 2.4;      // pan duration per on-screen pixel (constant ground speed)
+const CAMERA_DEBOUNCE_MS = 220;  // jumps wait this long for the next one before moving
+
+// Cinematic camera: lean the view toward the direction of travel without
 // spinning the whole map around (a full "course up" view is disorienting).
 function leanBearing(course) {
     const c = ((course + 540) % 360) - 180;          // -180..180, 0 = north
-    return clamp(c * 0.3, -30, 30);
+    return clamp(c * 0.15, -15, 15);
 }
 
 export class JourneyMap {
@@ -153,6 +199,13 @@ export class JourneyMap {
         this.homeMarker = null;
         this.popup = null;
         this._camToken = 0;
+        this._focusTimer = null;
+        this.cameraMode = 'calm';       // 'calm' | 'cinematic'
+        this.region = null;
+        this.cruiseZoom = CALM_DEFAULT_ZOOM;
+        this.images = new Map();        // image id -> rendered ImageData (kept across restyles)
+        this._imageLoads = new Map();   // image id -> pending download
+        this.currentImage = null;
         this._reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     }
 
@@ -209,6 +262,7 @@ export class JourneyMap {
             this.map.addControl(new maplibre.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-left');
             this.map.addControl(new maplibre.AttributionControl({ compact: true }), 'bottom-left');
             this.map.on('style.load', () => this._onStyleLoad());
+            this.map.setMissingStyleImageResolver((id) => this._resolveImage(id));
             this.map.on('zoom', () => this._onZoom());
             // A drag or wheel by the user cancels the scripted camera (orbit, flights).
             this.map.on('movestart', (e) => { if (e.originalEvent) this._camToken++; });
@@ -248,7 +302,7 @@ export class JourneyMap {
         const vis = this.threeD ? 'visible' : 'none';
         if (this.map.getLayer('j-columns')) this.map.setLayoutProperty('j-columns', 'visibility', vis);
         this._camToken++;
-        this.map.easeTo({ pitch: this.threeD ? 50 : 0, bearing: this.threeD ? this.map.getBearing() : 0, duration: this._dur(700) });
+        this.map.easeTo({ pitch: this._pitch(this.calm ? CALM_PITCH : 45), bearing: this.threeD && !this.calm ? this.map.getBearing() : 0, duration: this._dur(700) });
     }
 
     // --- Layers (re-added after every style change) ------------------------------
@@ -324,6 +378,25 @@ export class JourneyMap {
                     'text-allow-overlap': true, 'text-ignore-placement': true },
                 paint: { 'text-color': '#ffffff', 'text-halo-color': 'rgba(0,0,0,0.45)', 'text-halo-width': 1 } });
         }
+        // Tournament pictures under the pins. Other venues: their latest event's
+        // picture, only from regional zoom, with collision (bigger venues win).
+        // The event you're at / heading to: larger, always placed.
+        map.addSource('j-current', { type: 'geojson', data: this.currentImage || empty });
+        map.addLayer({ id: 'j-venue-img', type: 'symbol', source: 'j-venues', minzoom: 6.5,
+            filter: ['all', ['has', 'img'], ['!=', ['get', 'key'], this.currentVenue || '']],
+            layout: {
+                'icon-image': ['concat', 'timg:', ['get', 'img']],
+                'icon-size': ['interpolate', ['linear'], ['zoom'], 6.5, 0.42, 10, 0.6],
+                'icon-anchor': 'top', 'icon-offset': ['get', 'ioff'],
+                'icon-padding': 4, 'symbol-sort-key': ['-', 0, ['get', 'count']],
+            } });
+        map.addLayer({ id: 'j-current-img', type: 'symbol', source: 'j-current', minzoom: 3.5,
+            layout: {
+                'icon-image': ['concat', 'timg:', ['get', 'img']],
+                'icon-size': ['interpolate', ['linear'], ['zoom'], 3.5, 0.6, 8, 0.9],
+                'icon-anchor': 'top', 'icon-offset': ['get', 'ioff'],
+                'icon-allow-overlap': true, 'icon-ignore-placement': true,
+            } });
         this._countiesAdded = false;
         this._onZoom();
         this._syncHtmlLabels();
@@ -452,12 +525,17 @@ export class JourneyMap {
         for (const g of groups.values()) {
             const count = g.events.length;
             const last = data[g.events[count - 1]];
+            const r = Math.min(6 + Math.sqrt(count) * 4, 22);
             const props = {
                 key: g.key, count, wins: g.wins, losses: g.losses, won: g.hasWin,
                 wl: g.wins > g.losses ? 'w' : (g.wins < g.losses ? 'l' : 'e'),
-                r: Math.min(6 + Math.sqrt(count) * 4, 22),
-                h: Math.round(900 + 1400 * Math.sqrt(count)),
+                r, h: Math.round(900 + 1400 * Math.sqrt(count)),
+                ioff: [0, Math.round((r + 7) / 0.5)],          // icon offset is scaled by icon-size
             };
+            // The venue's picture: its most recent event that has one.
+            for (let k = count - 1; k >= 0; k--) {
+                if (data[g.events[k]].image) { props.img = data[g.events[k]].image; break; }
+            }
             venues.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [g.lng, g.lat] }, properties: props });
             columns.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: disc(g.lng, g.lat, Math.min(1900, 550 + 260 * Math.sqrt(count))) }, properties: props });
             this.venueInfo.set(g.key, { ...props, lng: g.lng, lat: g.lat, place: placeOf(g),
@@ -519,8 +597,46 @@ export class JourneyMap {
                 map.setFeatureState({ source: 'j-venues', id: key }, { current: true });
                 map.setFeatureState({ source: 'j-columns', id: key }, { current: true });
             }
+            if (key !== this.currentVenue && map.getLayer('j-venue-img')) {
+                map.setFilter('j-venue-img', ['all', ['has', 'img'], ['!=', ['get', 'key'], key || '']]);
+            }
         }
         this.currentVenue = key;
+    }
+
+    // The picture of the event you're at (or heading to), shown large under its pin.
+    setCurrentImage(event) {
+        const info = event && this.venueInfo && this.venueInfo.get(`${event.lat.toFixed(4)},${event.lng.toFixed(4)}`);
+        this.currentImage = event && event.image ? {
+            type: 'Feature', geometry: { type: 'Point', coordinates: [event.lng, event.lat] },
+            properties: { img: event.image, ioff: [0, Math.round(((info ? info.r : 10) + 7) / 0.9)] },
+        } : null;
+        this._set('j-current', this.currentImage || { type: 'FeatureCollection', features: [] });
+    }
+
+    // Pictures are loaded on demand: MapLibre asks the resolver for 'timg:<url>' the
+    // first time a feature needs it and waits for the promise. Rendered pictures are
+    // cached, so a theme or basemap change re-adds them without downloading again.
+    async _resolveImage(id) {
+        if (!id || !id.startsWith('timg:') || !this.map) return;
+        let data = this.images.get(id);
+        if (!data) {
+            let pending = this._imageLoads.get(id);
+            if (!pending) {
+                pending = new Promise((resolve) => {
+                    const img = new Image();
+                    img.decoding = 'async';
+                    img.onload = () => resolve(roundedThumb(img));
+                    img.onerror = () => resolve(null);
+                    img.src = id.slice(5);
+                });
+                this._imageLoads.set(id, pending);
+            }
+            data = await pending;
+            if (!data) return;
+            this.images.set(id, data);
+        }
+        if (this.map && !this.map.hasImage(id)) this.map.addImage(id, data, { pixelRatio: 2 });
     }
 
     _set(id, data) {
@@ -602,33 +718,86 @@ export class JourneyMap {
         this._set('j-active', { type: 'FeatureCollection', features: [] });
     }
 
-    // --- Camera: 3D storytelling -------------------------------------------------
-    // Local hops (same city) stay at street level and drift; trips inside the home
-    // region are framed at regional zoom with a pitched, travel-facing view; long
-    // trips pull right out, then the camera dives back in on arrival. At each event
-    // the camera settles pitched over the venue and slowly orbits while you read.
-    // Reduced-motion users get cuts instead of flights.
+    // --- Camera ---------------------------------------------------------------------
+    // Two styles, chosen with the Camera control (remembered in localStorage):
+    //
+    // CALM (default): one steady "cruise" altitude for the whole journey, north up,
+    // fixed pitch, no orbit. The cruise zoom frames the player's home region (the
+    // events in their most-played state). The camera moves at most once per leg:
+    //   * destination already inside the comfortable middle of the view: no move,
+    //     the comet simply travels across the frame;
+    //   * destination nearby (within ~1.6 screen widths): one easeTo pan at a
+    //     constant ground speed (duration from on-screen distance, 700-2200 ms);
+    //   * destination far away: one flyTo whose arrival zoom is the cruise zoom, so
+    //     the pull-out and the return are a single curve (no separate dive).
+    // CINEMATIC: the round-2 storytelling, tamed: lean toward the travel direction
+    // (at most 15 degrees), pull out then dive in on arrival, slow orbit (3 deg/s).
+    //
+    // Jumps (list, chapters, scrubbing, held arrow keys) wait CAMERA_DEBOUNCE_MS and
+    // then make one move to wherever you stopped. Every command bumps _camToken, so
+    // chained callbacks from an older move never fire over a newer one.
+    // Reduced-motion users get cuts (jumpTo) in both styles.
 
     _dur(ms) { return this._reduced ? 0 : ms; }
     _pitch(p) { return this.threeD ? p : 0; }
+    get calm() { return this.cameraMode !== 'cinematic'; }
+
+    // The zoom that frames the home region, set once per journey.
+    setRegion(region) {
+        this.region = region;
+        this.cruiseZoom = CALM_DEFAULT_ZOOM;
+        if (!region || !this.map) return;
+        const cam = this.map.cameraForBounds([[region.minLng, region.minLat], [region.maxLng, region.maxLat]], { padding: 50, bearing: 0 });
+        if (cam) this.cruiseZoom = clamp(cam.zoom, CALM_MIN_ZOOM, CALM_MAX_ZOOM);
+    }
 
     fitAll(points, { animate = false } = {}) {
         if (!this.map || !points.length) return;
         const b = new ml.LngLatBounds();
         points.forEach((p) => b.extend([p.lng, p.lat]));
         this._camToken++;
-        this.map.fitBounds(b, { padding: 70, maxZoom: 8, pitch: this._pitch(animate ? 20 : 0), bearing: 0,
-            duration: animate ? this._dur(2200) : 0 });
+        clearTimeout(this._focusTimer);
+        const pitch = this.calm ? this._pitch(CALM_PITCH) : this._pitch(animate ? 20 : 0);
+        this.map.fitBounds(b, { padding: 70, maxZoom: 8, pitch, bearing: 0, duration: animate ? this._dur(2200) : 0 });
     }
 
-    // Start of a leg. Returns 'local' | 'region' | 'wide'.
+    // Calm move to a point: nothing, a constant-speed pan, or one flight.
+    _calmMove(lngLat) {
+        const map = this.map;
+        const target = { center: lngLat, zoom: this.cruiseZoom, pitch: this._pitch(CALM_PITCH), bearing: 0 };
+        if (this._reduced) { map.jumpTo(target); return; }
+        const atCruise = Math.abs(map.getZoom() - this.cruiseZoom) < 0.25
+            && Math.abs(map.getPitch() - target.pitch) < 2 && Math.abs(map.getBearing()) < 2;
+        const canvas = map.getCanvas();
+        const w = canvas.clientWidth;
+        const h = canvas.clientHeight;
+        const pad = map.getPadding();
+        const p = map.project(lngLat);
+        const cx = pad.left + (w - pad.left - pad.right) / 2;
+        const cy = pad.top + (h - pad.top - pad.bottom) / 2;
+        const dx = p.x - cx;
+        const dy = p.y - cy;
+        const inComfort = Math.abs(dx) < (w - pad.left - pad.right) * CALM_COMFORT / 2
+            && Math.abs(dy) < (h - pad.top - pad.bottom) * CALM_COMFORT / 2;
+        if (atCruise && inComfort) return;                     // the comet crosses a still frame
+        const px = Math.hypot(dx, dy);
+        if (atCruise && px < w * 1.6) {
+            map.easeTo({ ...target, duration: clamp(px * CALM_MS_PER_PX, 700, 2200), easing: easeInOutSine, essential: true });
+        } else {
+            map.flyTo({ ...target, curve: 1.42, speed: 0.9, maxDuration: 4000, essential: true });
+        }
+    }
+
+    // Start of a leg. Returns 'local' | 'region' | 'wide' (whether the camera went out).
     travel(coords, from, to, ms, { miles, course, regionMiles, localMiles }) {
         const map = this.map;
         this._camToken++;
+        clearTimeout(this._focusTimer);
+        if (this.calm) { this._calmMove(coords[coords.length - 1]); return 'local'; }
         if (this._reduced) { map.jumpTo({ center: [to.lng, to.lat], zoom: LOCAL_ZOOM, pitch: this._pitch(45) }); return 'local'; }
         if (miles < localMiles) {
             map.easeTo({ center: coords[coords.length - 1], zoom: LOCAL_ZOOM, pitch: this._pitch(45),
-                bearing: map.getBearing() + 8, duration: ms });
+                bearing: map.getBearing() + 3, duration: ms });
             return 'local';
         }
         const bounds = new ml.LngLatBounds();
@@ -645,14 +814,15 @@ export class JourneyMap {
         return regional ? 'region' : 'wide';
     }
 
-    // End of a leg: dive in if the camera went out, then orbit for the rest of the dwell.
+    // End of a leg (cinematic only): dive in if the camera went out, then orbit slowly.
     settle(lngLat, dwellMs, wentOut) {
+        if (this.calm) return;                 // calm: the camera already holds its frame
         const map = this.map;
         const token = ++this._camToken;
         if (this._reduced) { map.jumpTo({ center: lngLat, zoom: LOCAL_ZOOM, pitch: this._pitch(45) }); return; }
         const orbit = (ms) => {
             if (token !== this._camToken || !this.threeD || ms < 300) return;
-            map.easeTo({ bearing: map.getBearing() + Math.min(30, ms / 1000 * 9), duration: ms, easing: (t) => t });
+            map.easeTo({ bearing: map.getBearing() + Math.min(10, ms / 1000 * 3), duration: ms, easing: (t) => t });
         };
         if (!wentOut) { orbit(dwellMs); return; }
         const dive = clamp(dwellMs * 0.5, 700, 1500);
@@ -661,15 +831,26 @@ export class JourneyMap {
         map.once('moveend', () => orbit(dwellMs - (performance.now() - start)));
     }
 
-    // Snap to an event (jump, list, chapter). With `from`, frame the trip there first.
-    focus(node, { from, dwellMs = 4000 } = {}) {
+    // Jump to an event (list, chapter, scrub, keys). Debounced: while the user is
+    // still stepping, nothing moves; then one move to where they stopped.
+    focus(node, opts = {}) {
+        this._camToken++;
+        clearTimeout(this._focusTimer);
+        if (this._reduced) { this._focusNow(node, opts); return; }
+        this._focusTimer = setTimeout(() => this._focusNow(node, opts), CAMERA_DEBOUNCE_MS);
+    }
+
+    // With `from` (cinematic), frame the trip there first.
+    _focusNow(node, { from, dwellMs = 4000 } = {}) {
         const map = this.map;
+        if (!map) return;
         const token = ++this._camToken;
+        if (this.calm) { this._calmMove([node.lng, node.lat]); return; }
         const target = { center: [node.lng, node.lat], zoom: LOCAL_ZOOM, pitch: this._pitch(45), essential: true };
         if (this._reduced) { map.jumpTo(target); return; }
         const landed = () => {
             if (token !== this._camToken || !this.threeD) return;
-            map.easeTo({ bearing: map.getBearing() + 12, duration: dwellMs, easing: (t) => t });
+            map.easeTo({ bearing: map.getBearing() + Math.min(10, dwellMs / 1000 * 3), duration: dwellMs, easing: (t) => t });
         };
         if (from && (Math.abs(from.lng - node.lng) + Math.abs(from.lat - node.lat)) > 0.6) {
             const b = new ml.LngLatBounds([from.lng, from.lat], [from.lng, from.lat]).extend([node.lng, node.lat]);
@@ -690,7 +871,15 @@ export class JourneyMap {
     // Back out to see the whole journey, flat and north-up.
     overview(points) { this.fitAll(points, { animate: true }); }
 
-    stopCamera() { this._camToken++; if (this.map) this.map.stop(); }
+    stopCamera() { this._camToken++; clearTimeout(this._focusTimer); if (this.map) this.map.stop(); }
+
+    setCameraMode(mode) {
+        this.cameraMode = mode === 'cinematic' ? 'cinematic' : 'calm';
+        if (!this.map || !this.calm) return;
+        // Switching to calm: settle straight into the cruise frame around the view centre.
+        this._camToken++;
+        this.map.easeTo({ zoom: this.cruiseZoom, pitch: this._pitch(CALM_PITCH), bearing: 0, duration: this._dur(900) });
+    }
 
     resize() { if (this.map) this.map.resize(); }
 

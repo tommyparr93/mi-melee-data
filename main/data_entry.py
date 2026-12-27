@@ -341,6 +341,18 @@ def enter_tournament(tournament_url: str, is_pr_eligible: bool = True, player_li
             SyncErrorLog.objects.create(tournament_name=t_name[:255], tournament_slug=tournament_slug,
                                         error_message=f'Game import for event {event_id}: {e}')
 
+    # Tournament picture for the journey map and lists. Best effort: a miss is picked
+    # up by pull_tournament_images. settings.STARTGG_IMPORT_IMAGES = False turns it off.
+    if getattr(settings, 'STARTGG_IMPORT_IMAGES', True):
+        try:
+            from .tournament_images import save_tournament_image
+            time.sleep(1)  # API rate limit
+            save_tournament_image(Tournament.objects.get(id=event_id), smashggToken)
+        except Exception as e:
+            from .models import SyncErrorLog
+            SyncErrorLog.objects.create(tournament_name=t_name[:255], tournament_slug=tournament_slug,
+                                        error_message=f'Tournament image for event {event_id}: {e}')
+
     # Best effort: join a confirmed series (weeklies). A miss is picked up by group_tournament_series.
     try:
         from .series import assign_series_for_tournament

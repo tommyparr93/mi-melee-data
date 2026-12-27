@@ -739,7 +739,7 @@ class Game(models.Model):
 # series from names, venues and weekdays; staff confirm, merge or split them.
 
 class TournamentSeries(models.Model):
-    KINDS = [('weekly', 'Weekly'), ('biweekly', 'Every two weeks'), ('monthly', 'Monthly'),
+    KINDS = [('weekly', 'Weekly'), ('biweekly', 'Bi-weekly'), ('monthly', 'Monthly'),
              ('circuit', 'Circuit or seasonal series'), ('major', 'Recurring major/regional'), ('other', 'Other')]
     STATUS = [('suggested', 'Suggested'), ('confirmed', 'Confirmed'), ('hidden', 'Hidden')]
     name = models.CharField(max_length=150)

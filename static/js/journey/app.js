@@ -28,6 +28,7 @@ const state = {
     theme: store.get('theme', 'light'),
     globe: false, globeChosen: false,
     threeD: store.get('threeD', true),
+    camera: store.get('camera', 'calm'),
     controller: null, jmap: null, layout: null,
     loadToken: 0, fetchAbort: null,
 };
@@ -124,6 +125,7 @@ async function startJourney(token) {
             onVenueHover: (key) => { if (state.controller) state.controller.venueHovered(key); },
         });
         state.jmap.threeD = state.threeD;
+        state.jmap.cameraMode = state.camera;
     }
     const mode = await state.jmap.chooseMode(points);
     if (token !== state.loadToken) return;
@@ -227,6 +229,10 @@ function showMapOptions() {
         b.classList.toggle('active', state.globe);
         b.setAttribute('aria-pressed', state.globe);
     });
+    document.querySelectorAll('[data-camera]').forEach((b) => {
+        b.classList.toggle('active', b.dataset.camera === state.camera);
+        b.setAttribute('aria-pressed', b.dataset.camera === state.camera);
+    });
     document.querySelectorAll('[data-j="threed"]').forEach((b) => {
         b.classList.toggle('active', state.threeD);
         b.setAttribute('aria-pressed', state.threeD);
@@ -243,6 +249,12 @@ document.querySelectorAll('[data-j="globe"]').forEach((b) => b.addEventListener(
     state.globeChosen = true;
     showMapOptions();
     if (state.jmap) state.jmap.setGlobe(state.globe);
+}, { signal: pageSignal }));
+document.querySelectorAll('[data-camera]').forEach((b) => b.addEventListener('click', () => {
+    state.camera = b.dataset.camera;
+    store.set('camera', state.camera);
+    showMapOptions();
+    if (state.jmap) state.jmap.setCameraMode(state.camera);
 }, { signal: pageSignal }));
 document.querySelectorAll('[data-j="threed"]').forEach((b) => b.addEventListener('click', () => {
     state.threeD = !state.threeD;

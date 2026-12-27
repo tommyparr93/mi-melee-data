@@ -5495,3 +5495,168 @@ class SeriesGroupingKeepsConfirmedDetailsTests(SeriesDbTestBase):
         self.assertEqual(_series.assign_series_for_tournament(new).id, meat.id)
         meat.refresh_from_db()
         self.assertEqual((meat.venue_name, meat.usual_weekday, meat.is_active), ('Michigan Union', 4, False))
+
+# --- Tournament images (start.gg pictures for the journey map) ----------------------
+
+def _thumb_png(size=(300, 200), color=(200, 30, 30)):
+    from PIL import Image
+    buf = _io.BytesIO()
+    Image.new('RGB', size, color).save(buf, 'PNG')
+    return buf.getvalue()
+
+
+class _FakeResp:
+    def __init__(self, status=200, json_data=None, content=b'', headers=None):
+        self.status_code = status
+        self._json = json_data
+        self.content = content
+        self.headers = headers or {}
+        self.raw = None
+
+    def json(self):
+        return self._json
+
+
+def _images_json(*images):
+    return {'data': {'event': {'tournament': {'images': list(images)}}}}
+
+
+class TournamentImagesTests(TestCase):
+    def setUp(self):
+        self.tmp = _tempfile.mkdtemp()
+        self.override = _override(MEDIA_ROOT=self.tmp)
+        self.override.enable()
+        self.t = Tournament.objects.create(id=5001, name='Weekly #1', date=_dt.date(2025, 1, 1), slug='weekly-1')
+
+    def tearDown(self):
+        self.override.disable()
+        _shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_pick_image_prefers_profile_then_smallest(self):
+        from main.tournament_images import pick_image
+        banner = {'url': 'b', 'type': 'banner', 'width': 1200, 'height': 400}
+        small = {'url': 's', 'type': 'other', 'width': 100, 'height': 100}
+        profile = {'url': 'p', 'type': 'profile', 'width': 500, 'height': 500}
+        self.assertEqual(pick_image([banner, small, profile]), 'p')
+        self.assertEqual(pick_image([banner, small]), 's')
+        self.assertIsNone(pick_image([]))
+        self.assertIsNone(pick_image(None))
+
+    def test_thumbnail_is_a_small_square_png_and_rejects_non_images(self):
+        from PIL import Image
+        from main.tournament_images import THUMB_PX, make_thumbnail
+        out = make_thumbnail(_thumb_png((300, 200)))
+        img = Image.open(_io.BytesIO(out))
+        self.assertEqual((img.format, img.size), ('PNG', (THUMB_PX, THUMB_PX)))
+        self.assertIsNone(make_thumbnail(b'<html>not an image</html>'))
+
+    def _patched(self, post=None, get=None):
+        """Patch requests.post/get in main.tournament_images; the context value is
+        {'post': mock, 'get': mock}."""
+        import contextlib
+        mocks = {'post': _mock.Mock(side_effect=post or []), 'get': _mock.Mock(side_effect=get or [])}
+
+        @contextlib.contextmanager
+        def cm():
+            with _mock.patch.multiple('main.tournament_images.requests', **mocks):
+                yield mocks
+        return cm()
+
+    def test_save_stores_url_and_local_copy_then_is_fill_only(self):
+        from main.tournament_images import save_tournament_image
+        post = [_FakeResp(json_data=_images_json({'url': 'https://img/x.png', 'type': 'profile'}))]
+        get = [_FakeResp(content=_thumb_png(), headers={'Content-Type': 'image/png'})]
+        with self._patched(post, get) as m:
+            self.assertEqual(save_tournament_image(self.t, 'tok'), 'saved')
+            self.assertEqual(m['post'].call_args.kwargs['json']['variables'], {'eventId': 5001})
+        self.t.refresh_from_db()
+        self.assertEqual(self.t.image_url, 'https://img/x.png')
+        self.assertTrue(self.t.image.name.startswith('tournament_images/'))
+        with self._patched() as m:                       # already has one: no requests
+            self.assertEqual(save_tournament_image(self.t, 'tok'), 'skipped')
+            m['post'].assert_not_called()
+
+    def test_no_image_and_not_an_image(self):
+        from main.tournament_images import save_tournament_image
+        with self._patched([_FakeResp(json_data=_images_json())]):
+            self.assertEqual(save_tournament_image(self.t, 'tok'), 'no-image')
+        post = [_FakeResp(json_data=_images_json({'url': 'https://img/page', 'type': 'profile'}))]
+        get = [_FakeResp(content=b'<html>', headers={'Content-Type': 'text/html'})]
+        with self._patched(post, get):
+            self.assertEqual(save_tournament_image(self.t, 'tok'), 'not-an-image')
+        self.t.refresh_from_db()
+        self.assertFalse(self.t.image)
+
+    def test_backoff_retries_on_rate_limit(self):
+        from main.tournament_images import RateLimited, with_backoff
+        calls = []
+        sleeps = []
+
+        def flaky():
+            calls.append(1)
+            if len(calls) < 3:
+                raise RateLimited()
+            return 'ok'
+        self.assertEqual(with_backoff(flaky, sleep=sleeps.append), 'ok')
+        self.assertEqual(sleeps, [2.0, 4.0])
+
+    def test_command_saves_logs_failures_and_supports_dry_run(self):
+        from main.models import SyncErrorLog
+        other = Tournament.objects.create(id=5002, name='Weekly #2', date=_dt.date(2025, 2, 1))
+        Tournament.objects.create(id=5003, name='Netplay', date=_dt.date(2025, 3, 1), online=True)
+        post = [_FakeResp(json_data=_images_json({'url': 'https://img/2.png', 'type': 'profile'})),   # 5002 (newest first)
+                _FakeResp(status=500)]                                                                # 5001 fails
+        get = [_FakeResp(content=_thumb_png(), headers={'Content-Type': 'image/png'})]
+        out = _StringIO()
+        with _mock.patch.dict(_os.environ, {'SMASHGG_TOKEN': 'tok'}), self._patched(post, get):
+            _call_command('pull_tournament_images', '--delay', '0', stdout=out)
+        other.refresh_from_db()
+        self.assertTrue(other.image)
+        self.assertIn('saved 1', out.getvalue())
+        self.assertIn('error 1', out.getvalue())
+        self.assertTrue(SyncErrorLog.objects.filter(error_message__contains='event 5001').exists())
+
+        out = _StringIO()
+        post = [_FakeResp(json_data=_images_json({'url': 'https://img/1.png', 'type': 'profile'}))]
+        with _mock.patch.dict(_os.environ, {'SMASHGG_TOKEN': 'tok'}), self._patched(post) as m:
+            _call_command('pull_tournament_images', '--dry-run', '--tournament', '5001', '--delay', '0', stdout=out)
+            m['get'].assert_not_called()
+        self.t.refresh_from_db()
+        self.assertFalse(self.t.image)
+        self.assertIn('would-save 1', out.getvalue())
+
+    def test_which_image_shows(self):
+        from django.core.files.base import ContentFile
+        from main.models import TournamentSeries
+        from main.tournament_images import tournament_image_url
+        series = TournamentSeries.objects.create(name='Weekly', slug='weekly', status='suggested')
+        series.logo.save('weekly.png', ContentFile(_thumb_png()), save=True)
+        self.t.series = series
+        self.t.save()
+        self.assertIsNone(tournament_image_url(self.t))              # series not confirmed yet
+        series.status = 'confirmed'
+        series.save()
+        self.assertEqual(tournament_image_url(Tournament.objects.get(id=5001)), series.logo.url)
+        self.t.image.save('own.png', ContentFile(_thumb_png()), save=True)
+        self.assertEqual(tournament_image_url(Tournament.objects.get(id=5001)), self.t.image.url)
+
+
+class JourneyApiImageTests(_JourneyV2Base):
+    def test_events_carry_their_picture(self):
+        from django.core.files.base import ContentFile
+        tmp = _tempfile.mkdtemp()
+        try:
+            with _override(MEDIA_ROOT=tmp):
+                self._switch(journey_v2=True)
+                self.t[2].image.save('2.png', ContentFile(_thumb_png()), save=True)
+                _, data = self._api()
+                self.assertEqual([bool(e['image']) for e in data['journey']], [False, True, False])
+                self.assertTrue(data['journey'][1]['image'].startswith('/media/tournament_images/'))
+        finally:
+            _shutil.rmtree(tmp, ignore_errors=True)
+
+    def test_page_has_the_camera_control(self):
+        self._switch(journey_v2=True)
+        resp = self.client.get('/journey/')
+        self.assertContains(resp, 'data-camera="calm"')
+        self.assertContains(resp, 'data-camera="cinematic"')
