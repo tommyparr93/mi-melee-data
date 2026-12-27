@@ -30,6 +30,8 @@
         {{ tournament.date|date:"F j, Y" }}{% if tournament.city %} &middot; {{ tournament.city }}{% if tournament.state %}, {{ tournament.state }}{% endif %}{% endif %}{% if tournament.venue_name %} &middot; {{ tournament.venue_name }}{% endif %}{% if tournament.entrant_count %} &middot; {{ tournament.entrant_count }} entrant{{ tournament.entrant_count|pluralize }}{% endif %}{% if tournament.pr_season %} &middot; <a href="{% url 'pr_season_details' tournament.pr_season.id %}" class="text-decoration-none">{{ tournament.pr_season.name }}</a>{% endif %}
     </p>
 
+    {% if replay_count %}{% include 'main/replays/_tournament_card.html' %}{% endif %}
+
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-2" style="gap: 8px;">
         <h4 class="mb-0">Results</h4>
         {% if michigan_count and michigan_count < standings_count %}

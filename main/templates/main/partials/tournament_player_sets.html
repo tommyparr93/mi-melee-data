@@ -7,7 +7,7 @@
                 {% elif row.result == 'L' %}<span class="badge bg-danger">L</span>
                 {% elif row.result == 'DQ' %}<span class="badge bg-secondary">DQ</span>{% endif %}
             </td>
-            <td class="set-score">{% if row.score %}{{ row.score }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}</td>
+            <td class="set-score">{% if row.score %}{{ row.score }}{% else %}<span class="text-muted">&mdash;</span>{% endif %}{% include 'main/replays/_replay_link.html' with set_id=row.id %}</td>
             <td>
                 {% if row.opponent %}<a href="{% url 'player_detail' row.opponent.id %}">{{ row.opponent.name }}</a>{% else %}<span class="text-muted">Unknown</span>{% endif %}
             </td>

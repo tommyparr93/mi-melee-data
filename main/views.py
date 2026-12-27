@@ -692,7 +692,7 @@ class PlayerDetailView(DetailView):
                     'player1_name': player.name, 'player2_name': p2_name,
                     'p1_score': s.player1_score if s.player1_id == player.id else s.player2_score,
                     'p2_score': s.player2_score if s.player1_id == player.id else s.player1_score,
-                    'id': s.id, 'p2_id': p2_id
+                    'id': s.id, 'p2_id': p2_id, 'round': s.location or '',
                 })
 
         # 6. Pagination & Context
@@ -700,6 +700,7 @@ class PlayerDetailView(DetailView):
         context['tournaments'] = Paginator(tournaments, 40).get_page(self.request.GET.get('tournaments_page'))
         context['calculations'] = player_detail_calculations(player, all_sets)
         context['pr_standing'] = _player_pr_standing(player)
+        context['replay_set_ids'] = _replay_set_ids([s.id for s in all_sets])
 
         # Attendance by location, for whatever season filter is applied.
         tournament_regions = {s.tournament_id: s.tournament.region_code_id for s in all_sets if s.tournament_id}
@@ -711,6 +712,13 @@ class PlayerDetailView(DetailView):
         }
 
         return context
+
+
+def _replay_set_ids(set_ids):
+    """Set ids with a published replay (one query), or nothing when replays are off."""
+    from .replays.lookup import published_replay_set_ids
+    from .site_settings import feature_enabled
+    return published_replay_set_ids(set_ids) if feature_enabled('replays_public') else set()
 
 
 class PrSeasonDetailView(DetailView):
@@ -795,6 +803,10 @@ class TournamentDetailView(DetailView):
             'has_placements': any(row['placement'] is not None for row in standings),
             'unplaced_count': sum(row['placement'] is None for row in standings),
         })
+        from .site_settings import feature_enabled
+        if feature_enabled('replays_public'):
+            from .models import ReplaySet
+            context['replay_count'] = ReplaySet.objects.filter(tournament=self.object, is_published=True).count()
         return context
 
 
@@ -868,7 +880,8 @@ def tournament_player_sets(request, pk, player_id):
             'result': result,
         })
     rows.sort(key=lambda row: (_round_sort_key(row['round']), row['id']))
-    return render(request, 'main/partials/tournament_player_sets.html', {'rows': rows})
+    return render(request, 'main/partials/tournament_player_sets.html', {
+        'rows': rows, 'replay_set_ids': _replay_set_ids([row['id'] for row in rows])})
 
 
 class PrEligiblePlayerListView(PlayerListView):
