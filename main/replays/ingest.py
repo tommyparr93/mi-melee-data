@@ -111,12 +111,22 @@ def read_and_analyze(source, tournament_id, log, store=True, label=None):
     """Steps 1: returns ([ParsedSet], archive report)."""
     workdir = storage.make_workdir()
     out = []
+    seen = set()
     try:
         reader, sets = archive.iter_sets(source, workdir, label=label)
         for i, aset in enumerate(sets):
             ps = ParsedSet(i, aset)
-            results = analyze_paths([g.path for g in aset.games])
+            games = []
             for g in aset.games:
+                if g.sha256 in seen:
+                    log(f'Skipped {g.name} in {aset.title}: the same file appears earlier in the archive')
+                else:
+                    seen.add(g.sha256)
+                    games.append(g)
+            if not games:
+                continue
+            results = analyze_paths([g.path for g in games])
+            for g in games:
                 rel, size = (storage.store_game(tournament_id, g.path, g.sha256) if store else ('', 0))
                 ps.games.append({'number': g.game_number, 'name': g.name, 'sha256': g.sha256, 'raw_size': g.size,
                                  'file_path': rel, 'file_size': size, 'result': results.get(g.path) or {},
@@ -289,7 +299,7 @@ def ingest_archive(source, tournament, upload=None, dry_run=False, publish=False
     # --- match ---
     site_rows = list(Set.objects.filter(tournament=tournament).select_related('player1', 'player2'))
     site_by_id = {s.id: s for s in site_rows}
-    taken = set(ReplaySet.objects.filter(set__isnull=False).exclude(pk__in=being_updated)
+    taken = set(ReplaySet.objects.filter(set__tournament=tournament).exclude(pk__in=being_updated)
                 .values_list('set_id', flat=True))
     manual = {k: rs for k, rs in existing_rs.items() if rs.match_status == 'manual'}
     taken |= {rs.set_id for rs in manual.values() if rs.set_id}
@@ -365,6 +375,15 @@ def ingest_archive(source, tournament, upload=None, dry_run=False, publish=False
     for n, raw, pid in learned:
         PlayerTagAlias.objects.get_or_create(alias=n[:100], player_id=pid,
                                              defaults={'display': raw[:100], 'source': 'replay'})
+    # Sets whose automatic match moved: free their old link first, so two replay
+    # sets that trade site sets don't trip the one-to-one constraint.
+    moved = [existing_rs[p['ps'].key].pk for p in plans if p['ps'].key in existing_rs and p['status'] != 'manual'
+             and existing_rs[p['ps'].key].set_id != p['set_id']]
+    if moved:
+        ReplaySet.objects.filter(pk__in=moved).update(set=None)
+        for rs in existing_rs.values():
+            if rs.pk in moved:
+                rs.set_id = None
     for plan in plans:
         ps = plan['ps']
         try:
