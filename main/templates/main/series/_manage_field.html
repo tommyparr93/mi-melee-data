@@ -1,0 +1,4 @@
+<label for="{{ field.id_for_label }}">{{ field.label }}{% if field.field.suggested %}<span class="suggested-tag">suggested, please check</span>{% endif %}</label>
+{{ field }}
+{% if field.help_text %}<div class="small text-muted">{{ field.help_text }}</div>{% endif %}
+{% if field.errors %}<div class="small text-danger">{{ field.errors|join:" " }}</div>{% endif %}

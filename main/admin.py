@@ -609,12 +609,24 @@ class SeriesTournamentInline(admin.TabularInline):
 
 @admin.register(TournamentSeries)
 class TournamentSeriesAdmin(admin.ModelAdmin):
-    list_display = ('name', 'status', 'kind', 'usual_weekday', 'city', 'event_count', 'last_event', 'is_active')
-    list_filter = ('status', 'kind', 'is_active')
+    list_display = ('name', 'status', 'details_confirmed', 'schedule_day', 'city', 'event_count', 'last_event',
+                    'is_active')
+    list_filter = ('status', 'details_confirmed', 'is_active', 'kind')
     list_editable = ('status',)
     search_fields = ('name', 'organizer', 'venue_name', 'city')
     prepopulated_fields = {'slug': ('name',)}
-    readonly_fields = ('created_at', 'updated_at', 'public_page')
+    filter_horizontal = ('managers',)
+    readonly_fields = ('created_at', 'updated_at', 'public_page', 'details_updated_at', 'details_updated_by')
+    fieldsets = (
+        (None, {'fields': ('name', 'slug', 'status', 'logo', 'public_page')}),
+        ('Confirmed details (shown publicly once "details confirmed" is set)', {'fields': (
+            'details_confirmed', 'is_active', 'schedule_day', 'start_time', 'venue_name', 'venue_address', 'city',
+            'schedule_notes', 'description', 'organizer', 'discord_url', 'startgg_url',
+            'details_updated_at', 'details_updated_by')}),
+        ('Managers (tournament organizers who may edit the details)', {'fields': ('managers',)}),
+        ('Grouping (guesses from the grouping command)', {'classes': ('collapse',), 'fields': (
+            'kind', 'usual_weekday', 'region_code', 'match_pattern', 'created_at', 'updated_at')}),
+    )
     inlines = [SeriesTournamentInline]
     actions = ['confirm_series', 'hide_series']
 

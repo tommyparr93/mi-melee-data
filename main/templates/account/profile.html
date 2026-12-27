@@ -32,6 +32,13 @@
   </dd>
 </dl>
 
+{% with managed=user.managed_series.all %}{% if managed %}
+<h2>Series I manage</h2>
+<ul class="mb-3">
+  {% for s in managed %}<li><a href="{% url 'series_detail' s.slug %}">{{ s.name }}</a> &middot; <a class="small" href="{% url 'series_manage' s.slug %}">Edit details</a></li>{% endfor %}
+</ul>
+{% endif %}{% endwith %}
+
 <h2>Today's usage</h2>
 {% if user.is_staff %}
   <p class="small text-secondary">Staff accounts have no daily limits.</p>

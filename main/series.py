@@ -399,7 +399,7 @@ def scoped_tournaments(region=7):
     return list(qs.select_related('series').only(
         'id', 'name', 'date', 'city', 'lat', 'lng', 'venue_name', 'entrant_count',
         'series', 'series_source', 'region_code_id', 'slug',
-        'series__id', 'series__status', 'series__name'))
+        'series__id', 'series__status', 'series__name', 'series__details_confirmed'))
 
 
 def _can_move(t):
@@ -459,6 +459,8 @@ def apply_clusters(clusters, dry_run=False, region=7):
                 changes = dict(kind=cluster.cadence.kind, usual_weekday=cluster.cadence.weekday,
                                venue_name=(cluster.venue_name or '')[:255], city=(cluster.city or '')[:100],
                                is_active=is_active_series(cluster.cadence.kind, max(t.date for t in cluster.members)))
+                if target.details_confirmed:
+                    changes = {}  # a person saved the real details; never replace them with guesses
                 if any(getattr(target, k) != v for k, v in changes.items()):
                     if not dry_run:
                         TournamentSeries.objects.filter(id=target.id).update(**changes)

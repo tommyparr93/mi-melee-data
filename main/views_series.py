@@ -41,6 +41,28 @@ def _visible_series(user):
 
 # --- Public: list ------------------------------------------------------------------
 
+RECENT_DAYS = 60  # an unconfirmed series counts as active if it had an event this recently
+
+
+def series_is_active(series, last_date, today=None):
+    """Confirmed details: the organizer's own 'active' switch. Otherwise: an event in the last 60 days."""
+    if series.details_confirmed:
+        return series.is_active
+    if not last_date:
+        return False
+    return ((today or _today()) - last_date).days <= RECENT_DAYS
+
+
+def schedule_line(series):
+    """'Thursdays at 7:30 PM' from confirmed details, or '' when unconfirmed or unknown."""
+    if not series.details_confirmed or series.schedule_day is None:
+        return ''
+    line = f'{S.WEEKDAYS[series.schedule_day]}s'
+    if series.start_time:
+        line += ' at ' + series.start_time.strftime('%I:%M %p').lstrip('0')
+    return line
+
+
 def series_list(request):
     series = list(TournamentSeries.objects.filter(status='confirmed').annotate(
         event_count=Count('tournaments'), avg_entrants=Avg('tournaments__entrant_count'),
@@ -54,13 +76,12 @@ def series_list(request):
         recent = counts[s.id][-20:]
         s.spark = S.sparkline_points(recent)
         s.spark_last = recent[-1] if recent else None
-        s.active_now = S.is_active_series(s.kind, s.last_date)
-        s.weekday_name = S.WEEKDAYS[s.usual_weekday] if s.usual_weekday is not None else ''
-    if request.GET.get('active') == '1':
+        s.active_now = series_is_active(s, s.last_date)
+        s.schedule = schedule_line(s)
+    active_only = request.GET.get('active') == '1'
+    if active_only:
         series = [s for s in series if s.active_now]
-    return render(request, 'main/series/list.html', {
-        'series_list': series,
-        'active_only': request.GET.get('active') == '1'})
+    return render(request, 'main/series/list.html', {'series_list': series, 'active_only': active_only})
 
 
 # --- Public: detail ----------------------------------------------------------------
@@ -76,14 +97,12 @@ def _series_stats(series):
         'id', 'name', 'date', 'entrant_count', 'slug', 'city', 'venue_name', 'lat', 'lng'))
     ids = [m['id'] for m in members]
     dates = [m['date'] for m in members if m['date']]
-    cadence = S.infer_cadence(dates, [m['entrant_count'] for m in members])
-    kind = series.kind if series.kind in S.STEP_DAYS else cadence.kind
-    gaps = S.find_gaps(dates, kind, today=_today() if S.is_active_series(kind, dates[-1] if dates else None) else None)
-    one_year_ago = _today() - datetime.timedelta(days=365)
-    recent_gaps = [g for g in gaps if not g['is_break'] and g['after'] >= one_year_ago]
-    breaks = [g for g in gaps if g['is_break']]
-    winners = S.winners_for(ids[-15:])
     counts = [m['entrant_count'] or 0 for m in members]
+    winners = S.winners_for(ids[-15:])
+    players = set()
+    for p1, p2 in Set.objects.filter(tournament_id__in=ids).values_list('player1_id', 'player2_id').iterator(
+            chunk_size=5000):
+        players.update(p for p in (p1, p2) if p)
     data = {
         'members': members,
         'chart': {'labels': [m['date'].isoformat() if m['date'] else '' for m in members],
@@ -92,12 +111,9 @@ def _series_stats(series):
         'wins': S.win_leaders(ids, limit=10),
         'records': S.set_records(ids, min_sets=10 if len(ids) >= 10 else 3, limit=10),
         'recent': [dict(m, winners=winners.get(m['id'], [])) for m in reversed(members[-15:])],
-        'cadence': {'kind': cadence.kind, 'median_gap': cadence.median_gap,
-                    'weekday': S.WEEKDAYS[cadence.weekday] if cadence.weekday is not None else '',
-                    'regularity': round(cadence.regularity * 100)},
-        'missed': [d for g in recent_gaps for d in g['missed']],
-        'breaks': [{'after': g['after'], 'before': g['before'], 'weeks': len(g['missed'])} for g in breaks],
+        'suggested': suggested_schedule(dates, counts),
         'event_count': len(members),
+        'unique_players': len(players),
         'first_date': dates[0] if dates else None,
         'last_date': dates[-1] if dates else None,
         'avg_entrants': round(sum(counts) / len(counts), 1) if counts else 0,
@@ -106,6 +122,24 @@ def _series_stats(series):
     }
     cache.set(key, data, 900)
     return data
+
+
+def suggested_schedule(dates, counts=()):
+    """What the event dates suggest (kind, weekday, gap, missed dates). Staff-only: these are guesses."""
+    dates = sorted(d for d in dates if d)
+    cadence = S.infer_cadence(dates, counts)
+    gaps = S.find_gaps(dates, cadence.kind,
+                       today=_today() if S.is_active_series(cadence.kind, dates[-1] if dates else None) else None)
+    one_year_ago = _today() - datetime.timedelta(days=365)
+    return {
+        'kind': dict(TournamentSeries.KINDS).get(cadence.kind, cadence.kind),
+        'median_gap': cadence.median_gap,
+        'weekday': S.WEEKDAYS[cadence.weekday] if cadence.weekday is not None else '',
+        'regularity': round(cadence.regularity * 100),
+        'missed': [d for g in gaps if not g['is_break'] and g['after'] >= one_year_ago for d in g['missed']],
+        'breaks': [{'after': g['after'], 'before': g['before'], 'weeks': len(g['missed'])}
+                   for g in gaps if g['is_break']],
+    }
 
 
 def series_detail(request, slug):
@@ -121,13 +155,123 @@ def series_detail(request, slug):
     replay_count = None
     if feature_enabled('replays_public', request.user):
         replay_count = ReplaySet.objects.filter(tournament__series=series, is_published=True).count()
-    startgg = series.startgg_url or (
+    confirmed = series.details_confirmed
+    startgg = (series.startgg_url if confirmed else '') or (
         f'https://www.start.gg/tournament/{data["latest_slug"]}' if data['latest_slug'] else '')
     return render(request, 'main/series/detail.html', {
         'series': series, 'data': data, 'chart_json': json.dumps(data['chart']).replace('<', '\\u003c'),
         'regulars_elo': regulars_elo, 'replay_count': replay_count, 'startgg_link': startgg,
-        'active_now': S.is_active_series(series.kind, data['last_date']),
-        'weekday_name': S.WEEKDAYS[series.usual_weekday] if series.usual_weekday is not None else '',
+        'active_now': series_is_active(series, data['last_date']),
+        'schedule': schedule_line(series),
+        'can_edit': series.can_edit(request.user),
+        'show_suggestions': request.user.is_staff,
+    })
+
+
+# --- Manage: real details, for staff and the series' managers -----------------------
+
+GUESSED_FIELDS = ('schedule_day', 'venue_name', 'city', 'organizer', 'is_active', 'description', 'startgg_url')
+STAFF_ONLY_FIELDS = ('name', 'logo')
+
+
+class SeriesDetailsForm(forms.ModelForm):
+    class Meta:
+        model = TournamentSeries
+        fields = ('name', 'logo', 'description', 'is_active', 'schedule_day', 'start_time', 'venue_name',
+                  'venue_address', 'city', 'schedule_notes', 'organizer', 'discord_url', 'startgg_url')
+        labels = {'is_active': 'Still running', 'schedule_day': 'Day', 'start_time': 'Start time',
+                  'schedule_notes': 'Notes', 'discord_url': 'Discord link', 'startgg_url': 'start.gg link',
+                  'venue_name': 'Venue', 'venue_address': 'Address'}
+        widgets = {
+            'schedule_day': forms.Select(choices=[('', 'No fixed day')] + list(enumerate(S.WEEKDAYS))),
+            'start_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
+            'description': forms.Textarea(attrs={'rows': 3}),
+            'schedule_notes': forms.Textarea(attrs={'rows': 2, 'placeholder': 'e.g. Doors 6:30, bracket 7:30. $5 venue, $5 bracket.'}),
+        }
+
+    def __init__(self, *args, staff=False, **kwargs):
+        super().__init__(*args, **kwargs)
+        if not staff:
+            for name in STAFF_ONLY_FIELDS:
+                self.fields.pop(name)
+        series = self.instance
+        if not series.details_confirmed and not self.is_bound and series.schedule_day is None:
+            self.initial['schedule_day'] = series.usual_weekday
+        for name, field in self.fields.items():
+            if name == 'is_active':
+                field.widget.attrs['class'] = 'form-check-input'
+            elif name == 'logo':
+                field.widget.attrs['class'] = 'form-control'
+            else:
+                field.widget.attrs.setdefault('class', 'form-control')
+            field.suggested = (not series.details_confirmed and name in GUESSED_FIELDS
+                               and self.initial.get(name) not in (None, '', False))
+
+
+def _manager_or_403(request, slug):
+    series = get_object_or_404(TournamentSeries, slug=slug)
+    if not request.user.is_authenticated:
+        from django.contrib.auth.views import redirect_to_login
+        return series, redirect_to_login(request.get_full_path())
+    if not series.can_edit(request.user):
+        from django.core.exceptions import PermissionDenied
+        raise PermissionDenied
+    return series, None
+
+
+def series_manage(request, slug):
+    from django.contrib import messages
+    from django.contrib.auth import get_user_model
+    from django.utils import timezone
+    series, redirect_response = _manager_or_403(request, slug)
+    if redirect_response:
+        return redirect_response
+    staff = request.user.is_staff
+    User = get_user_model()
+    form = None
+    if request.method == 'POST':
+        action = request.POST.get('action', 'save')
+        if action in ('add_manager', 'remove_manager'):
+            if not staff:
+                from django.core.exceptions import PermissionDenied
+                raise PermissionDenied
+            user = get_object_or_404(User, pk=_int(request.POST.get('user_id')))
+            if action == 'add_manager':
+                series.managers.add(user)
+                messages.success(request, f'{user.username} can now edit {series.name}.')
+            else:
+                series.managers.remove(user)
+                messages.success(request, f'{user.username} no longer manages {series.name}.')
+            return redirect('series_manage', slug=series.slug)
+        form = SeriesDetailsForm(request.POST, request.FILES, instance=series, staff=staff)
+        if form.is_valid():
+            saved = form.save(commit=False)
+            saved.details_confirmed = True
+            saved.details_updated_at = timezone.now()
+            saved.details_updated_by = request.user
+            if saved.schedule_day is not None:
+                saved.usual_weekday = saved.schedule_day  # keep the guess field in step with the real one
+            saved.save()
+            messages.success(request, 'Saved. These details are now shown on the public series page.')
+            return redirect('series_manage', slug=series.slug)
+    if form is None:
+        form = SeriesDetailsForm(instance=series, staff=staff)
+
+    user_q = request.GET.get('user_q', '').strip() if staff else ''
+    user_matches = []
+    if user_q:
+        user_matches = list(User.objects.filter(Q(username__icontains=user_q) | Q(email__icontains=user_q))
+                            .exclude(managed_series=series).order_by('username')[:10])
+    suggestions = None
+    if staff:
+        dates, counts = [], []
+        for d, c in series.tournaments.values_list('date', 'entrant_count'):
+            dates.append(d)
+            counts.append(c)
+        suggestions = suggested_schedule(dates, counts)
+    return render(request, 'main/series/manage.html', {
+        'series': series, 'form': form, 'staff': staff, 'managers': series.managers.order_by('username'),
+        'user_q': user_q, 'user_matches': user_matches, 'suggestions': suggestions,
     })
 
 
