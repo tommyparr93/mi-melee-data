@@ -7,8 +7,9 @@
 export const SPEED_MS = { 1: 2600, 2: 1400, 3: 700 };
 export const TRAVEL_RATIO = 0.65;
 export const HOME_DWELL_RATIO = 0.16;      // brief touch when passing back through home
-// City-level zoom for the pitched 3D view at an event (about Leaflet zoom 11).
-export const LOCAL_ZOOM = 10;
+// Camera zoom when arriving at an event: the town and its surroundings, not street
+// level (10 felt like a dive into the venue).
+export const LOCAL_ZOOM = 8.5;
 // Legs shorter than LOCAL_MILES stay at city level; legs inside the home region
 // (below REGION_MILES) are framed at regional zoom; anything longer pulls out wide.
 export const LOCAL_MILES = 40;

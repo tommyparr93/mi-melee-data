@@ -627,7 +627,7 @@ export class JourneyMap {
         this._camToken++;
         if (this._reduced) { map.jumpTo({ center: [to.lng, to.lat], zoom: LOCAL_ZOOM, pitch: this._pitch(45) }); return 'local'; }
         if (miles < localMiles) {
-            map.easeTo({ center: coords[coords.length - 1], zoom: LOCAL_ZOOM, pitch: this._pitch(55),
+            map.easeTo({ center: coords[coords.length - 1], zoom: LOCAL_ZOOM, pitch: this._pitch(45),
                 bearing: map.getBearing() + 8, duration: ms });
             return 'local';
         }
@@ -635,10 +635,10 @@ export class JourneyMap {
         coords.forEach((c) => bounds.extend(c));
         const regional = miles < regionMiles;
         const bearing = this.threeD ? leanBearing(course) : 0;
-        const cam = map.cameraForBounds(bounds, { padding: { top: 110, bottom: 90, left: 90, right: 90 }, bearing, maxZoom: LOCAL_ZOOM - 1 });
+        const cam = map.cameraForBounds(bounds, { padding: { top: 110, bottom: 90, left: 90, right: 90 }, bearing, maxZoom: LOCAL_ZOOM - 1.2 });
         if (!cam) return 'local';
         map.flyTo({
-            center: cam.center, zoom: regional ? Math.min(cam.zoom, 8.3) : cam.zoom,
+            center: cam.center, zoom: regional ? Math.min(cam.zoom, 7.3) : cam.zoom,
             pitch: this._pitch(regional ? 45 : 28), bearing,
             duration: ms, curve: regional ? 1.15 : 1.6, essential: true,
         });
@@ -655,9 +655,9 @@ export class JourneyMap {
             map.easeTo({ bearing: map.getBearing() + Math.min(30, ms / 1000 * 9), duration: ms, easing: (t) => t });
         };
         if (!wentOut) { orbit(dwellMs); return; }
-        const dive = clamp(dwellMs * 0.45, 350, 900);
+        const dive = clamp(dwellMs * 0.5, 700, 1500);
         const start = performance.now();
-        map.flyTo({ center: lngLat, zoom: LOCAL_ZOOM, pitch: this._pitch(55), duration: dive, curve: 1, essential: true });
+        map.flyTo({ center: lngLat, zoom: LOCAL_ZOOM, pitch: this._pitch(45), duration: dive, curve: 1.2, essential: true });
         map.once('moveend', () => orbit(dwellMs - (performance.now() - start)));
     }
 
@@ -665,7 +665,7 @@ export class JourneyMap {
     focus(node, { from, dwellMs = 4000 } = {}) {
         const map = this.map;
         const token = ++this._camToken;
-        const target = { center: [node.lng, node.lat], zoom: LOCAL_ZOOM, pitch: this._pitch(55), essential: true };
+        const target = { center: [node.lng, node.lat], zoom: LOCAL_ZOOM, pitch: this._pitch(45), essential: true };
         if (this._reduced) { map.jumpTo(target); return; }
         const landed = () => {
             if (token !== this._camToken || !this.threeD) return;
