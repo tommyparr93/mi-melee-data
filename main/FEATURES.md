@@ -84,6 +84,14 @@ stable API; change it only together with everyone who uses it.
 - Map: `MAP_FILES_ROOT` (default `media/maps`), `MAP_FILES_URL` (`/maps/`), `MAP_PMTILES_FILE` (blank means the fallback basemap).
 - `media/` is git-ignored.
 
+### Tournament series (`TournamentSeries`, `Tournament.series`, `Tournament.series_source`)
+- A series is a weekly, monthly, circuit or recurring major.
+- `status` is suggested | confirmed | hidden. Public pages show **confirmed** series only.
+- `Tournament.series_source`:
+  - `'auto'`: set by the grouping command, which may change it.
+  - `'manual'`: set by staff. Never change it automatically.
+- `match_pattern`: an optional regex so new imports join the series.
+
 ## Ownership
 
 | Workstream | Owns |
@@ -92,6 +100,9 @@ stable API; change it only together with everyone who uses it.
 | Journey v2 | `main/views_journey.py`, `main/urls_journey.py`, `main/templates/main/journey/`, `static/js/journey/`, `static/vendor/maplibre*`, `static/vendor/pmtiles*`, `static/vendor/protomaps*`, `static/geo/` |
 | Replay backend | `main/replays/` (except `lookup.py`), `main/views_replay_upload.py`, `main/urls_replay_upload.py`, `main/templates/main/replay_upload/`, `tools/replay-analyzer/`, replay management commands |
 | Replay viewer and pages | `frontend/slippilab/`, `static/vendor/slippilab/`, `main/views_replays.py`, `main/urls_replays.py`, `main/templates/main/replays/`, `static/js/replays/`, replay icons in the player and tournament set partials |
+| Viewer accounts | allauth settings/urls, `main/templates/account/`, nav user menu, account page, `partials/login_teaser.html` |
+| Stage and character data | `main/games_import.py`, `main/game_stats.py`, `main/views_stages.py`, `main/urls_stages.py`, stage templates, game sync commands |
+| Series and tournaments | `main/series.py`, `main/views_series.py`, `main/urls_series.py`, `main/templates/main/series/`, the Tournaments list page and its filters, the home "this week" strip |
 | Integrator | `main/models.py`, migrations, `base.html`, `main/urls.py`, `melee/settings.py`, `main/site_settings.py`, `lookup.py`, the two shared `elo_queries` functions |
 
 Tests go in `main/tests.py` as new classes appended at the end of the file.

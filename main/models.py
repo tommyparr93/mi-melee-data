@@ -278,6 +278,10 @@ class Tournament(models.Model):
     elo_tier = models.ForeignKey('EloTier', on_delete=models.SET_NULL, null=True, blank=True,
                                  related_name='tournaments',
                                  help_text='Leave blank to assign a tier from the entrant count.')
+    series = models.ForeignKey('TournamentSeries', on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name='tournaments')
+    # 'auto' = put there by the grouping command, 'manual' = set by staff (never changed automatically).
+    series_source = models.CharField(max_length=10, blank=True, default='')
     elo_k_multiplier = models.FloatField(
         null=True, blank=True, validators=[MinValueValidator(0.0), MaxValueValidator(5.0)],
         help_text="Overrides the tier's K multiplier for this tournament only. 0 excludes it from Elo.")
@@ -723,3 +727,37 @@ class Game(models.Model):
         constraints = [models.UniqueConstraint(fields=['set', 'game_number'], name='uniq_game_set_number')]
         indexes = [models.Index(fields=['stage']), models.Index(fields=['player1_character']),
                    models.Index(fields=['player2_character'])]
+
+
+# --- Tournament series ------------------------------------------------------------
+# Weeklies, monthlies and circuits. The group_tournament_series command suggests
+# series from names, venues and weekdays; staff confirm, merge or split them.
+
+class TournamentSeries(models.Model):
+    KINDS = [('weekly', 'Weekly'), ('biweekly', 'Every two weeks'), ('monthly', 'Monthly'),
+             ('circuit', 'Circuit or seasonal series'), ('major', 'Recurring major/regional'), ('other', 'Other')]
+    STATUS = [('suggested', 'Suggested'), ('confirmed', 'Confirmed'), ('hidden', 'Hidden')]
+    name = models.CharField(max_length=150)
+    slug = models.SlugField(max_length=160, unique=True)
+    kind = models.CharField(max_length=10, choices=KINDS, default='other')
+    status = models.CharField(max_length=10, choices=STATUS, default='suggested', db_index=True)
+    organizer = models.CharField(max_length=150, blank=True)
+    venue_name = models.CharField(max_length=255, blank=True)
+    city = models.CharField(max_length=100, blank=True)
+    region_code = models.ForeignKey(Region, models.SET_NULL, null=True, blank=True, related_name='+')
+    usual_weekday = models.SmallIntegerField(null=True, blank=True, help_text='0 = Monday ... 6 = Sunday.')
+    is_active = models.BooleanField(default=True)
+    description = models.TextField(blank=True)
+    logo = models.ImageField(upload_to='series/', blank=True, null=True)
+    startgg_url = models.URLField(blank=True)
+    match_pattern = models.CharField(max_length=255, blank=True,
+                                     help_text='Optional regex on tournament names; new imports that match join this series.')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = 'tournament_series'
+        ordering = ('name',)
