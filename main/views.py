@@ -1925,6 +1925,9 @@ class AnalyticsPlayerSearchView(generic.TemplateView):
 # Player Journey Map
 # ---------------------------------------------------------------------------
 
+from .site_settings import feature_required  # noqa: E402
+
+
 def _json_for_script(obj):
     """JSON that is safe to drop inside <script type="application/json">:
     '<', '>' and '&' are escaped so a name like "</script>" can't break out."""
@@ -1980,6 +1983,7 @@ def _journey_pr_history(player):
     return seasons, summary
 
 
+@method_decorator(feature_required('journey_access'), name='dispatch')
 class JourneyView(generic.TemplateView):
     """Shell page for the player journey map. Supports deep links:
     /journey/?player=<id>&year=<yyyy> opens straight onto that journey.
@@ -2145,6 +2149,7 @@ def _journey_payload(request, player):
     return out
 
 
+@method_decorator(feature_required('journey_access'), name='dispatch')
 class JourneyDataView(generic.TemplateView):
     """HTMX partial — returns the map + animation block for a selected player."""
     template_name = 'main/partials/player_journey_map.html'
@@ -2168,6 +2173,7 @@ class JourneyDataView(generic.TemplateView):
         return context
 
 
+@method_decorator(feature_required('journey_access'), name='dispatch')
 class JourneyZipGeocodeView(generic.View):
     """Geocode a US zip code to lat/lng for the journey 'home base' feature.
 

@@ -1,0 +1,67 @@
+{% extends 'base.html' %}
+{% load static %}
+{% comment %}
+Journey v2 page shell, shared by the three layouts (timeline.html, split.html,
+cinematic.html). The layouts only arrange the partials in this folder; every
+element the JS fills in carries data-j="<name>" (see static/js/journey/ui.js).
+{% endcomment %}
+{% block title %}Player Journey - Michigan Melee{% endblock %}
+{% block extra_head %}
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="{% static 'vendor/maplibre-gl-6.22.0/maplibre-gl.css' %}">
+<link rel="stylesheet" href="{% static 'js/journey/journey.css' %}">
+<link rel="modulepreload" href="{% static 'vendor/maplibre-gl-6.22.0/maplibre-gl.js' %}">
+{% endblock %}
+
+{% block content %}
+<div class="jv-page jv-layout-{{ layout }}{% if not initial_player %} is-landing-page{% endif %}">
+
+<div class="jv-hero{% if not initial_player %} is-landing{% endif %}" id="jv-hero">
+    <div class="jv-bar">
+        <h1>Player Journey</h1>
+        <p class="jv-description">An animated trip through a player's tournament history. Search for a player to follow every in-person tournament they've attended, in order, on the map.</p>
+        <div class="jv-search-wrap">
+            <label for="jv-search" class="jv-sr">Search for a player</label>
+            <input type="search" id="jv-search" class="form-control form-control-sm"
+                   placeholder="Search a player to begin..." autocomplete="off" name="q"
+                   data-initial-name="{{ initial_player_name|default:'' }}"
+                   hx-get="{% url 'analytics_player_search' %}?num=journey"
+                   hx-trigger="keyup changed delay:250ms" hx-target="#jv-search-dropdown" hx-include="#jv-search">
+            <div id="jv-search-dropdown" class="jv-search-dropdown" role="listbox" aria-label="Matching players"></div>
+        </div>
+        <div class="jv-home-bar" title="Optional: show round trips from a home location to every event.">
+            <label class="jv-hb-label" for="jv-home-zip">Home Base</label>
+            <input type="text" id="jv-home-zip" inputmode="numeric" maxlength="10" placeholder="Zip code" autocomplete="postal-code">
+            <button type="button" class="jv-hb-btn solid" id="jv-home-set">Set</button>
+            <button type="button" class="jv-hb-btn" id="jv-home-clear" hidden>Clear</button>
+            <span class="jv-home-status" id="jv-home-status" role="status" aria-live="polite"></span>
+        </div>
+        <div class="jv-tools">
+            <div class="jv-seg" role="group" aria-label="Page layout">
+                <span class="jv-seg-label">Layout</span>
+                {% for l in layouts %}<a class="jv-seg-btn{% if l.key == layout %} active{% endif %}" data-layout-link="{{ l.key }}"
+                   href="?layout={{ l.key }}"{% if l.key == layout %} aria-current="page"{% endif %}>{{ l.label }}</a>{% endfor %}
+            </div>
+            <div class="jv-seg" role="group" aria-label="Map style">
+                <span class="jv-seg-label">Map</span>
+                <button type="button" class="jv-seg-btn" data-theme="light" aria-pressed="true">Light</button>
+                <button type="button" class="jv-seg-btn" data-theme="dark" aria-pressed="false">Dark</button>
+                <button type="button" class="jv-seg-btn" data-j="globe" aria-pressed="false" title="Show the map as a globe (useful for national and overseas travel)">Globe</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="jv-app" data-j="app" hidden>
+    {% block stage %}{% endblock %}
+    <div class="jv-status" data-j="empty" hidden></div>
+</div>
+
+</div>
+
+{{ journey_cfg|json_script:"journey-config" }}
+<script src="{% static 'vendor/pmtiles-4.5.0/pmtiles.js' %}"></script>
+<script src="{% static 'vendor/protomaps-basemaps-5.7.2/basemaps.js' %}"></script>
+{% if elo_on %}<script src="{% static 'vendor/chart/chart-4.4.0.umd.min.js' %}"></script>{% endif %}
+<script type="module" src="{% static 'js/journey/app.js' %}"></script>
+{% endblock %}

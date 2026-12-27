@@ -1,0 +1,36 @@
+{% extends 'main/journey/_page.html' %}
+{% comment %}Cinematic layout: the map fills the viewport; stats, the Elo sparkline and controls float over it; a Details drawer holds the sets and event list.{% endcomment %}
+{% block stage %}
+<div class="jv-header" data-j="header"></div>
+<div data-j="stage" class="jv-cine">
+    <div class="jv-map" data-j="map" role="region" aria-label="Map of the journey"></div>
+    <div class="jv-loading" data-j="loading" hidden><span class="jv-spinner" aria-hidden="true"></span> Loading the journey…</div>
+
+    <div class="jv-cine-top jv-overlay">
+        {% include 'main/journey/_stats.html' %}
+    </div>
+
+    <aside class="jv-cine-card jv-glass jv-overlay" data-j="info" aria-label="Current tournament" aria-live="polite">
+        {% include 'main/journey/_info_main.html' %}
+    </aside>
+
+    <div class="jv-cine-bottom jv-glass">
+        <div class="jv-timeline jv-overlay" data-j="timeline" data-compact="1"></div>
+        <div class="jv-cine-row">
+            {% include 'main/journey/_controls.html' %}
+            <button type="button" class="jv-pill-btn" data-j="drawer-toggle" aria-expanded="false" aria-controls="jv-drawer">Details</button>
+            <button type="button" class="jv-pill-btn ghost" data-j="overlays-toggle" aria-pressed="false">Hide overlays</button>
+        </div>
+    </div>
+
+    <aside class="jv-drawer" id="jv-drawer" data-j="drawer" aria-label="Tournament details" aria-hidden="true">
+        <div class="jv-drawer-head">
+            <span class="jv-drawer-title">Details</span>
+            <button type="button" class="jv-drawer-close" aria-label="Close details">×</button>
+        </div>
+        <div class="jv-years" data-j="years" role="group" aria-label="Choose a time frame" hidden></div>
+        <div class="jv-panel">{% include 'main/journey/_info_more.html' %}</div>
+        {% include 'main/journey/_events.html' %}
+    </div>
+</div>
+{% endblock %}

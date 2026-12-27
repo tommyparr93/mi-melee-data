@@ -1,0 +1,23 @@
+{% extends 'main/journey/_page.html' %}
+{% comment %}Lead layout: stats on top, full-width map with a floating info panel, Elo strip as the scrubber, controls, event list.{% endcomment %}
+{% block stage %}
+<div class="jv-header" data-j="header"></div>
+<div class="jv-years" data-j="years" role="group" aria-label="Choose a time frame" hidden></div>
+<div data-j="stage">
+    {% include 'main/journey/_stats.html' %}
+    <div class="jv-mapbox">
+        <div class="jv-map" data-j="map" role="region" aria-label="Map of the journey"></div>
+        <div class="jv-loading" data-j="loading" hidden><span class="jv-spinner" aria-hidden="true"></span> Loading the journey…</div>
+        <aside class="jv-panel jv-float" data-j="info" aria-label="Current tournament" aria-live="polite">
+            {% include 'main/journey/_info_main.html' %}
+            {% include 'main/journey/_info_more.html' %}
+        </aside>
+    </div>
+    <div class="jv-panel jv-strip">
+        <div class="jv-strip-title">{% if elo_on %}Elo over time <small>drag the chart to move through the journey</small>{% else %}Timeline{% endif %}</div>
+        <div class="jv-timeline" data-j="timeline"></div>
+        {% include 'main/journey/_controls.html' %}
+    </div>
+    {% include 'main/journey/_events.html' %}
+</div>
+{% endblock %}

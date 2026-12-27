@@ -94,7 +94,8 @@ def journey_v2_page(request):
     """The MapLibre journey page. Called by views.JourneyView when journey_v2 is on."""
     from .views import _journey_initial_context
     layout, explicit = _chosen_layout(request)
-    features = get_site_settings()
+    elo_on = feature_enabled('elo_journey', request.user)
+    replays_on = feature_enabled('replays_public', request.user)
     ctx = _journey_initial_context(request)
     page_cfg = {
         'api_url': reverse('journey_api'),
@@ -105,8 +106,8 @@ def journey_v2_page(request):
         'pr_season_url': _url_template('pr_season_details'),
         'layout': layout,
         'layout_explicit': explicit,
-        'elo': bool(features.elo_journey),
-        'replays': bool(features.replays_public),
+        'elo': elo_on,
+        'replays': replays_on,
         'initial_player': ctx.get('initial_player'),
         'initial_year': ctx.get('initial_year'),
         'map': map_config(),
@@ -119,7 +120,7 @@ def journey_v2_page(request):
         'layout': layout,
         'layouts': [{'key': k, 'label': LAYOUT_LABELS[k]} for k in LAYOUTS],
         'journey_cfg': page_cfg,
-        'elo_on': page_cfg['elo'],
+        'elo_on': elo_on,
     })
     return render(request, f'main/journey/{layout}.html', ctx)
 
@@ -142,8 +143,8 @@ def build_journey_api_payload(request, player):
     from .views import _journey_payload
     data = _journey_payload(request, player)
     journey = data['journey']
-    elo_on = feature_enabled('elo_journey')
-    replays_on = feature_enabled('replays_public')
+    elo_on = feature_enabled('elo_journey', request.user)
+    replays_on = feature_enabled('replays_public', request.user)
 
     # Replays: one query for every set on the map.
     published = set()
@@ -199,17 +200,22 @@ def build_journey_api_payload(request, player):
 
 
 @require_GET
-@feature_required('journey_v2')
+@feature_required('journey_access', 'journey_v2')
 def journey_api(request):
     """GET /journey/api/?player=<id>&year=<yyyy> -> the journey as JSON.
 
-    The response depends only on the data and the site switches, so it is cached
-    per process keyed by views._data_version() (like cached_partial, but JSON)."""
+    Elo and replay fields depend on who is asking ('login' access levels), so the
+    per-process cache key holds what this visitor may see, never the user: two
+    visitors share an entry only when they would get identical bytes. The key also
+    has views._data_version(), so imports, Elo rebuilds and switch edits show at once."""
     from .views import _data_version, _parse_int_param
     player_id = _parse_int_param(request, 'player')
     if not player_id:
         return JsonResponse({'error': 'Pick a player.'}, status=400)
-    key = f'journey_api:{player_id}:{request.GET.get("year", "")}:{_data_version()}'
+    elo = int(feature_enabled('elo_journey', request.user))
+    replays = int(feature_enabled('replays_public', request.user))
+    year = _parse_int_param(request, 'year') or 0
+    key = f'journey_api:{player_id}:{year}:e{elo}r{replays}:{_data_version()}'
     cached = cache.get(key)
     if cached is not None:
         return HttpResponse(cached, content_type='application/json')
