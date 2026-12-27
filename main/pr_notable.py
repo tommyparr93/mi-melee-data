@@ -71,3 +71,35 @@ def request_recompute():
         recompute_pr_notable()
     fire.pr_notable_recompute = True
     transaction.on_commit(fire)
+
+
+# --- Ranked elsewhere ---------------------------------------------------------
+# Out-of-state players worth highlighting in PR work even though they never met a
+# Michigan PR-eligible player: on a recent SSBMRank list, or carrying a recent
+# regional PR note in their tag ("Tag (#6, Chicagoland 2025 Act 3)").
+
+RANKED_ELSEWHERE_YEARS = 2
+
+
+def ranked_elsewhere_ids(today=None):
+    """Player ids ranked nationally or in another region within RANKED_ELSEWHERE_YEARS.
+    Cached for an hour (ranking lists change a few times a year)."""
+    import datetime
+    from django.core.cache import cache
+    from .elo import parse_regional_note
+    from .models import NATIONAL_REGION_CODE, PRSeasonResult
+
+    today = today or datetime.date.today()
+    key = f'ranked_elsewhere:{today.isoformat()}'
+    ids = cache.get(key)
+    if ids is not None:
+        return ids
+    since = today.replace(year=today.year - RANKED_ELSEWHERE_YEARS)
+    ids = set(PRSeasonResult.objects.filter(pr_season__region_code_id=NATIONAL_REGION_CODE,
+                                            pr_season__end_date__gte=since).values_list('player_id', flat=True))
+    for pid, name in Player.objects.filter(name__contains='(#').values_list('id', 'name'):
+        note = parse_regional_note(name)
+        if note and (note[2] is None or note[2] >= since.year):
+            ids.add(pid)
+    cache.set(key, ids, 3600)
+    return ids

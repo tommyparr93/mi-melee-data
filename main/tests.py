@@ -5227,3 +5227,33 @@ class PrNotableTests(TestCase):
         self.assertContains(r, 'nominated for this PR')
         self.assertContains(r, 'Star')
         self.assertNotContains(r, 'Upsetter</span>')
+
+
+class RankedElsewhereTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def tearDown(self):
+        cache.clear()
+
+    def test_recent_national_and_regional_ranks_only(self):
+        import datetime
+        from main.models import Region
+        from main.pr_notable import ranked_elsewhere_ids
+        Region.objects.get_or_create(id=100, defaults={'name': 'National'})
+        today = datetime.date(2026, 12, 26)
+        recent = PRSeason.objects.create(name='SSBMRank 2025', end_date='2025-12-14', region_code_id=100)
+        old = PRSeason.objects.create(name='SSBMRank 2022', end_date='2022-12-18', region_code_id=100)
+        star = Player.objects.create(name='Star')
+        faded = Player.objects.create(name='Faded')
+        PRSeasonResult.objects.create(pr_season=recent, player=star, rank='5')
+        PRSeasonResult.objects.create(pr_season=old, player=faded, rank='9')
+        local = Player.objects.create(name='Raymond (#6, Chicagoland 2025 Act 3)')
+        stale = Player.objects.create(name='Oldie (#2, Ohio 2021)')
+        mi = Player.objects.create(name='Home (#3, Michigan 2026)')
+        ids = ranked_elsewhere_ids(today)
+        self.assertIn(star.id, ids)
+        self.assertIn(local.id, ids)
+        self.assertNotIn(faded.id, ids)
+        self.assertNotIn(stale.id, ids)
+        self.assertNotIn(mi.id, ids)

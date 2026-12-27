@@ -703,7 +703,10 @@ class PlayerDetailView(DetailView):
             )
             h2h_data[opp_id]['sets'].append(display)
 
-        # Convert dict to list for pagination/template
+        # Convert dict to list for pagination/template. "Notable" in the PR view:
+        # PR notable this season (main/pr_notable.py) or ranked nationally/elsewhere.
+        from .pr_notable import ranked_elsewhere_ids
+        elsewhere = ranked_elsewhere_ids()
         h2h_list = []
         for opp_id, stats in h2h_data.items():
             total = stats['wins'] + stats['losses']
@@ -713,7 +716,8 @@ class PlayerDetailView(DetailView):
                 'losses': stats['losses'],
                 'win_rate': int((stats['wins'] / total) * 100) if total > 0 else 0,
                 'sets': stats['sets'],
-                'pr_notable': stats['opponent_obj'].pr_notable if stats['opponent_obj'] else False
+                'pr_notable': bool(stats['opponent_obj'] and (stats['opponent_obj'].pr_notable
+                                                               or stats['opponent_obj'].id in elsewhere)),
             })
 
         # Sorting logic (Notable players first)
