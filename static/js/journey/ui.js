@@ -124,6 +124,10 @@ export class InfoPanel {
         const turl = fillUrl(this.cfg.tournament_url, d.tournament_id);
         setHtml('info-name', turl ? `<a href="${escapeHtml(turl)}">${escapeHtml(d.name)}</a>` : escapeHtml(d.name));
         setText('info-date', fmtDate(d.date));
+        $all('info-img').forEach((img) => {
+            img.hidden = !d.image;
+            if (d.image && img.getAttribute('src') !== d.image) img.src = d.image;
+        });
         setText('info-location', placeOf(d) || '—');
         setText('info-wins', d.wins);
         setText('info-losses', d.losses);
@@ -254,7 +258,7 @@ export class EventList {
             const where = placeOf(d);
             html += `<button type="button" class="jv-item" data-idx="${i}" data-q="${escapeHtml((d.name + ' ' + where).toLowerCase())}">
                 <span class="date">${escapeHtml(fmtShort(d.date))}</span>
-                <span class="main"><span class="name">${escapeHtml(d.name)}</span><span class="where">${escapeHtml(where)}</span></span>
+                <span class="main">${d.image ? `<img class="thumb" src="${escapeHtml(d.image)}" alt="" loading="lazy">` : '<span class="thumb none"></span>'}<span class="txt"><span class="name">${escapeHtml(d.name)}</span><span class="where">${escapeHtml(where)}</span></span></span>
                 <span class="rec"><span class="text-success">${d.wins}</span>–<span class="text-danger">${d.losses}</span></span>
                 ${elo}${badge}</button>`;
         });

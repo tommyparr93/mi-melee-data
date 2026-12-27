@@ -4,7 +4,7 @@
 // (all registered with one AbortController), chart and map layers' state.
 import {
     HOME_DWELL_RATIO, LOCAL_MILES, REGION_MILES, SPEED_MS, TRAVEL_RATIO, buildRoute, courseDeg, cumulativeStats,
-    detectChapters, easeInOutCubic, groupVenues, haversineMiles, legMiles, locKey,
+    detectChapters, easeInOutCubic, groupVenues, haversineMiles, homeRegion, legMiles, locKey,
 } from './core.js';
 import { $all, ChapterBar, EventList, InfoPanel, StatCards, setText } from './ui.js';
 import { createTimeline } from './timeline.js';
@@ -67,6 +67,7 @@ export class JourneyController {
         const j = this.jmap;
         j.setJourney(this.data, this.groups);
         j.setRoute(this.route, this.data);
+        j.setRegion(homeRegion(this.data));
         j.fitAll(this._points);
         const first = this.route.nodes[0];
         j.placeMarker([first.lng, first.lat]);
@@ -260,6 +261,7 @@ export class JourneyController {
         this.list.highlight(i);
         this.timelines.forEach((tl) => tl.setIndex(i));
         this.jmap.setCurrentVenue(locKey(this.data[i]));
+        this.jmap.setCurrentImage(this.data[i]);
         this.chapterBar.update(i, { announce: !quiet, total: this.chapters.length });
         setText('index', i + 1);
         $all('prev').forEach((b) => { b.disabled = i === 0; });

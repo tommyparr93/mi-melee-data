@@ -150,7 +150,9 @@
 
 /* ── Panels and the info panel ─────────────────────────────────────── */
 .jv-panel { background: #fff; border: 1px solid var(--jv-line); border-radius: var(--jv-radius); box-shadow: var(--jv-shadow); padding: 1rem 1.1rem; }
-.jv-info-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.6rem; }
+.jv-info-head { display: flex; align-items: center; justify-content: space-between; gap: 0.6rem; }
+.jv-info-img { width: 44px; height: 44px; border-radius: 10px; object-fit: cover; flex: none; box-shadow: 0 0 0 2px #fff, 0 2px 8px rgba(15,23,42,0.2); }
+.jv-info-head .jv-info-name { flex: 1 1 auto; }
 .jv-info-name { font-size: 1.12rem; font-weight: 800; line-height: 1.2; min-width: 0; }
 .jv-info-name a { color: var(--jv-ink); text-decoration: none; }
 .jv-info-name a:hover { color: var(--jv-blue); text-decoration: underline; }
@@ -281,7 +283,10 @@ body[data-basemap] .jv-map .maplibregl-ctrl-attrib { font-size: 10px; }
 .jv-item.done { border-left-color: #bfd4fb; }
 .jv-item.active { background: #e7f0ff; border-left-color: var(--jv-blue); }
 .jv-item .date { font-size: 0.76rem; color: var(--jv-muted); font-weight: 600; }
-.jv-item .main { min-width: 0; }
+.jv-item .main { min-width: 0; display: flex; align-items: center; gap: 0.6rem; }
+.jv-item .txt { min-width: 0; }
+.jv-item .thumb { width: 30px; height: 30px; border-radius: 7px; object-fit: cover; flex: none; box-shadow: 0 0 0 1px rgba(15,23,42,0.12); }
+.jv-item .thumb.none { background: #f1f5f9; box-shadow: none; }
 .jv-item .name { display: block; font-weight: 700; font-size: 0.88rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jv-item .where { display: block; font-size: 0.72rem; color: var(--jv-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jv-item .rec { font-size: 0.8rem; font-weight: 700; }

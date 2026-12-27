@@ -240,6 +240,19 @@ export function homeState(data) {
     return best ? best[0] : null;
 }
 
+// The box around the events in the home state, for the calm camera's cruise zoom.
+// Null when fewer than 3 events are in the home state.
+export function homeRegion(data) {
+    const home = homeState(data);
+    const pts = data.filter((d) => home && d.state === home);
+    if (pts.length < 3) return null;
+    return {
+        state: home,
+        minLng: Math.min(...pts.map((d) => d.lng)), maxLng: Math.max(...pts.map((d) => d.lng)),
+        minLat: Math.min(...pts.map((d) => d.lat)), maxLat: Math.max(...pts.map((d) => d.lat)),
+    };
+}
+
 // --- Story chapters ---------------------------------------------------------------
 // Moments worth stopping on, found from the data alone. Returns
 // [{i, kinds, title, detail}] in journey order; moments at one event merge.
