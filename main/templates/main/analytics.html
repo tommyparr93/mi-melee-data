@@ -32,6 +32,15 @@
             hx-push-url="{% url 'analytics' %}?tab=h2h">
         Head to Head
     </button>
+    {% if features.stage_analytics %}
+    <button id="btn-stages"
+            class="btn btn-lg flex-grow-1 shadow-sm tab-btn {% if active_tab == 'stages' %}btn-primary text-white active{% else %}btn-outline-primary{% endif %}"
+            hx-get="{% url 'analytics_stages' %}"
+            hx-target="#analytics-content"
+            hx-push-url="{% url 'analytics' %}?tab=stages">
+        Stages &amp; Characters
+    </button>
+    {% endif %}
 </div>
 
 <!-- Tab Content — auto-loaded via HTMX on page load -->

@@ -139,6 +139,10 @@
     </div>
 </div>
 
+{% if features.stage_analytics %}
+<div hx-get="{% url 'h2h_stage_record' %}?p1={{ p1.id }}&p2={{ p2.id }}{% if selected_season %}&season={{ selected_season }}{% endif %}" hx-trigger="load" hx-swap="outerHTML"></div>
+{% endif %}
+
 <!-- Side-by-Side Stats -->
 <div class="row g-4 mb-4">
     <div class="col-lg-5">

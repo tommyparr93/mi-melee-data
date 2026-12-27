@@ -2236,3 +2236,408 @@ class EloQueriesTests(TestCase):
         self.assertEqual(roll[t.id]['before'], 1500)
         self.assertEqual(roll[t.id]['after'], 1505)
         self.assertEqual(roll[t.id]['sets'], 2)
+
+
+# --- Stage and character data (games_import, startgg_ids, game_stats, views_stages) ---
+
+def _startgg_set_node(set_id, e1, pl1, e2, pl2, games):
+    """A start.gg set node as GAMES_QUERY returns it. games: [(game_id, order, winner_entrant,
+    (stage_id, stage_name) or None, char_for_e1, char_for_e2)]"""
+    return {
+        'id': set_id,
+        'slots': [{'entrant': {'id': e1, 'participants': [{'player': {'id': pl1}}]}},
+                  {'entrant': {'id': e2, 'participants': [{'player': {'id': pl2}}]}}],
+        'games': None if games is None else [{
+            'id': gid, 'orderNum': order, 'winnerId': winner,
+            'stage': {'id': st[0], 'name': st[1]} if st else None,
+            # start.gg lists selections in no fixed order; entrant 2 first proves it doesn't matter.
+            'selections': [s for s in (
+                {'selectionType': 'CHARACTER', 'selectionValue': c2, 'entrant': {'id': e2}} if c2 else None,
+                {'selectionType': 'CHARACTER', 'selectionValue': c1, 'entrant': {'id': e1}} if c1 else None) if s],
+        } for gid, order, winner, st, c1, c2 in games],
+    }
+
+
+def _startgg_page(nodes, total_pages=1):
+    return {'data': {'event': {'id': 900, 'sets': {'pageInfo': {'total': len(nodes), 'totalPages': total_pages},
+                                                    'nodes': nodes}}}, 'extensions': {'queryComplexity': 120}}
+
+
+# Shape of start.gg's videogame(id: 1) { characters stages } reply. The ids are sample values.
+STARTGG_IDS_PAYLOAD = {'data': {'videogame': {
+    'id': 1, 'name': 'Super Smash Bros. Melee',
+    'characters': [{'id': 1006, 'name': 'Fox'}, {'id': 1005, 'name': 'Falco'}, {'id': 1014, 'name': 'Marth'},
+                   {'id': 1016, 'name': 'Mr. Game & Watch'}, {'id': 1099, 'name': 'Random Character'}],
+    'stages': [{'id': 3, 'name': 'Battlefield'}, {'id': 6, 'name': 'Dream Land N64'},
+               {'id': 19, 'name': 'Pokemon Stadium'}, {'id': 27, 'name': "Yoshi's Story"},
+               {'id': 11, 'name': 'Final Destination'}, {'id': 12, 'name': 'Fountain of Dreams'},
+               {'id': 40, 'name': "Yoshi's Island N64"}]}}}
+
+
+class StageDataBase(TestCase):
+    """Characters and stages with start.gg ids, two players and a Michigan tournament."""
+
+    def setUp(self):
+        from main.models import Character, Region, Stage
+        cache.clear()
+        Region.objects.get_or_create(id=7, defaults={'name': 'Michigan'})
+        self.fox = Character.objects.create(name='Fox', melee_id=2, startgg_id=1006)
+        self.falco = Character.objects.create(name='Falco', melee_id=20, startgg_id=1005)
+        self.marth = Character.objects.create(name='Marth', melee_id=9, startgg_id=1014)
+        self.bf = Stage.objects.create(id=31, name='Battlefield', short_name='BF', is_legal=True, startgg_id=3)
+        self.ys = Stage.objects.create(id=8, name="Yoshi's Story", short_name='YS', is_legal=True, startgg_id=27)
+        self.ps = Stage.objects.create(id=3, name='Pokémon Stadium', short_name='PS', is_legal=True)  # no start.gg id
+        self.a = Player.objects.create(id=501, name='Alpha', pr_eligible=True)
+        self.b = Player.objects.create(id=502, name='Bravo', pr_eligible=True)
+        self.t = Tournament.objects.create(id=900, name='Weekly', date='2025-03-01', region_code_id=7)
+
+    def tearDown(self):
+        cache.clear()
+
+
+class StartggIdSyncTests(StageDataBase):
+    def setUp(self):
+        super().setUp()
+        from main.models import Character, Stage
+        Character.objects.update(startgg_id=None)
+        Stage.objects.update(startgg_id=None)
+        Character.objects.create(name='Mr. Game & Watch', melee_id=3)
+        Stage.objects.create(id=28, name='Dream Land', short_name='DL', is_legal=True)
+        Stage.objects.create(id=29, name="Yoshi's Island (N64)")
+
+    def test_names_are_matched_after_normalising(self):
+        from main.models import Character, Stage
+        from main.startgg_ids import apply_ids, parse_payload
+        report = apply_ids(parse_payload(STARTGG_IDS_PAYLOAD))
+        ids = dict(Character.objects.values_list('name', 'startgg_id'))
+        self.assertEqual(ids['Fox'], 1006)
+        self.assertEqual(ids['Mr. Game & Watch'], 1016)
+        stages = dict(Stage.objects.values_list('name', 'startgg_id'))
+        self.assertEqual(stages['Pokémon Stadium'], 19)   # accent folded
+        self.assertEqual(stages['Dream Land'], 6)          # "Dream Land N64"
+        self.assertEqual(stages["Yoshi's Island (N64)"], 40)
+        self.assertIn('Random Character', report['characters']['unmatched_remote'])
+
+    def test_existing_ids_kept_unless_overwrite_and_dry_run_saves_nothing(self):
+        from main.models import Character
+        from main.startgg_ids import apply_ids, parse_payload
+        Character.objects.filter(name='Fox').update(startgg_id=77)
+        apply_ids(parse_payload(STARTGG_IDS_PAYLOAD), dry_run=True)
+        self.assertIsNone(Character.objects.get(name='Falco').startgg_id)
+        apply_ids(parse_payload(STARTGG_IDS_PAYLOAD))
+        self.assertEqual(Character.objects.get(name='Fox').startgg_id, 77)
+        apply_ids(parse_payload(STARTGG_IDS_PAYLOAD), overwrite=True)
+        self.assertEqual(Character.objects.get(name='Fox').startgg_id, 1006)
+
+    def test_command_from_json(self):
+        import json
+        import os
+        import tempfile
+        from io import StringIO
+        from django.core.management import call_command
+        from main.models import Stage
+        with tempfile.NamedTemporaryFile('w', suffix='.json', delete=False) as fh:
+            json.dump(STARTGG_IDS_PAYLOAD, fh)
+        try:
+            out = StringIO()
+            call_command('sync_startgg_ids', '--from-json', fh.name, stdout=out)
+        finally:
+            os.unlink(fh.name)
+        self.assertEqual(Stage.objects.get(id=31).startgg_id, 3)
+        self.assertIn('Filled', out.getvalue())
+
+
+class GamesImportTests(StageDataBase):
+    def setUp(self):
+        super().setUp()
+        self.s1 = make_set(7001, self.a, self.b, self.a, self.t, s1=2, s2=1)
+
+    def _nodes(self):
+        # Entrant 11 is Alpha (Set.player1), 12 is Bravo. Game 2: Bravo wins on Pokémon Stadium,
+        # matched by name because that stage has no start.gg id yet.
+        return [_startgg_set_node(7001, 11, 501, 12, 502, [
+            (90001, 1, 11, (3, 'Battlefield'), 1006, 1005),
+            (90002, 2, 12, (19, 'Pokemon Stadium'), 1006, 1005),
+            (90003, 3, 11, (27, "Yoshi's Story"), 1014, 1005),
+        ])]
+
+    def test_games_follow_set_players_and_map_ids(self):
+        from main.games_import import import_set_nodes
+        from main.models import Game
+        stats = import_set_nodes(self._nodes())
+        self.assertEqual(stats['created'], 3)
+        games = list(Game.objects.filter(set=self.s1).order_by('game_number'))
+        self.assertEqual([g.winner_id for g in games], [501, 502, 501])
+        self.assertEqual([g.stage_id for g in games], [31, 3, 8])
+        self.assertEqual(games[2].player1_character, self.marth)
+        self.assertEqual(games[0].player2_character, self.falco)
+        self.assertEqual(games[0].source, 'startgg')
+        self.assertEqual(games[0].startgg_game_id, 90001)
+
+    def test_swapped_slots_are_realigned(self):
+        from main.games_import import import_set_nodes
+        from main.models import Game
+        node = _startgg_set_node(7001, 12, 502, 11, 501, [(90001, 1, 11, (3, 'Battlefield'), 1005, 1006)])
+        import_set_nodes([node])
+        g = Game.objects.get(set=self.s1)
+        self.assertEqual(g.winner_id, 501)
+        self.assertEqual(g.player1_character, self.fox)   # Alpha (player1) played Fox
+        self.assertEqual(g.player2_character, self.falco)
+
+    def test_import_is_idempotent_and_updates_in_place(self):
+        from main.games_import import import_set_nodes
+        from main.models import Game
+        import_set_nodes(self._nodes())
+        ids = set(Game.objects.values_list('id', flat=True))
+        again = import_set_nodes(self._nodes())
+        self.assertEqual((again['created'], again['updated'], again['unchanged']), (0, 0, 3))
+        self.assertEqual(set(Game.objects.values_list('id', flat=True)), ids)
+        changed = self._nodes()
+        changed[0]['games'][0]['stage'] = {'id': 27, 'name': "Yoshi's Story"}
+        changed[0]['games'].pop()  # start.gg now reports only two games
+        stats = import_set_nodes(changed)
+        self.assertEqual((stats['updated'], stats['deleted']), (1, 1))
+        self.assertEqual(Game.objects.get(set=self.s1, game_number=1).stage_id, 8)
+        self.assertEqual(Game.objects.count(), 2)
+
+    def test_replay_and_manual_rows_are_never_touched(self):
+        from main.games_import import import_set_nodes
+        from main.models import Game
+        for source in ('replay', 'manual'):
+            Game.objects.all().delete()
+            Game.objects.create(set=self.s1, game_number=1, source=source, stage=self.ps, winner=self.b)
+            stats = import_set_nodes(self._nodes())
+            self.assertEqual(stats['skipped_protected'], 1)
+            self.assertEqual(list(Game.objects.values_list('source', 'stage_id', 'winner_id')),
+                             [(source, 3, 502)])
+
+    def test_dq_sets_skipped(self):
+        from main.games_import import import_set_nodes
+        from main.models import Game
+        make_set(7002, self.a, self.b, self.a, self.t, s1=0, s2=-1)
+        node = _startgg_set_node(7002, 11, 501, 12, 502, [(90010, 1, 11, (3, 'Battlefield'), 1006, 1005)])
+        stats = import_set_nodes([node])
+        self.assertEqual(stats['skipped_dq'], 1)
+        self.assertFalse(Game.objects.exists())
+
+    def test_unknown_ids_are_logged_not_fatal(self):
+        from main.games_import import import_set_nodes
+        from main.models import Game
+        node = _startgg_set_node(7001, 11, 501, 12, 502, [(90001, 1, 12, (999, 'Hyrule Castle 64'), 4242, 1005)])
+        with self.assertLogs('main.games_import', level='WARNING'):
+            stats = import_set_nodes([node])
+        self.assertEqual(stats['unknown_characters'], {4242})
+        g = Game.objects.get()
+        self.assertIsNone(g.player1_character)
+        self.assertIsNone(g.stage)
+        self.assertEqual(g.winner_id, 502)
+
+    def test_sets_without_games_or_not_in_db_are_ignored(self):
+        from main.games_import import import_set_nodes
+        from main.models import Game
+        nodes = [_startgg_set_node(7001, 11, 501, 12, 502, None),
+                 _startgg_set_node(8888, 11, 501, 12, 502, [(1, 1, 11, (3, 'Battlefield'), 1006, 1005)])]
+        stats = import_set_nodes(nodes)
+        self.assertEqual(stats['skipped_unknown_set'], 1)
+        self.assertFalse(Game.objects.exists())
+
+    def test_fetch_paginates_backs_off_and_shrinks_pages(self):
+        from main.games_import import fetch_event_game_sets
+        node = self._nodes()[0]
+        too_big = {'errors': [{'message': 'Your query complexity is too high. A maximum of 1000 objects '
+                                          'may be returned by each request.'}], 'data': None}
+        replies = [
+            _mock.Mock(status_code=429),
+            _mock.Mock(status_code=200, json=lambda: too_big),
+            _mock.Mock(status_code=200, json=lambda: _startgg_page([node], total_pages=2)),
+            _mock.Mock(status_code=200, json=lambda: _startgg_page([dict(node, id=7003)], total_pages=2)),
+        ]
+        post = _mock.Mock(side_effect=replies)
+        sleeps = []
+        nodes = fetch_event_game_sets('tok', 900, post=post, sleep=sleeps.append)
+        self.assertEqual([n['id'] for n in nodes], [7001, 7003])
+        self.assertEqual(sleeps[0], 10)  # backoff after the 429
+        per_pages = [c.kwargs['json']['variables']['perPage'] for c in post.call_args_list]
+        self.assertEqual(per_pages, [20, 20, 10, 10])
+
+    def test_backfill_command_dry_run_import_and_failure_log(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from main.games_import import StartggError
+        from main.models import Game, SyncErrorLog
+        cmd = 'main.management.commands.backfill_games'
+        with _mock.patch(f'{cmd}.fetch_event_game_sets', return_value=self._nodes()), \
+                _mock.patch(f'{cmd}.time.sleep'), _mock.patch.dict('os.environ', {'SMASHGG_TOKEN': 'tok'}):
+            call_command('backfill_games', '--dry-run', stdout=StringIO())
+            self.assertFalse(Game.objects.exists())
+            call_command('backfill_games', '--after', '2025-01-01', stdout=StringIO())
+        self.assertEqual(Game.objects.count(), 3)
+        with _mock.patch(f'{cmd}.fetch_event_game_sets', side_effect=StartggError('boom')), \
+                _mock.patch.dict('os.environ', {'SMASHGG_TOKEN': 'tok'}):
+            call_command('backfill_games', '--tournament', '900', stdout=StringIO())
+        self.assertIn('boom', SyncErrorLog.objects.get().error_message)
+
+
+class GameStatsTests(StageDataBase):
+    """Alpha (mostly Fox) against Bravo (Falco) and Charlie, with known game results."""
+
+    def setUp(self):
+        super().setUp()
+        from main.models import Game, PRSeason
+        self.c = Player.objects.create(id=503, name='Charlie', pr_eligible=False)
+        self.season = PRSeason.objects.create(name='S1', start_date='2025-01-01', end_date='2025-06-30',
+                                              region_code_id=7)
+        Tournament.objects.filter(id=900).update(pr_season=self.season)
+        s1 = make_set(7101, self.a, self.b, self.a, self.t, s1=2, s2=1)
+        s2 = make_set(7102, self.b, self.a, self.b, self.t, s1=2, s2=0)   # Bravo is player1 here
+        s3 = make_set(7103, self.a, self.c, self.a, self.t, s1=2, s2=0)   # Charlie is not PR eligible
+        make_set(7104, self.a, self.b, self.a, self.t, s1=2, s2=0)        # no game data
+        G = Game.objects.create
+        G(set=s1, game_number=1, stage=self.bf, winner=self.a, player1_character=self.fox,
+          player2_character=self.falco)
+        G(set=s1, game_number=2, stage=self.ys, winner=self.b, player1_character=self.fox,
+          player2_character=self.falco)
+        G(set=s1, game_number=3, stage=self.bf, winner=self.a, player1_character=self.fox,
+          player2_character=self.falco, source='replay')
+        G(set=s2, game_number=1, stage=self.bf, winner=self.b, player1_character=self.falco,
+          player2_character=self.fox)
+        G(set=s2, game_number=2, stage=self.ps, winner=self.b, player1_character=self.falco,
+          player2_character=self.marth)
+        G(set=s3, game_number=1, stage=self.bf, winner=self.a, player1_character=self.fox,
+          player2_character=self.fox)
+        G(set=s3, game_number=2, stage=self.ys, winner=self.a, player1_character=self.fox,
+          player2_character=self.marth)
+
+    def test_player_stage_records(self):
+        from main.game_stats import player_stage_records
+        recs = {r['stage'].id: r for r in player_stage_records(501)}
+        self.assertEqual((recs[31]['wins'], recs[31]['losses'], recs[31]['win_pct']), (3, 1, 75.0))
+        self.assertEqual((recs[8]['wins'], recs[8]['losses']), (1, 1))
+        self.assertEqual((recs[3]['wins'], recs[3]['losses'], recs[3]['win_pct']), (0, 1, 0.0))
+
+    def test_character_usage_and_record_vs_characters(self):
+        from main.game_stats import player_character_usage, player_vs_characters
+        usage = player_character_usage(501)
+        by = {u['character'].name: u for u in usage['overall']}
+        self.assertEqual((by['Fox']['games'], by['Marth']['games']), (6, 1))
+        self.assertEqual(usage['by_year'][self.fox.id], {2025: 6})
+        vs = {r['character'].name: r for r in player_vs_characters(501)}
+        self.assertEqual((vs['Falco']['wins'], vs['Falco']['losses']), (2, 3))
+        self.assertEqual((vs['Fox']['wins'], vs['Fox']['losses']), (1, 0))
+
+    def test_matchup_matrix_is_symmetric_and_skips_mirrors(self):
+        from main.game_stats import make_scope, matchup_matrix
+        cells = matchup_matrix(make_scope(region='all'))['cells']
+        fox_falco, falco_fox = cells[(self.fox.id, self.falco.id)], cells[(self.falco.id, self.fox.id)]
+        self.assertEqual((fox_falco['wins'], falco_fox['wins'], fox_falco['games']), (2, 2, 4))
+        self.assertEqual(fox_falco['win_pct'] + falco_fox['win_pct'], 100.0)
+        self.assertNotIn((self.fox.id, self.fox.id), cells)
+        self.assertEqual(cells[(self.fox.id, self.marth.id)]['wins'], 1)
+        for (x, y), c in cells.items():
+            self.assertEqual(c['wins'] + cells[(y, x)]['wins'], c['decided'])
+
+    def test_stage_picks_and_character_stage_rates(self):
+        from main.game_stats import character_stage_win_rates, stage_pick_frequency
+        picks = {p['stage'].id: p['games'] for p in stage_pick_frequency(None)}
+        self.assertEqual(picks, {31: 4, 8: 2, 3: 1})
+        rates = character_stage_win_rates(None)
+        # Fox on BF: 3 non-mirror games (the Fox ditto is left out), 2 won.
+        self.assertEqual((rates[(self.fox.id, 31)]['wins'], rates[(self.fox.id, 31)]['games']), (2, 3))
+        self.assertEqual(rates[(self.falco.id, 31)]['wins'], 1)
+
+    def test_pr_filter_needs_both_players_eligible_and_pr_season(self):
+        from main.game_stats import coverage, make_scope, player_stage_records
+        pr = make_scope(pr_only=True, region='all')
+        recs = {r['stage'].id: r for r in player_stage_records(501, pr)}
+        self.assertEqual((recs[31]['wins'], recs[31]['losses']), (2, 1))  # Charlie's set dropped
+        self.assertEqual(coverage(pr)['total_sets'], 3)
+        Set.objects.filter(id=7101).update(pr_eligible=False)
+        self.assertEqual(coverage(pr)['total_sets'], 2)
+        Tournament.objects.filter(id=900).update(pr_season=None)
+        self.assertEqual(coverage(pr)['total_sets'], 0)
+
+    def test_coverage_by_source(self):
+        from main.game_stats import coverage, make_scope
+        cov = coverage(make_scope(region='all'))
+        self.assertEqual((cov['total_sets'], cov['sets_with_games'], cov['games']), (4, 3, 7))
+        self.assertEqual(cov['by_source'], {'replay': 1, 'startgg': 3, 'manual': 0})
+        self.assertEqual(cov['percent'], 75.0)
+        h2h = coverage(make_scope(region='all'), player_id=501, opponent_id=502)
+        self.assertEqual((h2h['total_sets'], h2h['sets_with_games']), (3, 2))
+        # The default scope is Michigan events; move the tournament out of state.
+        self.assertEqual(coverage(make_scope())['total_sets'], 4)
+        Tournament.objects.filter(id=900).update(region_code=None)
+        self.assertEqual(coverage(make_scope())['total_sets'], 0)
+
+    def test_head_to_head_stages(self):
+        from main.game_stats import head_to_head_stages
+        rows = {r['stage'].id: r for r in head_to_head_stages(501, 502)}
+        self.assertEqual((rows[31]['p1_wins'], rows[31]['p2_wins']), (2, 1))
+        self.assertEqual((rows[3]['p1_wins'], rows[3]['p2_wins']), (0, 1))
+
+
+class StagePagesTests(StageDataBase):
+    def setUp(self):
+        super().setUp()
+        from main.models import Game
+        s = make_set(7201, self.a, self.b, self.a, self.t, s1=2, s2=0)
+        make_set(7202, self.a, self.b, self.a, self.t, s1=2, s2=0)
+        make_set(7203, self.a, self.b, self.a, self.t, s1=2, s2=1)
+        Game.objects.create(set=s, game_number=1, stage=self.bf, winner=self.a, player1_character=self.fox,
+                            player2_character=self.falco)
+
+    def _level(self, level):
+        from main.models import SiteSettings
+        SiteSettings(stage_analytics=level).save()
+        cache.clear()
+
+    def _urls(self):
+        return [reverse('analytics_stages'), reverse('player_stages_tab', args=[501]),
+                reverse('h2h_stage_record') + '?p1=501&p2=502']
+
+    def test_off_is_404_and_hides_buttons(self):
+        self._level('off')
+        for url in self._urls():
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+        self.assertNotContains(self.client.get(reverse('analytics')), 'btn-stages')
+
+    def test_login_redirects_anonymous_and_serves_users(self):
+        from django.conf import settings
+        self._level('login')
+        for url in self._urls():
+            resp = self.client.get(url)
+            self.assertEqual(resp.status_code, 302, url)
+            self.assertIn(settings.LOGIN_URL, resp['Location'])
+        self.assertIn('HX-Redirect', self.client.get(self._urls()[1], HTTP_HX_REQUEST='true'))
+        self.client.force_login(get_user_model().objects.create_user('viewer', password='x'))
+        for url in self._urls():
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
+    def test_public_pages_render_with_coverage(self):
+        self._level('public')
+        resp = self.client.get(reverse('analytics_stages'))
+        self.assertContains(resp, 'Character Matchups')
+        self.assertContains(resp, 'Based on <strong class="text-dark">1</strong> of')
+        resp = self.client.get(reverse('player_stages_tab', args=[501]))
+        self.assertContains(resp, 'Stage Records')
+        self.assertContains(resp, '<strong class="text-dark">3</strong> sets with game data')
+        self.assertContains(self.client.get(self._urls()[2]), 'Stage Record')
+        self.assertContains(self.client.get(reverse('analytics') + '?tab=stages'), 'btn-stages')
+
+    def test_empty_states(self):
+        from main.models import Game
+        self._level('public')
+        Game.objects.all().delete()
+        self.assertContains(self.client.get(reverse('analytics_stages')), 'No game data yet')
+        self.assertContains(self.client.get(reverse('player_stages_tab', args=[501])), 'No game data for')
+        # Players who never met: the H2H card stays out of the way.
+        other = Player.objects.create(id=599, name='Nobody')
+        self.assertEqual(self.client.get(reverse('h2h_stage_record') + f'?p1=501&p2={other.id}').content, b'')
+
+    def test_analytics_cache_sees_new_games(self):
+        from main.models import Game
+        self._level('public')
+        url = reverse('analytics_stages')
+        self.assertContains(self.client.get(url), 'Based on <strong class="text-dark">1</strong> of')
+        Game.objects.create(set_id=7202, game_number=1, stage=self.bf, winner=self.a)
+        self.assertContains(self.client.get(url), 'Based on <strong class="text-dark">2</strong> of')

@@ -1379,6 +1379,9 @@ class AnalyticsView(generic.TemplateView):
             'pr': reverse('analytics_pr'),
             'h2h': reverse('analytics_h2h'),
         }
+        from .site_settings import feature_enabled
+        if feature_enabled('stage_analytics', self.request.user):
+            tab_url_map['stages'] = reverse('analytics_stages')
         base = tab_url_map.get(active_tab, tab_url_map['records'])
         context['initial_tab_url'] = base + ('?' + qs if qs else '')
         return context

@@ -40,4 +40,5 @@ urlpatterns = [
     path('', include('main.urls_journey')),
     path('', include('main.urls_replays')),
     path('', include('main.urls_replay_upload')),
+    path('', include('main.urls_stages')),
 ]
