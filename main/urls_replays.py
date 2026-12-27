@@ -5,5 +5,18 @@ from . import views_replays
 
 urlpatterns = [
     path('player/<int:pk>/replays/', views_replays.player_replays_tab, name='player_replays_tab'),
+    path('replays/', views_replays.replay_browser, name='replay_browser'),
     path('replays/set/<int:set_id>/', views_replays.replay_set_watch, name='replay_set_watch'),
+    path('replays/rs/<int:pk>/', views_replays.replay_rs_watch, name='replay_rs_watch'),
+    path('replays/viewer/', views_replays.replay_viewer, name='replay_viewer'),
+    path('replays/login/', views_replays.replay_login, name='replay_login'),
+    path('replays/file/<int:game_id>.slp', views_replays.replay_file, name='replay_file'),
+    path('replays/download/game/<int:game_id>.slp', views_replays.download_game, name='replay_download_game'),
+    path('replays/download/set/<int:pk>.zip', views_replays.download_set, name='replay_download_set'),
+    path('replays/download/tournament/<int:pk>.zip', views_replays.download_tournament,
+         name='replay_download_tournament'),
+    # Character animations for the viewer. Outside /static/ because runserver's
+    # static handler owns that prefix; nginx can alias this path directly.
+    path('replay-assets/zips/', views_replays.replay_zip_root, name='replay_zips_root'),
+    path('replay-assets/zips/<str:name>.zip', views_replays.replay_zip, name='replay_zip'),
 ]

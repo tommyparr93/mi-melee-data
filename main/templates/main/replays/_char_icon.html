@@ -1,0 +1,1 @@
+{% if c.icon %}<img src="{{ c.icon }}" alt="{{ c.name }}" title="{{ c.name }}" class="replay-char" width="{{ size|default:20 }}" height="{{ size|default:20 }}">{% elif c %}<span class="badge bg-light text-dark border" title="{{ c.name }}">{{ c.name }}</span>{% endif %}

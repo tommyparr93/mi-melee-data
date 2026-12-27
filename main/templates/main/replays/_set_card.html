@@ -1,0 +1,25 @@
+<div class="replay-card d-flex flex-wrap align-items-center" style="gap:.35rem .9rem;">
+    <a href="{{ card.url }}" class="btn btn-sm btn-primary" title="Watch" aria-label="Watch {{ card.left.name }} vs {{ card.right.name }}">&#9654;&#xFE0E; Watch</a>
+    <div class="flex-grow-1" style="min-width: 240px;">
+        <div class="names d-flex flex-wrap align-items-center" style="gap:.3rem;">
+            {% if card.left.player %}<a href="{% url 'player_detail' card.left.player.id %}" class="text-decoration-none">{{ card.left.name }}</a>{% else %}<span>{{ card.left.name }}</span>{% endif %}
+            {% for c in card.left.chars %}{% include 'main/replays/_char_icon.html' with c=c size=20 %}{% endfor %}
+            <span class="score">{% if card.score %}{{ card.score.0 }}&ndash;{{ card.score.1 }}{% else %}vs{% endif %}</span>
+            {% for c in card.right.chars %}{% include 'main/replays/_char_icon.html' with c=c size=20 %}{% endfor %}
+            {% if card.right.player %}<a href="{% url 'player_detail' card.right.player.id %}" class="text-decoration-none">{{ card.right.name }}</a>{% else %}<span>{{ card.right.name }}</span>{% endif %}
+        </div>
+        <div class="meta">
+            {% if card.round_text %}{{ card.round_text }} &middot; {% endif %}{% if card.side_bracket and card.rs.bracket %}<span class="badge bg-warning text-dark">{{ card.rs.bracket }}</span> &middot; {% endif %}
+            <a href="{% url 'tournament_details' card.rs.tournament_id %}" class="text-decoration-none text-muted">{{ card.rs.tournament.name }}</a>
+            {% if card.rs.tournament.date %} &middot; {{ card.rs.tournament.date|date:"M j, Y" }}{% endif %}
+            &middot; {{ card.games }} game{{ card.games|pluralize }}
+            {% if not card.rs.is_published %} &middot; <span class="badge bg-danger">Not published</span>{% endif %}
+        </div>
+    </div>
+    <div class="d-flex align-items-center" style="gap:.5rem;">
+        <span>{% for s in card.stages %}<span class="stage-chip">{{ s }}</span>{% endfor %}</span>
+        {% if card.rs.is_published %}
+            {% if features.replay_downloads %}<a href="{% url 'replay_download_set' card.rs.id %}" class="btn btn-sm btn-outline-success" title="Download this set (.zip)" download>.zip</a>{% endif %}
+        {% endif %}
+    </div>
+</div>

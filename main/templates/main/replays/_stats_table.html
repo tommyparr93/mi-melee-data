@@ -1,0 +1,22 @@
+{% if rows %}
+<table class="table table-sm stats-table mb-0">
+    <thead>
+        <tr>
+            <th>Stat</th>
+            <th class="text-center">{% if left_char %}{% include 'main/replays/_char_icon.html' with c=left_char size=18 %} {% endif %}{{ left.name|truncatechars:12 }}</th>
+            <th class="text-center">{% if right_char %}{% include 'main/replays/_char_icon.html' with c=right_char size=18 %} {% endif %}{{ right.name|truncatechars:12 }}</th>
+        </tr>
+    </thead>
+    <tbody>
+        {% for row in rows %}
+        <tr>
+            <td>{{ row.label }}</td>
+            <td class="num {% if row.better == 'left' %}better{% endif %}">{{ row.left }}</td>
+            <td class="num {% if row.better == 'right' %}better{% endif %}">{{ row.right }}</td>
+        </tr>
+        {% endfor %}
+    </tbody>
+</table>
+{% else %}
+<p class="text-muted small p-2 mb-0">No stats for this game yet.</p>
+{% endif %}

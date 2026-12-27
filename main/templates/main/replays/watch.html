@@ -1,0 +1,170 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}{{ left.name }} vs {{ right.name }}{% if round_text %} - {{ round_text }}{% endif %} | Replays{% endblock %}
+{% block extra_head %}
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% include 'main/replays/_styles.html' %}
+<style>
+    .watch-head .player-name { font-weight: 700; text-decoration: none; }
+    .watch-head .score { font-size: 1.6rem; font-weight: 800; padding: 0 .6rem; white-space: nowrap; }
+    .watch-head .score .won { color: #198754; }
+    .viewer-box { position: relative; width: 100%; aspect-ratio: 730 / 600; background: #f8fafc; border: 1px solid #dee2e6; border-radius: 6px 6px 0 0; overflow: hidden; }
+    .viewer-box iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+    .viewer-overlay { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 1.5rem; background: #f8fafc; color: #343a40; }
+    .viewer-overlay.d-none { display: none !important; }
+    .control-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; border: 1px solid #dee2e6; border-top: 0; border-radius: 0 0 6px 6px; padding: .4rem .6rem; background: #fff; }
+    .control-bar .btn { line-height: 1.1; }
+    .control-bar input[type=range] { flex: 1 1 160px; min-width: 120px; }
+    .control-bar .time { font-variant-numeric: tabular-nums; min-width: 88px; text-align: center; font-size: .9rem; }
+    .speed-group .btn.active { color: #fff; background: #0d6efd; border-color: #0d6efd; }
+    .game-tabs .btn { min-width: 64px; }
+    .game-tabs .btn .stage { display: block; font-size: .7rem; opacity: .8; }
+    .game-tabs .btn.active { color: #fff; background: #212529; border-color: #212529; }
+    .game-tabs .win-l, .game-tabs .win-r { font-size: .7rem; }
+    .stats-table td, .stats-table th { padding: .25rem .4rem; font-size: .9rem; }
+    .stats-table td.num { text-align: center; font-variant-numeric: tabular-nums; width: 28%; }
+    .stats-table td.better { font-weight: 700; color: #198754; }
+    .hl-list { list-style: none; padding: 0; margin: 0; max-height: 330px; overflow-y: auto; }
+    .hl-list button { display: flex; width: 100%; gap: .5rem; align-items: baseline; text-align: left; border: 0; border-left: 3px solid transparent; background: none; padding: .3rem .5rem; font-size: .9rem; }
+    .hl-list button:hover { background: #f1f3f5; }
+    .hl-list button.current { background: #e7f1ff; border-left-color: #0d6efd; }
+    .hl-list .t { font-variant-numeric: tabular-nums; color: #6c757d; min-width: 2.6rem; }
+    .hl-list .side-left, .hl-list .side-right { color: #6c757d; }
+    .hl-list .dmg { margin-left: auto; color: #6c757d; white-space: nowrap; }
+    .copied { color: #198754; font-size: .85rem; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container-fluid mt-3 mb-5" id="watch" >
+    <p class="mb-2"><a href="{% url 'replay_browser' %}" class="text-decoration-none">&larr; All replays</a></p>
+
+    <div class="watch-head card shadow-sm mb-3">
+        <div class="card-body py-2">
+            <div class="d-flex flex-wrap align-items-center" style="gap: .5rem;">
+                <span class="d-inline-flex align-items-center" style="gap: .35rem;">
+                    {% if left.player %}<a class="player-name fs-4" href="{% url 'player_detail' left.player.id %}">{{ left.name }}</a>{% else %}<span class="player-name fs-4">{{ left.name }}</span>{% endif %}
+                    {% for c in left.chars %}{% include 'main/replays/_char_icon.html' with c=c size=28 %}{% endfor %}
+                </span>
+                <span class="score">{% if score %}<span class="{% if score.0 > score.1 %}won{% endif %}">{{ score.0 }}</span>&ndash;<span class="{% if score.1 > score.0 %}won{% endif %}">{{ score.1 }}</span>{% else %}vs{% endif %}</span>
+                <span class="d-inline-flex align-items-center" style="gap: .35rem;">
+                    {% for c in right.chars %}{% include 'main/replays/_char_icon.html' with c=c size=28 %}{% endfor %}
+                    {% if right.player %}<a class="player-name fs-4" href="{% url 'player_detail' right.player.id %}">{{ right.name }}</a>{% else %}<span class="player-name fs-4">{{ right.name }}</span>{% endif %}
+                </span>
+                {% if round_text %}<span class="badge bg-secondary fs-6 ms-1 ml-1">{{ round_text }}</span>{% endif %}
+            </div>
+            <div class="text-muted small mt-1">
+                {% if is_side_bracket and bracket %}<span class="badge bg-warning text-dark">{{ bracket }}</span> &middot; {% endif %}
+                <a href="{% url 'tournament_details' tournament.id %}" class="text-decoration-none">{{ tournament.name }}</a>
+                {% if tournament.date %} &middot; {{ tournament.date|date:"M j, Y" }}{% endif %}
+                {% if startgg_url %} &middot; <a href="{{ startgg_url }}" target="_blank" rel="noopener" class="text-decoration-none">start.gg</a>{% endif %}
+                {% if not rs.is_published %} &middot; <span class="badge bg-danger">Not published (staff preview)</span>{% endif %}
+            </div>
+        </div>
+    </div>
+
+    {% if not games %}
+        <div class="alert alert-secondary">This set has no games in its replay. Nothing to watch yet.</div>
+    {% else %}
+    <div class="row">
+        <div class="col-lg-8 mb-3">
+            <div class="viewer-box">
+                <iframe id="viewer" src="{{ viewer_url }}" title="Replay viewer" allow="fullscreen" tabindex="0"></iframe>
+                <div class="viewer-overlay d-none" id="viewer-message" role="status"></div>
+            </div>
+            <div class="control-bar" id="controls" aria-label="Playback controls">
+                <button type="button" class="btn btn-sm btn-primary" id="btn-play" title="Play / pause (space, k)" aria-label="Play">&#9654;&#xFE0E;</button>
+                <div class="btn-group btn-group-sm" role="group" aria-label="Frame step">
+                    <button type="button" class="btn btn-outline-secondary" data-step="-1" title="Back one frame (,)">&minus;1f</button>
+                    <button type="button" class="btn btn-outline-secondary" data-step="1" title="Forward one frame (.)">+1f</button>
+                </div>
+                <div class="btn-group btn-group-sm" role="group" aria-label="Highlights">
+                    <button type="button" class="btn btn-outline-secondary" id="btn-prev-hl" title="Previous highlight (;)">&#8676; Prev</button>
+                    <button type="button" class="btn btn-outline-secondary" id="btn-next-hl" title="Next highlight (')">Next &#8677;</button>
+                </div>
+                <input type="range" id="seek" min="-123" max="{{ games.0.last_frame|default:0 }}" value="-123" step="1" aria-label="Seek">
+                <span class="time" id="time">0:00</span>
+                <div class="btn-group btn-group-sm speed-group" role="group" aria-label="Speed">
+                    <button type="button" class="btn btn-outline-secondary" data-speed="0.25">0.25x</button>
+                    <button type="button" class="btn btn-outline-secondary" data-speed="0.5">0.5x</button>
+                    <button type="button" class="btn btn-outline-secondary active" data-speed="1">1x</button>
+                    <button type="button" class="btn btn-outline-secondary" data-speed="2">2x</button>
+                </div>
+                <button type="button" class="btn btn-sm btn-outline-dark" id="btn-share" title="Copy a link to this moment">Copy link here</button>
+                <span class="copied d-none" id="copied">Copied</span>
+            </div>
+            <div class="d-flex flex-wrap justify-content-between align-items-center mt-2 small text-muted" style="gap:.5rem;">
+                <label class="mb-0"><input type="checkbox" id="auto-advance" checked> Play the next game automatically</label>
+                <span>Keys: space play/pause &middot; &larr;/&rarr; 2s &middot; , . one frame &middot; ; ' highlights &middot; f fullscreen (click the viewer first)</span>
+            </div>
+            {% if download_set_url %}
+            <div class="mt-2 d-flex flex-wrap" style="gap:.5rem;">
+                {% if features.replay_downloads %}
+                    <a class="btn btn-sm btn-outline-success" id="dl-game" href="{{ games.0.download_url }}" download>Download this game (.slp)</a>
+                    <a class="btn btn-sm btn-outline-success" href="{{ download_set_url }}" download>Download set (.zip)</a>
+                {% elif feature_locks.replay_downloads %}
+                    <a class="btn btn-sm btn-outline-secondary" href="{% url 'replay_login' %}?next={{ request.get_full_path|urlencode }}">Log in to download</a>
+                {% endif %}
+            </div>
+            {% endif %}
+        </div>
+
+        <div class="col-lg-4">
+            <div class="card shadow-sm mb-3">
+                <div class="card-body p-2">
+                    <div class="game-tabs d-flex flex-wrap" style="gap:.35rem;" role="tablist" aria-label="Games">
+                        {% for g in games %}
+                        <button type="button" class="btn btn-sm btn-outline-dark {% if g.number == start_game %}active{% endif %}" data-game="{{ g.number }}" role="tab" aria-selected="{% if g.number == start_game %}true{% else %}false{% endif %}" title="{{ g.stage }}{% if g.duration %}, {{ g.duration }}{% endif %}">
+                            G{{ g.number }}
+                            {% if g.winner == 'left' %}<span class="win-l">&#9664;&#xFE0E;</span>{% elif g.winner == 'right' %}<span class="win-r">&#9654;&#xFE0E;</span>{% endif %}
+                            <span class="stage">{{ g.stage_short }}</span>
+                        </button>
+                        {% endfor %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm mb-3">
+                <div class="card-header py-1 d-flex justify-content-between align-items-center">
+                    <strong>Stats</strong>
+                    <div class="btn-group btn-group-sm" role="group" aria-label="Stats scope">
+                        <button type="button" class="btn btn-outline-secondary active" data-scope="game">This game</button>
+                        <button type="button" class="btn btn-outline-secondary" data-scope="all">All games</button>
+                    </div>
+                </div>
+                <div class="card-body p-0">
+                    {% for g in games %}
+                    <div class="stats-pane {% if g.number != start_game %}d-none{% endif %}" data-stats="{{ g.number }}">
+                        {% include 'main/replays/_stats_table.html' with rows=g.stats left_char=g.left.char right_char=g.right.char %}
+                    </div>
+                    {% endfor %}
+                    <div class="stats-pane d-none" data-stats="all">
+                        {% include 'main/replays/_stats_table.html' with rows=total_stats %}
+                    </div>
+                </div>
+            </div>
+
+            <div class="card shadow-sm">
+                <div class="card-header py-1"><strong>Highlights</strong></div>
+                <div class="card-body p-0">
+                    {% for g in games %}
+                    <ol class="hl-list {% if g.number != start_game %}d-none{% endif %}" data-highlights="{{ g.number }}">
+                        {% for h in g.highlights %}
+                        <li><button type="button" data-index="{{ forloop.counter0 }}" data-seek="{{ h.seek }}" data-start="{{ h.start }}" data-end="{{ h.end }}">
+                            <span class="t">{{ h.time }}</span>
+                            <span>{{ h.label }}{% if h.side %} <span class="side-{{ h.side }}">&middot; {% if h.side == 'left' %}{{ left.name }}{% else %}{{ right.name }}{% endif %}</span>{% endif %}</span>
+                            {% if h.damage %}<span class="dmg">{{ h.damage }}%</span>{% endif %}
+                        </button></li>
+                        {% empty %}
+                        <li class="text-muted p-2 small">No highlights for this game.</li>
+                        {% endfor %}
+                    </ol>
+                    {% endfor %}
+                </div>
+            </div>
+        </div>
+    </div>
+    {{ client|json_script:"watch-data" }}
+    <script src="{% static 'js/replays/watch.js' %}"></script>
+    {% endif %}
+</div>
+{% endblock %}

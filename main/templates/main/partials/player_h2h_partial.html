@@ -42,7 +42,7 @@
               <th>Results</th>
               <th>Tournament</th>
               <th>Date</th>
-              <th>Admin</th>
+              {% if user.is_staff %}<th>Admin</th>{% endif %}
             </tr>
           </thead>
           <tbody>
@@ -50,10 +50,10 @@
                 <tr class="{% if set.player1_score > set.player2_score %}table-success{% else %}table-danger{% endif %}">
                     <td>{{ set.player1_name }}</td>
                     <td>{{ set.player2_name }}</td>
-                    <td>{{ set.player1_score }}-{{ set.player2_score }}</td>
+                    <td>{{ set.player1_score }}-{{ set.player2_score }}{% include 'main/replays/_replay_link.html' with set_id=set.id %}</td>
                     <td>{{ set.tournament_name }}</td>
                     <td>{{ set.tournament_date|date:"M d, Y" }}</td>
-                    <td><a href="{% url 'admin:main_set_change' set.id %}" class="btn btn-sm btn-outline-secondary">Edit</a></td>
+                    {% if user.is_staff %}<td><a href="{% url 'admin:main_set_change' set.id %}" class="btn btn-sm btn-outline-secondary">Edit</a></td>{% endif %}
                 </tr>
                 {% endfor %}
           </tbody>

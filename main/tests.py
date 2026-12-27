@@ -2848,6 +2848,12 @@ class AccountPageTests(AccountTestBase):
 
 import io as _io
 import json as _json
+
+
+# --- Replay viewer and pages (main/views_replays.py) ---------------------------------
+
+import gzip as _gzip
+import io as _io
 import os as _os
 import shutil as _shutil
 import tempfile as _tempfile
@@ -3393,3 +3399,424 @@ class ReplayUploadPageTests(TestCase):
         self.assertFalse(rs.is_published)
         self.client.force_login(self.plain)
         self.assertEqual(self.client.post(reverse('replay_upload_publish', args=[up.pk])).status_code, 403)
+
+
+from unittest import mock as _rmock
+
+from django.test import override_settings as _override_settings
+
+
+class _ReplayFixture(TestCase):
+    """Two players, one linked published set (2 games), an unpublished side set and
+    a published set at an out-of-state event."""
+
+    def setUp(self):
+        from main.models import Region, ReplayPlayerGame, ReplaySet, SiteSettings
+        cache.clear()
+        self.root = _tempfile.mkdtemp()
+        self.zips = _tempfile.mkdtemp()
+        self.addCleanup(_shutil.rmtree, self.root)
+        self.addCleanup(_shutil.rmtree, self.zips)
+        patcher = _override_settings(REPLAY_ROOT=self.root, SLIPPILAB_ZIPS_ROOT=self.zips)
+        patcher.enable()
+        self.addCleanup(patcher.disable)
+        Region.objects.create(id=7, name='Michigan')
+        Region.objects.create(id=10, name='Out of state')
+        self.settings_row, _ = SiteSettings.objects.get_or_create(pk=1)
+        self._level(replays_public='public')
+        User = get_user_model()
+        self.staff = User.objects.create_user('staff', password='x', is_staff=True)
+        self.user = User.objects.create_user('viewer', password='x')
+        self.alpha = Player.objects.create(name='Alpha')
+        self.bravo = Player.objects.create(name='Bravo')
+        self.t = Tournament.objects.create(id=500, name="Zam's Club 10", date='2026-03-14', region_code_id=7,
+                                           slug='zams-club-10')
+        self.other_t = Tournament.objects.create(id=501, name='Ohio Weekly', date='2026-03-20', region_code_id=10)
+        self.set = Set.objects.create(id=9001, player1=self.alpha, player2=self.bravo, player1_score=2,
+                                      player2_score=1, winner_id=self.alpha.id, tournament=self.t,
+                                      location='Winners Semi-Final')
+        self.rs = ReplaySet.objects.create(
+            tournament=self.t, set=self.set, bracket='Melee Singles', round_code='WSF',
+            source_name='Melee Singles WSF - Alpha (Fox) vs Bravo (Marth)', p1_tag='Alpha', p1_chars='Fox',
+            p2_tag='Bravo', p2_chars='Marth', player1=self.alpha, player2=self.bravo, p1_score=2, p2_score=1,
+            match_status='auto', is_published=True)
+        self.raw = {}
+        self.games = []
+        for n, stage in ((1, 31), (2, 10)):
+            g = self._game(self.rs, n, stage, highlights=[
+                {'type': 'kill', 'port': 0, 'start_frame': 1200, 'end_frame': 1350, 'label': 'Kill combo',
+                 'damage': 72.4, 'kill': True},
+                {'type': 'combo', 'port': 1, 'start_frame': 600, 'end_frame': 700, 'label': '5-hit combo',
+                 'damage': 44.0},
+                {'bogus': True}, 'not a dict'])
+            ReplayPlayerGame.objects.create(game=g, port=0, player=self.alpha, character_id=2, won=(n == 1),
+                                            kills=4, conversions=12, openings_per_kill=3.0, neutral_wins=12,
+                                            l_cancel_success=9, l_cancel_fail=1, inputs_per_minute=300.0)
+            ReplayPlayerGame.objects.create(game=g, port=1, player=self.bravo, character_id=9, won=(n == 2))
+            self.games.append(g)
+        self.side = ReplaySet.objects.create(
+            tournament=self.t, bracket='AM Bracket', round_code='LR1', p1_tag='Charlie', p2_tag='Delta',
+            match_status='side', is_published=False)
+        self.side_game = self._game(self.side, 1, 8, highlights=[])
+        self.other_rs = ReplaySet.objects.create(
+            tournament=self.other_t, bracket='Singles', round_code='GF', p1_tag='Echo', p2_tag='Foxtrot',
+            match_status='side', is_published=True)
+        self._game(self.other_rs, 1, 32, highlights=[])
+
+    def _game(self, rs, n, stage, highlights):
+        from main.models import ReplayGame
+        raw = f'SLP {rs.id} game {n} '.encode() * 50
+        sha = f'{rs.id:032d}{n:032d}'
+        rel = f'{rs.tournament_id}/{sha}.slp.gz'
+        _os.makedirs(_os.path.join(self.root, str(rs.tournament_id)), exist_ok=True)
+        with open(_os.path.join(self.root, rel), 'wb') as f:
+            f.write(_gzip.compress(raw))
+        self.raw[sha] = raw
+        return ReplayGame.objects.create(replay_set=rs, game_number=n, sha256=sha, file_path=rel,
+                                         raw_size=len(raw), stage_id=stage, duration_frames=4000,
+                                         stats={} if n == 2 else {'overall': []}, highlights=highlights)
+
+    def _level(self, **kw):
+        for k, v in kw.items():
+            setattr(self.settings_row, k, v)
+        self.settings_row.save()
+
+
+class ReplayFileViewTests(_ReplayFixture):
+    def test_serves_gzip_as_stored(self):
+        g = self.games[0]
+        response = self.client.get(reverse('replay_file', args=[g.id]))
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Encoding'], 'gzip')
+        self.assertEqual(response['Content-Type'], 'application/octet-stream')
+        self.assertIn('max-age', response['Cache-Control'])
+        self.assertEqual(response['ETag'], f'"{g.sha256}"')
+        body = b''.join(response.streaming_content)
+        self.assertEqual(_gzip.decompress(body), self.raw[g.sha256])
+
+    def test_etag_gives_not_modified(self):
+        g = self.games[0]
+        response = self.client.get(reverse('replay_file', args=[g.id]), HTTP_IF_NONE_MATCH=f'"{g.sha256}"')
+        self.assertEqual(response.status_code, 304)
+
+    def test_unpublished_is_staff_only(self):
+        url = reverse('replay_file', args=[self.side_game.id])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.staff)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertIn('no-store', response['Cache-Control'])
+
+    def test_path_traversal_is_refused(self):
+        secret = _os.path.join(_os.path.dirname(self.root), 'secret.slp.gz')
+        g = self.games[0]
+        for bad in ('../' + _os.path.basename(secret), secret, '', '500/../../etc/passwd'):
+            g.file_path = bad
+            g.save()
+            self.assertEqual(self.client.get(reverse('replay_file', args=[g.id])).status_code, 404, bad)
+
+    def test_missing_file_is_404(self):
+        g = self.games[0]
+        g.file_path = '500/missing.slp.gz'
+        g.save()
+        self.assertEqual(self.client.get(reverse('replay_file', args=[g.id])).status_code, 404)
+
+    def test_daily_watch_limit(self):
+        from main.models import DailyUsage
+        self._level(replay_daily_game_limit=1)
+        url = reverse('replay_file', args=[self.games[0].id])
+        # Anonymous viewers of a public feature are not counted.
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertFalse(DailyUsage.objects.exists())
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        over = self.client.get(url)
+        self.assertEqual(over.status_code, 429)
+        self.assertIn(b'limit', over.content)
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_login_level_sends_anonymous_to_login(self):
+        self._level(replays_public='login')
+        response = self.client.get(reverse('replay_file', args=[self.games[0].id]))
+        self.assertEqual(response.status_code, 302)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse('replay_file', args=[self.games[0].id])).status_code, 200)
+
+
+class ReplayAssetsTests(_ReplayFixture):
+    def test_zip_whitelist(self):
+        for name in ('fox', 'secret'):
+            with open(_os.path.join(self.zips, name + '.zip'), 'wb') as f:
+                f.write(b'PK zip')
+        ok = self.client.get('/replay-assets/zips/fox.zip')
+        self.assertEqual(ok.status_code, 200)
+        self.assertEqual(ok['Content-Type'], 'application/zip')
+        self.assertEqual(b''.join(ok.streaming_content), b'PK zip')
+        self.assertEqual(self.client.get('/replay-assets/zips/secret.zip').status_code, 404)
+        self.assertEqual(self.client.get('/replay-assets/zips/marth.zip').status_code, 404)  # not on disk
+        self.assertEqual(self.client.get('/replay-assets/zips/..%2Ffox.zip').status_code, 404)
+
+    def test_viewer_page_is_frameable_by_this_site_only(self):
+        response = self.client.get(reverse('replay_viewer') + '?embed=1')
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['X-Frame-Options'], 'SAMEORIGIN')
+        self.assertIn("frame-ancestors 'self'", response['Content-Security-Policy'])
+        self.assertContains(response, 'window.SLIPPILAB_ZIPS_URL = "/replay-assets/zips/"')
+        self.assertContains(response, '/static/vendor/slippilab/assets/')
+
+
+class ReplayWatchPageTests(_ReplayFixture):
+    def test_watch_page_shows_games_stats_and_highlights(self):
+        response = self.client.get(reverse('replay_set_watch', args=[self.set.id]))
+        self.assertEqual(response.status_code, 200)
+        html = response.content.decode()
+        for text in ('Alpha', 'Bravo', 'Winners Semi-Final', 'Zam&#x27;s Club 10', 'G1', 'G2', 'BF', 'Mute City',
+                     'Openings / kill', 'Kill combo', '5-hit combo', '0:20', '0:10',
+                     'start.gg/tournament/zams-club-10', 'All games', reverse('replay_file', args=[self.games[0].id])):
+            self.assertIn(text, html)
+        self.assertIn('?embed=1&amp;controls=0', html)
+        ctx = response.context
+        self.assertEqual(ctx['score'], (2, 1))
+        self.assertEqual([g['winner'] for g in ctx['games']], ['left', 'right'])
+        # Malformed highlight entries are dropped, the rest sorted by frame.
+        self.assertEqual([h['start'] for h in ctx['games'][0]['highlights']], [600, 1200])
+        self.assertEqual(ctx['games'][0]['highlights'][0]['seek'], 570)
+        total = {row['label']: row for row in ctx['total_stats']}
+        self.assertEqual(total['Kills']['left'], '8')
+        self.assertEqual(total['L-cancel %']['left'], '90%')
+        self.assertEqual(total['Openings / kill']['left'], '3.0')
+
+    def test_game_param_and_unknown_game(self):
+        response = self.client.get(reverse('replay_set_watch', args=[self.set.id]) + '?g=2')
+        self.assertEqual(response.context['start_game'], 2)
+        response = self.client.get(reverse('replay_set_watch', args=[self.set.id]) + '?g=9')
+        self.assertEqual(response.context['start_game'], 1)
+
+    def test_replayset_url_redirects_linked_sets(self):
+        response = self.client.get(reverse('replay_rs_watch', args=[self.rs.id]) + '?g=2')
+        self.assertRedirects(response, reverse('replay_set_watch', args=[self.set.id]) + '?g=2')
+
+    def test_side_bracket_page_and_publishing(self):
+        url = reverse('replay_rs_watch', args=[self.side.id])
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self.client.force_login(self.staff)
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'AM Bracket')
+        self.assertContains(response, 'Not published')
+
+    def test_set_without_games_has_an_empty_state(self):
+        self.rs.games.all().delete()
+        response = self.client.get(reverse('replay_set_watch', args=[self.set.id]))
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, 'no games')
+        self.assertNotContains(response, '<iframe')
+
+    def test_round_labels_and_clock(self):
+        from main.views_replays import clock, round_label
+        self.assertEqual(round_label('WSF'), 'Winners Semi-Final')
+        self.assertEqual(round_label('LR4'), 'Losers Round 4')
+        self.assertEqual(round_label('GF'), 'Grand Final')
+        self.assertEqual(clock(-100), '0:00')
+        self.assertEqual(clock(3725), '1:02')
+
+
+class ReplayBrowserTests(_ReplayFixture):
+    def _ids(self, query=''):
+        response = self.client.get(reverse('replay_browser') + query)
+        self.assertEqual(response.status_code, 200)
+        return [c['rs'].id for c in response.context['cards']]
+
+    def test_michigan_by_default_and_published_only(self):
+        self.assertEqual(self._ids(), [self.rs.id])
+        self.assertEqual(sorted(self._ids('?region=all')), sorted([self.rs.id, self.other_rs.id]))
+        self.client.force_login(self.staff)
+        self.assertIn(self.side.id, self._ids())
+
+    def test_filters(self):
+        self.assertEqual(self._ids('?q=alph'), [self.rs.id])
+        self.assertEqual(self._ids('?q=nobody'), [])
+        self.assertEqual(self._ids('?character=9'), [self.rs.id])
+        self.assertEqual(self._ids('?character=20'), [])
+        self.assertEqual(self._ids('?stage=10'), [self.rs.id])
+        self.assertEqual(self._ids('?region=all&stage=32'), [self.other_rs.id])
+        self.assertEqual(self._ids(f'?tournament={self.other_t.id}'), [self.other_rs.id])
+        self.assertEqual(self._ids('?min_damage=70'), [self.rs.id])
+        self.assertEqual(self._ids('?min_damage=80'), [])
+        self.assertEqual(self._ids('?date_from=2026-03-15'), [])
+        self.assertEqual(self._ids('?date_to=2026-03-15&date_from=bad'), [self.rs.id])
+
+    def test_htmx_returns_only_results(self):
+        response = self.client.get(reverse('replay_browser') + '?q=alpha', HTTP_HX_REQUEST='true',
+                                   HTTP_HX_TARGET='replay-results')
+        self.assertTemplateUsed(response, 'main/replays/_browser_results.html')
+        self.assertTemplateNotUsed(response, 'main/replays/browser.html')
+
+
+class ReplayPlayerTabTests(_ReplayFixture):
+    def test_tab_lists_sets_and_averages(self):
+        url = reverse('player_replays_tab', args=[self.alpha.id])
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 200)
+        stats = response.context['stats']
+        self.assertEqual(stats['games'], 2)
+        self.assertEqual(stats['win_pct'], 50)
+        self.assertAlmostEqual(stats['opk'], 3.0)
+        self.assertAlmostEqual(stats['l_cancel_pct'], 90.0)
+        self.assertEqual([c['rs'].id for c in response.context['cards']], [self.rs.id])
+        self.assertEqual(self.client.get(url + '?stage=32').context['cards'], [])
+        bravo = self.client.get(reverse('player_replays_tab', args=[self.bravo.id]) + f'?opponent={self.alpha.id}')
+        self.assertEqual(bravo.context['stats']['games'], 2)
+
+
+class ReplayLinksOnPagesTests(_ReplayFixture):
+    """The replay icon on player and tournament set tables, and the Edit-link fix."""
+
+    def _player_html(self, tab):
+        url = reverse('player_detail', args=[self.alpha.id]) + f'?tab={tab}'
+        # tournament_results is an unmanaged table with no test schema.
+        with _rmock.patch('main.views.TournamentResults'):
+            return self.client.get(url, HTTP_HX_REQUEST='true').content.decode()
+
+    def test_icons_only_for_published_sets_and_when_on(self):
+        watch = reverse('replay_set_watch', args=[self.set.id])
+        for tab in ('h2h', 'tournaments'):
+            self.assertIn(watch, self._player_html(tab))
+        sets_url = reverse('tournament_player_sets', args=[self.t.id, self.alpha.id])
+        self.assertIn(watch, self.client.get(sets_url).content.decode())
+        self.rs.is_published = False
+        self.rs.save()
+        self.assertNotIn(watch, self._player_html('h2h'))
+        self.rs.is_published = True
+        self.rs.save()
+        self._level(replays_public='off')
+        for tab in ('h2h', 'tournaments'):
+            self.assertNotIn('/replays/', self._player_html(tab))
+        self.assertNotIn('/replays/', self.client.get(sets_url).content.decode())
+
+    def test_login_level_shows_a_teaser_to_anonymous(self):
+        self._level(replays_public='login')
+        watch = reverse('replay_set_watch', args=[self.set.id])
+        self.assertIn(reverse('replay_login') + '?next=' + watch, self._player_html('h2h'))
+        self.client.force_login(self.user)
+        self.assertIn(f'href="{watch}"', self._player_html('h2h'))
+
+    def test_round_column_on_tournaments_tab(self):
+        self.assertIn('Winners Semi-Final', self._player_html('tournaments'))
+
+    def test_edit_links_are_for_staff_only(self):
+        edit = reverse('admin:main_set_change', args=[self.set.id])
+        for tab in ('h2h', 'tournaments'):
+            self.assertNotIn(edit, self._player_html(tab))
+        self.client.force_login(self.user)
+        self.assertNotIn(edit, self._player_html('h2h'))
+        self.client.force_login(self.staff)
+        for tab in ('h2h', 'tournaments'):
+            self.assertIn(edit, self._player_html(tab))
+
+    def test_tournament_replays_card(self):
+        url = reverse('tournament_details', args=[self.t.id])
+        with _rmock.patch('main.views.TournamentResults'):
+            on = self.client.get(url).content.decode()
+            self._level(replays_public='login')
+            locked = self.client.get(url).content.decode()
+            self._level(replays_public='off')
+            off = self.client.get(url).content.decode()
+        self.assertIn('Replays (1)', on)
+        self.assertIn(f'/replays/?tournament={self.t.id}', on)
+        self.assertIn('Log in to watch', locked)
+        self.assertNotIn('Replays (', off)
+
+    def test_replay_login_only_redirects_locally(self):
+        response = self.client.get(reverse('replay_login') + '?next=https://evil.example/')
+        self.assertIn('next=/replays/', response['Location'])
+        self.assertNotIn('evil', response['Location'])
+        response = self.client.get(reverse('replay_login') + '?next=/replays/set/1/')
+        self.assertIn('next=/replays/set/1/', response['Location'])
+
+
+class ReplaySwitchOffTests(_ReplayFixture):
+    def test_every_replay_page_404s_when_off(self):
+        self._level(replays_public='off', replay_downloads='public')
+        with open(_os.path.join(self.zips, 'fox.zip'), 'wb') as f:
+            f.write(b'PK')
+        self.client.force_login(self.staff)
+        urls = [
+            reverse('replay_browser'), reverse('replay_set_watch', args=[self.set.id]),
+            reverse('replay_rs_watch', args=[self.side.id]), reverse('replay_viewer'),
+            reverse('replay_file', args=[self.games[0].id]), '/replay-assets/zips/fox.zip',
+            reverse('player_replays_tab', args=[self.alpha.id]),
+        ]
+        for url in urls:
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+
+
+class ReplayDownloadTests(_ReplayFixture):
+    def setUp(self):
+        super().setUp()
+        self._level(replay_downloads='login')
+
+    def _zip(self, response):
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response['Content-Type'], 'application/zip')
+        return _zipfile.ZipFile(_io.BytesIO(b''.join(response.streaming_content)))
+
+    def test_levels(self):
+        url = reverse('replay_download_set', args=[self.rs.id])
+        self.assertEqual(self.client.get(url).status_code, 302)  # login level, anonymous
+        self._level(replay_downloads='off')
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(url).status_code, 404)
+        self._level(replay_downloads='login')
+        self.assertEqual(self.client.get(url).status_code, 200)
+
+    def test_one_game_is_a_plain_slp(self):
+        self.client.force_login(self.user)
+        g = self.games[0]
+        response = self.client.get(reverse('replay_download_game', args=[g.id]))
+        self.assertEqual(response.status_code, 200)
+        self.assertFalse(response.has_header('Content-Encoding'))
+        self.assertEqual(b''.join(response.streaming_content), self.raw[g.sha256])
+        self.assertIn('Game 1 - Battlefield.slp', response['Content-Disposition'])
+
+    def test_set_zip_contents(self):
+        self.client.force_login(self.user)
+        archive = self._zip(self.client.get(reverse('replay_download_set', args=[self.rs.id])))
+        folder = 'Melee Singles WSF - Alpha (Fox) vs Bravo (Marth)'
+        self.assertEqual(sorted(archive.namelist()),
+                         [f'{folder}/Game 1 - Battlefield.slp', f'{folder}/Game 2 - Mute City.slp'])
+        self.assertEqual(archive.read(f'{folder}/Game 1 - Battlefield.slp'), self.raw[self.games[0].sha256])
+        self.assertIsNone(archive.testzip())
+
+    def test_tournament_zip_has_set_folders_and_skips_unpublished(self):
+        self.client.force_login(self.staff)
+        archive = self._zip(self.client.get(reverse('replay_download_tournament', args=[self.t.id])))
+        names = archive.namelist()
+        self.assertEqual(len(names), 2)
+        self.assertTrue(all(n.startswith("Zam's Club 10/Melee Singles WSF") for n in names), names)
+        self.assertTrue(all(n.endswith('.slp') for n in names))
+        # Unpublished sets can't be downloaded, even by staff.
+        self.assertEqual(self.client.get(reverse('replay_download_set', args=[self.side.id])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('replay_download_game', args=[self.side_game.id])).status_code, 404)
+
+    def test_download_quota(self):
+        self._level(replay_daily_download_limit=1)
+        self.client.force_login(self.user)
+        self.assertEqual(self.client.get(reverse('replay_download_game', args=[self.games[0].id])).status_code, 200)
+        over = self.client.get(reverse('replay_download_set', args=[self.rs.id]))
+        self.assertEqual(over.status_code, 429)
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(reverse('replay_download_set', args=[self.rs.id])).status_code, 200)
+
+    def test_download_buttons_follow_the_level(self):
+        watch = reverse('replay_set_watch', args=[self.set.id])
+        self.assertContains(self.client.get(watch), 'Log in to download')
+        self.client.force_login(self.user)
+        self.assertContains(self.client.get(watch), reverse('replay_download_set', args=[self.rs.id]))
+        self._level(replay_downloads='off')
+        html = self.client.get(watch).content.decode()
+        self.assertNotIn('/replays/download/', html)
+        self.assertNotIn('Log in to download', html)
