@@ -169,12 +169,10 @@ const CALM_COMFORT = 0.6;        // no pan while the destination is inside the m
 const CALM_MS_PER_PX = 2.4;      // pan duration per on-screen pixel (constant ground speed)
 const CAMERA_DEBOUNCE_MS = 220;  // jumps wait this long for the next one before moving
 
-// Cinematic camera: lean the view toward the direction of travel without
-// spinning the whole map around (a full "course up" view is disorienting).
-function leanBearing(course) {
-    const c = ((course + 540) % 360) - 180;          // -180..180, 0 = north
-    return clamp(c * 0.15, -15, 15);
-}
+// Both camera modes keep a standard north-up map; cinematic adds tilt, flights
+// and a slow push-in at each event, but never rotates the map.
+const PUSH_IN_ZOOM = 0.3;        // cinematic: zoom gained while lingering at an event
+const PUSH_IN_PER_SEC = 0.06;
 
 export class JourneyMap {
     constructor(container, cfg, { onVenueClick, onVenueHover } = {}) {
@@ -302,7 +300,7 @@ export class JourneyMap {
         const vis = this.threeD ? 'visible' : 'none';
         if (this.map.getLayer('j-columns')) this.map.setLayoutProperty('j-columns', 'visibility', vis);
         this._camToken++;
-        this.map.easeTo({ pitch: this._pitch(this.calm ? CALM_PITCH : 45), bearing: this.threeD && !this.calm ? this.map.getBearing() : 0, duration: this._dur(700) });
+        this.map.easeTo({ pitch: this._pitch(this.calm ? CALM_PITCH : 45), bearing: 0, duration: this._dur(700) });
     }
 
     // --- Layers (re-added after every style change) ------------------------------
@@ -730,8 +728,8 @@ export class JourneyMap {
     //     constant ground speed (duration from on-screen distance, 700-2200 ms);
     //   * destination far away: one flyTo whose arrival zoom is the cruise zoom, so
     //     the pull-out and the return are a single curve (no separate dive).
-    // CINEMATIC: the round-2 storytelling, tamed: lean toward the travel direction
-    // (at most 15 degrees), pull out then dive in on arrival, slow orbit (3 deg/s).
+    // CINEMATIC: north up like calm, but tilted, with a pull-out then dive-in on
+    // long trips and a slow push-in (no rotation) while lingering at an event.
     //
     // Jumps (list, chapters, scrubbing, held arrow keys) wait CAMERA_DEBOUNCE_MS and
     // then make one move to wherever you stopped. Every command bumps _camToken, so
@@ -797,13 +795,13 @@ export class JourneyMap {
         if (this._reduced) { map.jumpTo({ center: [to.lng, to.lat], zoom: LOCAL_ZOOM, pitch: this._pitch(45) }); return 'local'; }
         if (miles < localMiles) {
             map.easeTo({ center: coords[coords.length - 1], zoom: LOCAL_ZOOM, pitch: this._pitch(45),
-                bearing: map.getBearing() + 3, duration: ms });
+                bearing: 0, duration: ms });
             return 'local';
         }
         const bounds = new ml.LngLatBounds();
         coords.forEach((c) => bounds.extend(c));
         const regional = miles < regionMiles;
-        const bearing = this.threeD ? leanBearing(course) : 0;
+        const bearing = 0;
         const cam = map.cameraForBounds(bounds, { padding: { top: 110, bottom: 90, left: 90, right: 90 }, bearing, maxZoom: LOCAL_ZOOM - 1.2 });
         if (!cam) return 'local';
         map.flyTo({
@@ -814,20 +812,21 @@ export class JourneyMap {
         return regional ? 'region' : 'wide';
     }
 
-    // End of a leg (cinematic only): dive in if the camera went out, then orbit slowly.
+    // End of a leg (cinematic only): dive in if the camera went out, then push in slowly.
     settle(lngLat, dwellMs, wentOut) {
         if (this.calm) return;                 // calm: the camera already holds its frame
         const map = this.map;
         const token = ++this._camToken;
         if (this._reduced) { map.jumpTo({ center: lngLat, zoom: LOCAL_ZOOM, pitch: this._pitch(45) }); return; }
         const orbit = (ms) => {
-            if (token !== this._camToken || !this.threeD || ms < 300) return;
-            map.easeTo({ bearing: map.getBearing() + Math.min(10, ms / 1000 * 3), duration: ms, easing: (t) => t });
+            if (token !== this._camToken || ms < 300) return;
+            map.easeTo({ zoom: map.getZoom() + Math.min(PUSH_IN_ZOOM, ms / 1000 * PUSH_IN_PER_SEC), bearing: 0,
+                duration: ms, easing: (t) => t });
         };
         if (!wentOut) { orbit(dwellMs); return; }
         const dive = clamp(dwellMs * 0.5, 700, 1500);
         const start = performance.now();
-        map.flyTo({ center: lngLat, zoom: LOCAL_ZOOM, pitch: this._pitch(45), duration: dive, curve: 1.2, essential: true });
+        map.flyTo({ center: lngLat, zoom: LOCAL_ZOOM, pitch: this._pitch(45), bearing: 0, duration: dive, curve: 1.2, essential: true });
         map.once('moveend', () => orbit(dwellMs - (performance.now() - start)));
     }
 
@@ -846,11 +845,12 @@ export class JourneyMap {
         if (!map) return;
         const token = ++this._camToken;
         if (this.calm) { this._calmMove([node.lng, node.lat]); return; }
-        const target = { center: [node.lng, node.lat], zoom: LOCAL_ZOOM, pitch: this._pitch(45), essential: true };
+        const target = { center: [node.lng, node.lat], zoom: LOCAL_ZOOM, pitch: this._pitch(45), bearing: 0, essential: true };
         if (this._reduced) { map.jumpTo(target); return; }
         const landed = () => {
-            if (token !== this._camToken || !this.threeD) return;
-            map.easeTo({ bearing: map.getBearing() + Math.min(10, dwellMs / 1000 * 3), duration: dwellMs, easing: (t) => t });
+            if (token !== this._camToken) return;
+            map.easeTo({ zoom: map.getZoom() + Math.min(PUSH_IN_ZOOM, dwellMs / 1000 * PUSH_IN_PER_SEC), bearing: 0,
+                duration: dwellMs, easing: (t) => t });
         };
         if (from && (Math.abs(from.lng - node.lng) + Math.abs(from.lat - node.lat)) > 0.6) {
             const b = new ml.LngLatBounds([from.lng, from.lat], [from.lng, from.lat]).extend([node.lng, node.lat]);
