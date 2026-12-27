@@ -2081,25 +2081,44 @@ class SiteSettingsTests(TestCase):
     def tearDown(self):
         cache.clear()
 
-    def test_switches_default_off(self):
+    def _set(self, **kw):
+        from main.models import SiteSettings
+        s, _ = SiteSettings.objects.get_or_create(pk=1)
+        for k, v in kw.items():
+            setattr(s, k, v)
+        s.save()
+
+    def test_new_features_default_off_and_existing_pages_public(self):
         from main.site_settings import get_site_settings
         s = get_site_settings()
         for name in ('elo_player_tile', 'elo_player_tab', 'elo_page', 'elo_journey', 'elo_analytics',
-                     'journey_v2', 'replays_public', 'replay_upload'):
-            self.assertFalse(getattr(s, name), name)
+                     'stage_analytics', 'replays_public', 'replay_downloads'):
+            self.assertEqual(getattr(s, name), 'off', name)
+        self.assertEqual(s.journey_access, 'public')
+        self.assertEqual(s.analytics_access, 'public')
+        self.assertFalse(s.journey_v2)
+        self.assertFalse(s.replay_upload)
 
     def test_saving_is_seen_at_once_and_stays_single_row(self):
         from main.models import SiteSettings
         from main.site_settings import feature_enabled
         self.assertFalse(feature_enabled('elo_page'))
-        s = SiteSettings(elo_page=True)  # no pk given: still row 1
-        s.save()
+        SiteSettings(elo_page='public').save()  # no pk given: still row 1
         self.assertTrue(feature_enabled('elo_page'))
         self.assertEqual(SiteSettings.objects.count(), 1)
 
-    def test_feature_required_404s_when_off(self):
+    def test_feature_enabled_per_user(self):
+        from django.contrib.auth.models import AnonymousUser
+        from main.site_settings import feature_enabled
+        user = get_user_model().objects.create_user('u', password='x')
+        self._set(replays_public='login')
+        self.assertTrue(feature_enabled('replays_public'))
+        self.assertFalse(feature_enabled('replays_public', AnonymousUser()))
+        self.assertTrue(feature_enabled('replays_public', user))
+
+    def test_feature_required_off_login_public(self):
+        from django.contrib.auth.models import AnonymousUser
         from django.http import Http404
-        from main.models import SiteSettings
         from main.site_settings import feature_required
 
         @feature_required('elo_page')
@@ -2107,29 +2126,76 @@ class SiteSettingsTests(TestCase):
             return HttpResponse('ok')
 
         request = RequestFactory().get('/x')
+        request.user = AnonymousUser()
         with self.assertRaises(Http404):
             view(request)
-        SiteSettings.objects.update_or_create(pk=1, defaults={'elo_page': True})
-        cache.clear()
+        self._set(elo_page='login')
+        response = view(request)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('next=/x', response['Location'])
+        htmx = RequestFactory().get('/x', HTTP_HX_REQUEST='true')
+        htmx.user = AnonymousUser()
+        self.assertIn('HX-Redirect', view(htmx))
+        request.user = get_user_model().objects.create_user('u', password='x')
+        self.assertEqual(view(request).content, b'ok')
+        self._set(elo_page='public')
+        request.user = AnonymousUser()
         self.assertEqual(view(request).content, b'ok')
 
-    def test_nav_links_follow_switches(self):
-        from main.models import SiteSettings
+    def test_plain_switches_still_gate(self):
+        from django.contrib.auth.models import AnonymousUser
+        from django.http import Http404
+        from main.site_settings import feature_required
+
+        @feature_required('replay_upload')
+        def view(request):
+            return HttpResponse('ok')
+        request = RequestFactory().get('/x')
+        request.user = AnonymousUser()
+        with self.assertRaises(Http404):
+            view(request)
+        self._set(replay_upload=True)
+        self.assertEqual(view(request).content, b'ok')
+
+    def test_nav_links_follow_switches_and_login(self):
         html = self.client.get('/').content.decode()
         self.assertNotIn('href="/elo/"', html)
         self.assertNotIn('href="/replays/"', html)
-        SiteSettings(elo_page=True, replays_public=True).save()
+        self._set(elo_page='public', replays_public='login')
         html = self.client.get('/').content.decode()
         self.assertIn('href="/elo/"', html)
-        self.assertIn('href="/replays/"', html)
+        get_user_model().objects.create_user('u', password='x')
+        self.client.login(username='u', password='x')
+        self.assertIn('href="/replays/"', self.client.get('/').content.decode())
+
+    def test_feature_locks_only_for_anonymous(self):
+        from django.contrib.auth.models import AnonymousUser
+        from main.site_settings import feature_locks
+        self._set(replays_public='login', elo_page='public')
+        self.assertEqual(feature_locks(AnonymousUser()), {'replays_public': True})
+        self.assertEqual(feature_locks(get_user_model().objects.create_user('u', password='x')), {})
 
     def test_toggling_a_switch_changes_the_cache_version(self):
         import time
-        from main.models import SiteSettings
         v1 = _data_version()
         time.sleep(1.1)  # the token uses whole seconds
-        SiteSettings(elo_page=True).save()
+        self._set(elo_page='public')
         self.assertNotEqual(v1, _data_version())
+
+    def test_daily_quota(self):
+        from django.contrib.auth.models import AnonymousUser
+        from main.site_settings import use_quota
+        User = get_user_model()
+        user = User.objects.create_user('u', password='x')
+        staff = User.objects.create_user('s', password='x', is_staff=True)
+        self._set(replay_daily_download_limit=2)
+        self.assertEqual(use_quota(user, 'replay_downloads'), (True, 1))
+        self.assertEqual(use_quota(user, 'replay_downloads'), (True, 0))
+        self.assertEqual(use_quota(user, 'replay_downloads'), (False, 0))
+        self.assertEqual(use_quota(staff, 'replay_downloads'), (True, None))
+        self.assertEqual(use_quota(AnonymousUser(), 'replay_downloads'), (False, 0))
+        self._set(replay_daily_download_limit=0)
+        self.assertEqual(use_quota(user, 'replay_downloads'), (True, None))
 
     def test_upload_permission_helper(self):
         from django.contrib.auth.models import Permission
