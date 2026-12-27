@@ -1499,7 +1499,7 @@ class AnalyticsRecordsView(generic.TemplateView):
             'selected_year': selected_year,
             'available_seasons': available_seasons,
             'selected_season': selected_season,
-            'tournaments_per_year_data': json.dumps(per_year_rows, cls=DjangoJSONEncoder),
+            'tournaments_per_year_data': _json_for_script(per_year_rows),
         })
         return context
 
@@ -1636,9 +1636,9 @@ class AnalyticsPRView(generic.TemplateView):
             'selected_min_sets': min_sets,
             'top_n_options': [10, 15, 20, 30],
             'min_sets_options': [5, 10, 20, 50],
-            'win_rate_data': json.dumps(win_rate_rows[:top_n], cls=DjangoJSONEncoder),
-            'activity_data': json.dumps(activity_rows[:top_n], cls=DjangoJSONEncoder),
-            'pr_history_data': json.dumps({'seasons': season_order, 'players': pr_history}, cls=DjangoJSONEncoder),
+            'win_rate_data': _json_for_script(win_rate_rows[:top_n]),
+            'activity_data': _json_for_script(activity_rows[:top_n]),
+            'pr_history_data': _json_for_script({'seasons': season_order, 'players': pr_history}),
             'pr_players': pr_players,
             'h2h_table_data': h2h_table_data,
             'pr_table_season_name': pr_table_season_name,
@@ -1880,7 +1880,7 @@ class AnalyticsH2HView(generic.TemplateView):
             'p3_stats': p3_stats,
             'common_opponents': display_opponents,
             'extra_str': ','.join(str(i) for i in extra_ids),
-            'chart_data': json.dumps(chart_data, cls=DjangoJSONEncoder),
+            'chart_data': _json_for_script(chart_data),
             'chart_title': chart_title,
         })
         return context
