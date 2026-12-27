@@ -4980,13 +4980,14 @@ class TournamentFilterTests(TournamentPagesTestBase):
         self.assertEqual(self.ids(), [1, 2, 3, 4, 5, 6])
         self.assertIn(7, self.ids(online='1'))
 
-    def test_series_and_kind_show_confirmed_only(self):
+    def test_series_shows_confirmed_only(self):
         self.assertEqual(self.ids(series='meat'), [1, 2])
         self.assertEqual(self.ids(series='hidden'), [])
         self.assertEqual(self.ids(series='none'), [4, 5, 6])
-        self.assertEqual(self.ids(kind='weekly'), [1, 2])
-        self.assertEqual(self.ids(kind='monthly'), [3])
-        self.assertEqual(self.ids(kind='nonsense'), [1, 2, 3, 4, 5, 6])
+
+    def test_kind_is_not_a_filter(self):
+        # Series kinds aren't classified reliably yet, so ?kind= is ignored.
+        self.assertEqual(self.ids(kind='weekly'), [1, 2, 3, 4, 5, 6])
 
     def test_effective_tier(self):
         self.assertEqual(self.ids(tier=self.small.id), [1, 6])
@@ -5009,7 +5010,7 @@ class TournamentFilterTests(TournamentPagesTestBase):
 
     def test_combinations_and_links_keep_filters(self):
         self.assertEqual(self.ids(series='meat', year='2025', min_entrants='15'), [2])
-        self.assertEqual(self.ids(region='mi', kind='weekly', tier=self.small.id), [1])
+        self.assertEqual(self.ids(region='mi', series='meat', tier=self.small.id), [1])
         resp = self.client.get(reverse('tournaments'), {'series': 'meat', 'view': 'cards', 'sort': 'name'})
         self.assertIn('series=meat', resp.context['sort_links']['date']['url'])
         self.assertIn('view=cards', resp.context['sort_links']['date']['url'])

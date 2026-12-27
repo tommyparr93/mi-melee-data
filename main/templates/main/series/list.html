@@ -19,10 +19,6 @@
         <h2 class="mb-0">Series and weeklies</h2>
         {% if user.is_staff %}<a href="{% url 'series_review' %}" class="btn btn-sm btn-outline-secondary">Review suggestions</a>{% endif %}
         <form method="get" class="d-flex ml-auto ms-auto" style="gap: 6px;">
-            <select name="kind" class="form-control form-control-sm" onchange="this.form.submit()" aria-label="Kind">
-                <option value="">All kinds</option>
-                {% for value, label in kinds %}<option value="{{ value }}" {% if kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-            </select>
             <div class="form-check text-nowrap align-self-center">
                 <input class="form-check-input" type="checkbox" name="active" value="1" id="active-only" {% if active_only %}checked{% endif %} onchange="this.form.submit()">
                 <label class="form-check-label" for="active-only">Active only</label>

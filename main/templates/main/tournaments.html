@@ -40,13 +40,6 @@
                     </select>
                 </div>
                 <div class="filter-group">
-                    <label for="f-kind">Kind</label>
-                    <select id="f-kind" name="kind" class="form-control">
-                        <option value="">Any</option>
-                        {% for value, label in kind_options %}<option value="{{ value }}" {% if request.GET.kind == value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-                    </select>
-                </div>
-                <div class="filter-group">
                     <label for="f-tier">Tier</label>
                     <select id="f-tier" name="tier" class="form-control">
                         <option value="">Any</option>

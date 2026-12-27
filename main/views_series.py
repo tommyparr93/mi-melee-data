@@ -56,13 +56,10 @@ def series_list(request):
         s.spark_last = recent[-1] if recent else None
         s.active_now = S.is_active_series(s.kind, s.last_date)
         s.weekday_name = S.WEEKDAYS[s.usual_weekday] if s.usual_weekday is not None else ''
-    kind = request.GET.get('kind', '')
-    if kind:
-        series = [s for s in series if s.kind == kind]
     if request.GET.get('active') == '1':
         series = [s for s in series if s.active_now]
     return render(request, 'main/series/list.html', {
-        'series_list': series, 'kinds': TournamentSeries.KINDS, 'kind': kind,
+        'series_list': series,
         'active_only': request.GET.get('active') == '1'})
 
 
@@ -239,9 +236,6 @@ def filter_tournaments(request, queryset, tiers):
         queryset = queryset.filter(Q(series__isnull=True) | ~Q(series__status='confirmed'))
     elif slug:
         queryset = queryset.filter(series__slug=slug, series__status='confirmed')
-    kind = get.get('kind', '')
-    if kind in dict(TournamentSeries.KINDS):
-        queryset = queryset.filter(series__kind=kind, series__status='confirmed')
     tier_id = _int(get.get('tier'))
     tier = next((t for t in tiers if t.id == tier_id), None)
     if tier:

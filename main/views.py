@@ -516,7 +516,7 @@ def _round_sort_key(round_name):
 
 
 class TournamentListView(generic.ListView):
-    """Tournaments with filters (series, kind, tier, dates, season, place, size,
+    """Tournaments with filters (series, tier, dates, season, place, size,
     region, online, replays) and two layouts, ?view=table or ?view=cards.
     Filter changes swap #tournament-results through HTMX and push the URL, so
     every filtered view is a shareable link. Filter logic is in views_series."""
@@ -622,7 +622,6 @@ class TournamentListView(generic.ListView):
                 region_code_id=MICHIGAN_REGION_CODE,
             ).order_by('-end_date'),
             'series_options': TournamentSeries.objects.filter(status='confirmed').order_by('name').only('name', 'slug'),
-            'kind_options': TournamentSeries.KINDS,
             'tier_options': sorted(tiers, key=lambda t: (t.k_multiplier, t.name)),
             'year_options': range(this_year, 2017, -1),
             'show_replay_filter': feature_enabled('replays_public', self.request.user),
