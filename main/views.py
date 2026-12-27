@@ -22,7 +22,7 @@ from django.views.generic.detail import DetailView
 from django.shortcuts import render, reverse, redirect
 from collections import namedtuple, defaultdict
 from django.urls import reverse_lazy
-from django.db.models import Count, Q, F, FloatField, Case, When, Value, Prefetch, Max, IntegerField
+from django.db.models import Count, Sum, Q, F, FloatField, Case, When, Value, Prefetch, Max, IntegerField
 from django.db.models.functions import Cast, Lower
 from django.core.cache import cache
 from django.utils.decorators import method_decorator
@@ -338,6 +338,17 @@ def merge_accounts(main_account, duplicate_account):
         # Keep a hand-set Elo seed unless the main account already has one.
         if not EloSeedOverride.objects.filter(player_id=main_account).exists():
             EloSeedOverride.objects.filter(player_id=duplicate_account).update(player_id=main_account)
+
+        # Newer player-linked data (replays, per-game rows, aliases, accounts). Without
+        # this, deleting the duplicate would blank (SET_NULL) or delete (CASCADE) it.
+        from .models import Game, PlayerTagAlias, ReplayPlayerGame, ReplaySet, UserProfile
+        Game.objects.filter(winner_id=duplicate_account).update(winner_id=main_account)
+        ReplaySet.objects.filter(player1_id=duplicate_account).update(player1_id=main_account)
+        ReplaySet.objects.filter(player2_id=duplicate_account).update(player2_id=main_account)
+        ReplayPlayerGame.objects.filter(player_id=duplicate_account).update(player_id=main_account)
+        UserProfile.objects.filter(player_id=duplicate_account).update(player_id=main_account)
+        known = PlayerTagAlias.objects.filter(player_id=main_account).values('alias')
+        PlayerTagAlias.objects.filter(player_id=duplicate_account).exclude(alias__in=known).update(player_id=main_account)
 
         # Delete the old player record
         Player.objects.filter(id=duplicate_account).delete()
@@ -1054,7 +1065,9 @@ def _data_version():
     from .models import PlayerRating, ReplaySet
     elo = PlayerRating.objects.aggregate(m=Max('updated_at'))['m']
     elo = int(elo.timestamp()) if elo else 0
-    replays = ReplaySet.objects.filter(is_published=True).count()
+    # Count plus id-sum, so unpublishing one set and publishing another still moves it.
+    pub = ReplaySet.objects.filter(is_published=True).aggregate(n=Count('id'), s=Sum('id'))
+    replays = f"{pub['n']}.{pub['s'] or 0}"
     from .site_settings import get_site_settings
     switches = get_site_settings().updated_at
     switches = int(switches.timestamp()) if switches else 0

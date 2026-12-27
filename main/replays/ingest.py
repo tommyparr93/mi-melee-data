@@ -262,6 +262,7 @@ class IngestResult:
         self.failed_sets = 0
         self.published = 0
         self.unreadable_games = 0
+        self.stale_files = []   # relative paths of games dropped from a set; removed at the end
         self.lines = []
 
 
@@ -397,6 +398,10 @@ def ingest_archive(source, tournament, upload=None, dry_run=False, publish=False
             res.failed_sets += 1
             log(f'FAILED to save {ps.title}: {e.__class__.__name__}: {e}', flush=True)
 
+    # Only now, with every set committed, remove files no game points at any more.
+    for rel in set(res.stale_files):
+        storage.remove_if_unreferenced(rel)
+
     log(f'Saved: {res.created_sets} new sets, {res.updated_sets} updated, {res.created_games} new games, '
         f'{res.updated_games} updated{f", {res.failed_sets} failed" if res.failed_sets else ""}'
         f'{f"; {res.published} published" if publish else ""}. Took {time.monotonic() - started:.0f}s.', flush=True)
@@ -433,8 +438,11 @@ def _write_set(plan, tournament, upload, rs, existing_games, publish, res):
 
     # Games: keep rows by sha256, renumber safely, drop games no longer in this set.
     new_shas = [g['sha256'] for g in ps.games]
+    # Files are not removed here: this runs inside the set's transaction (a rollback
+    # would restore the row but not the file), and the same sha256 may move to
+    # another set later in this upload and reuse the file. See the end of ingest_archive.
     for old in rs.games.exclude(sha256__in=new_shas):
-        storage.delete_game_file(old)
+        res.stale_files.append(old.file_path)
         old.delete()
     rows = []
     for i, g in enumerate(ps.games):

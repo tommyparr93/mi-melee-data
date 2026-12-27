@@ -102,11 +102,13 @@ def fetch_event_game_sets(token, event_id, per_page=PER_PAGE, post=None, sleep=t
             if resp is not None and resp.status_code == 200:
                 body = resp.json()
                 if body.get('errors') and _is_complexity_error(body['errors']) and per_page > MIN_PER_PAGE:
-                    # Same items, smaller pages: restart from the item this page began at.
+                    # Same items, smaller pages: restart at the page holding the item this
+                    # page began at. If that page starts earlier (first_item not a multiple
+                    # of the new size), drop the kept items from there on so none repeat.
                     first_item = (page - 1) * per_page
                     per_page = max(MIN_PER_PAGE, per_page // 2)
                     page = first_item // per_page + 1
-                    nodes = nodes[:first_item]
+                    nodes = nodes[:(page - 1) * per_page]
                     err = 'query complexity'
                     continue
                 if body.get('errors') and not body.get('data'):

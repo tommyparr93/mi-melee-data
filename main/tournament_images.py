@@ -58,20 +58,30 @@ def fetch_image_url(token, event_id):
     return pick_image((event.get('tournament') or {}).get('images')) or ''
 
 
+MAX_PIXELS = 16_000_000   # about 4000x4000; profile pictures are far smaller
+
+
 def make_thumbnail(data, size=THUMB_PX):
     """PNG bytes of a centred square crop shrunk to `size`, or None if `data`
     isn't an image Pillow can read."""
     from PIL import Image, UnidentifiedImageError
     try:
-        img = Image.open(io.BytesIO(data))
-        img.load()
-    except (UnidentifiedImageError, OSError, ValueError):
+        img = Image.open(io.BytesIO(data))   # reads the header only
+        w, h = img.size
+        # The byte cap doesn't bound pixels: refuse huge images before decoding, so an
+        # import on a small server can't allocate hundreds of MB.
+        if w * h > MAX_PIXELS:
+            return None
+        img.draft('RGB', (size * 2, size * 2))    # JPEG: decode at a reduced scale
+        side = min(img.size)
+        left, top = (img.size[0] - side) // 2, (img.size[1] - side) // 2
+        img = img.crop((left, top, left + side, top + side))
+        img.thumbnail((size, size), Image.LANCZOS, reducing_gap=2.0)
+    except (UnidentifiedImageError, OSError, ValueError, Image.DecompressionBombError):
         return None
     img = img.convert('RGBA')
-    w, h = img.size
-    side = min(w, h)
-    img = img.crop(((w - side) // 2, (h - side) // 2, (w - side) // 2 + side, (h - side) // 2 + side))
-    img = img.resize((size, size), Image.LANCZOS)
+    if img.size != (size, size):
+        img = img.resize((size, size), Image.LANCZOS)
     out = io.BytesIO()
     img.save(out, format='PNG', optimize=True)
     return out.getvalue()

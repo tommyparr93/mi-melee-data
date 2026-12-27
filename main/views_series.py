@@ -10,7 +10,6 @@ import json
 from collections import Counter, defaultdict
 
 from django import forms
-from django.contrib.auth.decorators import user_passes_test
 from django.core.cache import cache
 from django.db import transaction
 from django.db.models import Avg, Count, Exists, Max, Min, OuterRef, Q
@@ -25,7 +24,22 @@ from .models import (EloTier, MICHIGAN_REGION_CODE, Player, PlayerRating, Replay
                      TournamentSeries)
 from .site_settings import feature_enabled
 
-staff_required = user_passes_test(lambda u: u.is_active and u.is_staff)
+def staff_required(view_func):
+    """Logged-out visitors go to the login page; logged-in non-staff get 403.
+    (Not user_passes_test: with allauth that loops a logged-in user between the
+    login page and ?next=. Same reasoning as views.superuser_required.)"""
+    from functools import wraps
+    from django.contrib.auth.views import redirect_to_login
+    from django.core.exceptions import PermissionDenied
+
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if not (request.user.is_active and request.user.is_staff):
+            raise PermissionDenied
+        return view_func(request, *args, **kwargs)
+    return wrapper
 
 
 def _today():
@@ -524,8 +538,11 @@ def _card_response(request, series, extra_html='', form=None):
 
 
 def _gone_html(series_id, message):
-    return (f'<div id="series-card-{series_id}" hx-swap-oob="outerHTML" class="alert alert-secondary py-2">'
-            f'{message}</div>')
+    """Out-of-band swap replacing a review card. `message` is plain text (it can hold
+    series names, which come from start.gg tournament names), so it is escaped."""
+    from django.utils.html import escape
+    return (f'<div id="series-card-{int(series_id)}" hx-swap-oob="outerHTML" class="alert alert-secondary py-2">'
+            f'{escape(message)}</div>')
 
 
 @staff_required

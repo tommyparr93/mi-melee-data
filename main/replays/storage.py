@@ -81,6 +81,17 @@ def delete_game_file(game):
         pass
 
 
+def remove_if_unreferenced(rel):
+    """Delete a stored game file unless some ReplayGame still points at it."""
+    from main.models import ReplayGame
+    if not rel or ReplayGame.objects.filter(file_path=rel).exists():
+        return
+    try:
+        os.remove(_inside_root(rel))
+    except FileNotFoundError:
+        pass
+
+
 def uploads_dir():
     path = os.path.join(replay_root(), 'uploads')
     os.makedirs(path, exist_ok=True)

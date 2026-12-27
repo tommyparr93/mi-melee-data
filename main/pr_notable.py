@@ -94,7 +94,10 @@ def ranked_elsewhere_ids(today=None):
     ids = cache.get(key)
     if ids is not None:
         return ids
-    since = today.replace(year=today.year - RANKED_ELSEWHERE_YEARS)
+    try:
+        since = today.replace(year=today.year - RANKED_ELSEWHERE_YEARS)
+    except ValueError:  # 29 February in a non-leap target year
+        since = today.replace(year=today.year - RANKED_ELSEWHERE_YEARS, day=28)
     ids = set(PRSeasonResult.objects.filter(pr_season__region_code_id=NATIONAL_REGION_CODE,
                                             pr_season__end_date__gte=since).values_list('player_id', flat=True))
     for pid, name in Player.objects.filter(name__contains='(#').values_list('id', 'name'):

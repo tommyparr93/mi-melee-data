@@ -9,7 +9,7 @@ import json
 from functools import wraps
 
 from django.core.cache import cache
-from django.db.models import Count, Max
+from django.db.models import Sum, Count, Max
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, render
 
@@ -64,9 +64,12 @@ def diverging_style(win_pct):
 
 
 def _game_data_version():
-    """Changes when Game rows are added or removed (backfills don't move the set ids)."""
-    agg = Game.objects.aggregate(m=Max('id'), n=Count('id'))
-    return f"{agg['m'] or 0}-{agg['n']}"
+    """Changes when Game rows are added or removed (backfills don't move the set ids),
+    and when a replay overwrites a start.gg row in place (the replay count moves)."""
+    from django.db.models import Q
+    agg = Game.objects.aggregate(m=Max('id'), n=Count('id'), r=Count('id', filter=Q(source='replay')),
+                                 rg=Sum('replay_game_id'))
+    return f"{agg['m'] or 0}-{agg['n']}-{agg['r']}-{agg['rg'] or 0}"
 
 
 def cached_fragment(timeout=900):
@@ -88,7 +91,7 @@ def cached_fragment(timeout=900):
     return decorator
 
 
-@feature_required('stage_analytics')
+@feature_required('analytics_access', 'stage_analytics')
 @cached_fragment()
 def analytics_stages(request):
     scope = _scope_from_request(request)
@@ -180,7 +183,7 @@ def player_stages_tab(request, pk):
     return render(request, 'main/stages/player_stages_tab.html', ctx)
 
 
-@feature_required('stage_analytics')
+@feature_required('analytics_access', 'stage_analytics')
 def h2h_stage_record(request):
     p1_id, p2_id = _int(request, 'p1'), _int(request, 'p2')
     if not p1_id or not p2_id or p1_id == p2_id:

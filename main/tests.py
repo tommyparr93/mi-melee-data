@@ -4803,8 +4803,9 @@ class SeriesReviewPageTests(SeriesDbTestBase):
         self.assertEqual(self.client.get(url).status_code, 302)
         self.assertEqual(self.act(self.meat, 'confirm').status_code, 302)
         self.client.force_login(self.plain)
-        self.assertEqual(self.client.get(url).status_code, 302)
-        self.assertEqual(self.act(self.meat, 'confirm').status_code, 302)
+        # Logged-in non-staff get 403, not a login redirect (that looped with allauth).
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.assertEqual(self.act(self.meat, 'confirm').status_code, 403)
         self.meat.refresh_from_db()
         self.assertEqual(self.meat.status, 'suggested')
         self.client.force_login(self.staff)
@@ -5660,3 +5661,64 @@ class JourneyApiImageTests(_JourneyV2Base):
         resp = self.client.get('/journey/')
         self.assertContains(resp, 'data-camera="calm"')
         self.assertContains(resp, 'data-camera="cinematic"')
+
+
+class ReviewFixTests(TestCase):
+    """Regression tests for the end-of-session code review."""
+
+    def setUp(self):
+        cache.clear()
+
+    def tearDown(self):
+        cache.clear()
+
+    def test_ranked_elsewhere_on_leap_day(self):
+        import datetime
+        from main.pr_notable import ranked_elsewhere_ids
+        self.assertEqual(ranked_elsewhere_ids(datetime.date(2028, 2, 29)), set())
+
+    def test_review_swap_escapes_names(self):
+        from main.views_series import _gone_html
+        html = _gone_html(3, '<img src=x onerror=alert(1)> was deleted.')
+        self.assertNotIn('<img', html)
+        self.assertIn('&lt;img', html)
+
+    def test_merge_moves_new_player_links(self):
+        from main.models import Game, PlayerTagAlias, ReplaySet, UserProfile
+        from main.views import merge_accounts
+        main_p = Player.objects.create(name='Main')
+        dup = Player.objects.create(name='Dup')
+        other = Player.objects.create(name='Other')
+        t = make_tournament(1)
+        s = make_set(1, dup, other, dup, t)
+        Game.objects.create(set=s, game_number=1, winner=dup)
+        rs = ReplaySet.objects.create(tournament=t, player1=dup, player2=other)
+        PlayerTagAlias.objects.create(player=dup, alias='dupper')
+        user = get_user_model().objects.create_user('u', password='x')
+        UserProfile.objects.create(user=user, player=dup)
+        from unittest import mock
+        with mock.patch('main.views.TournamentResults'):  # unmanaged table, absent in tests
+            merge_accounts(main_p.id, dup.id)
+        self.assertEqual(Game.objects.get().winner_id, main_p.id)
+        self.assertEqual(ReplaySet.objects.get(pk=rs.pk).player1_id, main_p.id)
+        self.assertEqual(PlayerTagAlias.objects.get().player_id, main_p.id)
+        self.assertEqual(UserProfile.objects.get().player_id, main_p.id)
+
+    def test_stage_tab_respects_analytics_access(self):
+        from main.models import SiteSettings
+        SiteSettings(stage_analytics='public', analytics_access='login').save()
+        self.assertEqual(self.client.get('/analytics/tab/stages/').status_code, 302)
+
+    def test_thumbnail_refuses_huge_images(self):
+        import io
+        from PIL import Image
+        from main import tournament_images as ti
+        buf = io.BytesIO()
+        Image.new('RGB', (64, 64), 'red').save(buf, format='PNG')
+        self.assertIsNotNone(ti.make_thumbnail(buf.getvalue()))
+        old = ti.MAX_PIXELS
+        ti.MAX_PIXELS = 1000
+        try:
+            self.assertIsNone(ti.make_thumbnail(buf.getvalue()))
+        finally:
+            ti.MAX_PIXELS = old
