@@ -34,6 +34,34 @@ stable API; change it only together with everyone who uses it.
 - Viewer accounts sign up and log in through allauth (`/accounts/...`).
 - `UserProfile` (user → optional `player`, `player_verified`) is the "this is me" link. For now only the model and admin exist.
 - `DailyUsage` holds the per-day counters.
+- Pages: `/accounts/login/` (username or email), `/accounts/signup/`, `/accounts/logout/` (POST), `/accounts/profile/` (account page: email, today's usage against the limits, linked player, delete), `/accounts/delete/`, `/accounts/email/`, `/accounts/password/change/`, `/accounts/password/reset/`.
+- `settings.LOGIN_URL` is `/accounts/login/`. `/admin/login/` still works for staff.
+- Admin-only pages (`superuser_required` in `main/views.py`, `/pr-table/`, the `/seasons/` views, Ask Tom) send logged-out visitors to the login page and give logged-in non-superusers **403**. Don't use `user_passes_test` for staff checks: it sends logged-in users to the login page, and allauth sends them straight back to `?next=`, which loops.
+- Python: `from main.accounts import get_profile` returns the user's `UserProfile`, creating it the first time (None for anonymous). Never do `user.profile` directly, because it may not exist yet.
+- **Login teaser.** Use this for a feature whose level is `'login'`, shown to a visitor who is logged out:
+  ```django
+  {% load account_extras %}
+  {% if feature_locks.replays_public %}
+    {% include 'main/partials/login_teaser.html' with message='Log in to watch replays' %}
+  {% endif %}
+  ```
+  - Optional: `next='/some/page/'` (the default is the current page) and `compact=True` (a single line for table cells).
+  - `{% login_url_next %}` and `{% signup_url_next %}` give a bare URL with `?next=` set to the current page, for example `<a href="{% login_url_next %}">`. `{% login_url_next '/replays/' %}` sets an explicit `next`.
+  - Inside an HTMX fragment, `next` is the page in the address bar (`HX-Current-URL`), not the fragment's own URL.
+- Tournament Organizers: add a user to that group in `/admin/auth/user/` to let them upload replays.
+- Production settings (env vars):
+  - `SESSION_COOKIE_SECURE=true` and `CSRF_COOKIE_SECURE=true` once the site is on HTTPS. Both default to false so local http works.
+  - `CSRF_TRUSTED_ORIGINS=https://mimeleestats.com,https://www.mimeleestats.com` behind nginx or the Cloudflare Tunnel.
+  - Email verification is off (`ACCOUNT_EMAIL_VERIFICATION=none`) until there is an email provider. Without one, emails go to the console, and the password-reset page tells people to contact an admin. To turn verification on:
+    - set `EMAIL_URL=smtp+tls://user:password@smtp.example.com:587`, or `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD` and `EMAIL_USE_TLS`
+    - set `DEFAULT_FROM_EMAIL`
+    - set `ACCOUNT_EMAIL_VERIFICATION=mandatory`
+    - restart gunicorn
+  - After that change, accounts without a verified email (including staff made with `createsuperuser`) are asked to confirm one when they log in at `/accounts/login/`. `/admin/login/` is not affected.
+- Bot and abuse protection:
+  - A honeypot field (`website`) on the signup form.
+  - allauth rate limits (`ACCOUNT_RATE_LIMITS` in settings), such as 5 failed logins per account every 5 minutes and 5 signups per minute per IP.
+  - The counts are kept in the per-process LocMem cache.
 
 ### Per-game data (`Stage`, `Game`, `Character.melee_id` / `startgg_id`)
 - `Stage.id` is Melee's stage id (the same as in .slp files), seeded with all stages, with `is_legal` set on the 6 usual tournament stages.
@@ -92,6 +120,7 @@ stable API; change it only together with everyone who uses it.
 | Journey v2 | `main/views_journey.py`, `main/urls_journey.py`, `main/templates/main/journey/`, `static/js/journey/`, `static/vendor/maplibre*`, `static/vendor/pmtiles*`, `static/vendor/protomaps*`, `static/geo/` |
 | Replay backend | `main/replays/` (except `lookup.py`), `main/views_replay_upload.py`, `main/urls_replay_upload.py`, `main/templates/main/replay_upload/`, `tools/replay-analyzer/`, replay management commands |
 | Replay viewer and pages | `frontend/slippilab/`, `static/vendor/slippilab/`, `main/views_replays.py`, `main/urls_replays.py`, `main/templates/main/replays/`, `static/js/replays/`, replay icons in the player and tournament set partials |
+| Viewer accounts | `main/accounts.py`, `main/views_accounts.py`, `main/urls_accounts.py`, `main/templatetags/account_extras.py`, `main/templates/account/`, `main/templates/allauth/`, `main/templates/main/partials/login_teaser.html`, the User admin in `main/admin.py` |
 | Integrator | `main/models.py`, migrations, `base.html`, `main/urls.py`, `melee/settings.py`, `main/site_settings.py`, `lookup.py`, the two shared `elo_queries` functions |
 
 Tests go in `main/tests.py` as new classes appended at the end of the file.

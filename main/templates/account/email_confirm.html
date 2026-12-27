@@ -1,0 +1,22 @@
+{% extends 'account/site_base.html' %}
+{% block head_title %}Confirm email{% endblock %}
+{% block card %}
+<h1>Confirm email address</h1>
+{% if confirmation %}
+  {% if can_confirm %}
+    <p>Confirm that <strong>{{ confirmation.email_address.email }}</strong> belongs to <strong>{{ confirmation.email_address.user.username }}</strong>?</p>
+    <form method="post" action="{% url 'account_confirm_email' confirmation.key %}">
+      {% csrf_token %}
+      {{ redirect_field }}
+      <button type="submit" class="btn btn-primary">Confirm</button>
+    </form>
+  {% else %}
+    <div class="alert alert-warning mb-0">This address is already confirmed by a different account.</div>
+  {% endif %}
+{% else %}
+  <div class="alert alert-warning mb-0">
+    This confirmation link has expired or is not valid.
+    {% if user.is_authenticated %}<a href="{% url 'account_email' %}">Send a new one</a>.{% endif %}
+  </div>
+{% endif %}
+{% endblock %}

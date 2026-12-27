@@ -1,0 +1,22 @@
+{% extends 'account/site_base.html' %}
+{% block head_title %}Delete account{% endblock %}
+{% block account_nav %}{% include 'account/_manage_nav.html' %}{% endblock %}
+{% block card %}
+<h1 class="text-danger">Delete account</h1>
+{% if staff_blocked %}
+  <div class="alert alert-warning mb-0">
+    Staff accounts can't be deleted here. Another admin can remove it in
+    <a href="{% url 'admin:auth_user_changelist' %}">Django admin</a>.
+  </div>
+{% else %}
+  <p>This deletes <strong>{{ user.username }}</strong> and its usage history straight away. It can't be undone. Tournament results and player pages are not affected.</p>
+  <form method="post" action="{% url 'account_delete' %}" novalidate>
+    {% csrf_token %}
+    {% include 'account/_fields.html' %}
+    <div class="d-flex gap-2">
+      <button type="submit" class="btn btn-danger">Delete my account</button>
+      <a class="btn btn-outline-secondary" href="{% url 'account_profile' %}">Cancel</a>
+    </div>
+  </form>
+{% endif %}
+{% endblock %}

@@ -1,0 +1,41 @@
+{% extends 'account/site_base.html' %}
+{% block head_title %}Email addresses{% endblock %}
+{% block card_width %}wide{% endblock %}
+{% block account_nav %}{% include 'account/_manage_nav.html' %}{% endblock %}
+{% block card %}
+<h1>Email addresses</h1>
+{% if emailaddresses %}
+  <form method="post" action="{% url 'account_email' %}" id="email-list-form">
+    {% csrf_token %}
+    <div class="list-group mb-3">
+      {% for radio in emailaddress_radios %}
+        {% with emailaddress=radio.emailaddress %}
+        <label class="list-group-item d-flex align-items-center gap-2 flex-wrap" for="{{ radio.id }}">
+          <input class="form-check-input mt-0" type="radio" name="email" id="{{ radio.id }}" value="{{ emailaddress.email }}" {% if radio.checked %}checked{% endif %}>
+          <span class="me-auto text-break">{{ emailaddress.email }}</span>
+          {% if emailaddress.primary %}<span class="badge bg-primary">Primary</span>{% endif %}
+          {% if emailaddress.verified %}<span class="badge bg-success">Verified</span>{% else %}<span class="badge bg-warning text-dark">Unverified</span>{% endif %}
+        </label>
+        {% endwith %}
+      {% endfor %}
+    </div>
+    <div class="d-flex flex-wrap gap-2">
+      <button type="submit" name="action_primary" class="btn btn-outline-primary btn-sm">Make primary</button>
+      <button type="submit" name="action_send" class="btn btn-outline-secondary btn-sm">Re-send verification</button>
+      <button type="submit" name="action_remove" class="btn btn-outline-danger btn-sm"
+              onclick="return confirm('Remove the selected email address?');">Remove</button>
+    </div>
+  </form>
+{% else %}
+  <div class="alert alert-warning">Your account has no email address, so you can't reset a forgotten password. Please add one.</div>
+{% endif %}
+
+{% if can_add_email %}
+  <h2>Add an email address</h2>
+  <form method="post" action="{% url 'account_email' %}" novalidate>
+    {% csrf_token %}
+    {% include 'account/_fields.html' %}
+    <button type="submit" name="action_add" class="btn btn-primary">Add email</button>
+  </form>
+{% endif %}
+{% endblock %}

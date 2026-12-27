@@ -275,7 +275,7 @@ class SeasonResultMutationTests(TestCase):
         plain = User.objects.create_user('plain', 'p@x.com', 'pw')
         self.client.force_login(plain)
         resp = self.client.post(reverse('remove_pr_result', args=[self.r1.id]))
-        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(resp.status_code, 403)   # logged in but not a superuser
         self.assertTrue(PRSeasonResult.objects.filter(id=self.r1.id).exists())
 
 
@@ -384,13 +384,13 @@ class PullStartggLocationsSafetyTests(TestCase):
 
 
 class SeasonAdminGatingTests(TestCase):
-    """Admin-only season tools must send logged-out users to the admin login
-    (the project has no /accounts/login/ route) and refuse non-superusers."""
+    """Admin-only season tools must send logged-out users to the login page
+    (allauth's /accounts/login/) and refuse non-superusers."""
 
-    def test_anonymous_redirected_to_admin_login(self):
+    def test_anonymous_redirected_to_login(self):
         resp = self.client.get('/seasons/')
         self.assertEqual(resp.status_code, 302)
-        self.assertTrue(resp['Location'].startswith('/admin/login/'))
+        self.assertTrue(resp['Location'].startswith('/accounts/login/'))
         self.assertIn('next=/seasons/', resp['Location'])
 
     def test_non_superuser_forbidden_superuser_allowed(self):
@@ -935,8 +935,13 @@ class AdminToolAccessTests(TestCase):
         self.duplicate = Player.objects.create(id=9002, name='Alt')
 
     def _assert_sent_to_login(self, resp):
+        """Refused: anonymous users go to the login page, logged-in non-superusers get 403."""
+        from django.conf import settings
+        if resp.wsgi_request.user.is_authenticated:
+            self.assertEqual(resp.status_code, 403)
+            return
         self.assertEqual(resp.status_code, 302)
-        self.assertTrue(resp['Location'].startswith('/admin/login/'))
+        self.assertTrue(resp['Location'].startswith(settings.LOGIN_URL))
 
     def _post_import(self, **extra):
         return self.client.post(reverse('tournament_form'), {
@@ -2236,3 +2241,309 @@ class EloQueriesTests(TestCase):
         self.assertEqual(roll[t.id]['before'], 1500)
         self.assertEqual(roll[t.id]['after'], 1505)
         self.assertEqual(roll[t.id]['sets'], 2)
+
+
+# --- Viewer accounts (django-allauth) -----------------------------------------------
+
+from django.urls import include as _acct_include, path as _acct_path
+from django.test import override_settings as _acct_override
+
+
+def _acct_gated_view(request):
+    return HttpResponse('gated content')
+
+
+def _acct_gated_urls():
+    from main.site_settings import feature_required
+    return [
+        _acct_path('gated-feature/', feature_required('replays_public')(_acct_gated_view)),
+        _acct_path('', _acct_include('melee.urls')),
+    ]
+
+
+class _AccountTestUrls:
+    """URLconf: one 'login'-level feature view on top of the real site."""
+    urlpatterns = _acct_gated_urls()
+
+
+class AccountTestBase(TestCase):
+    password = 'Sup3r-Secret-pw!'
+
+    def setUp(self):
+        cache.clear()   # allauth rate limits and the site settings both live in the cache
+        self.User = get_user_model()
+
+    def _make_user(self, username='viewer', email='viewer@example.com', **extra):
+        from allauth.account.models import EmailAddress
+        user = self.User.objects.create_user(username, email, self.password, **extra)
+        EmailAddress.objects.create(user=user, email=email, primary=True, verified=True)
+        return user
+
+    def _signup(self, **overrides):
+        data = {'username': 'newbie', 'email': 'newbie@example.com',
+                'password1': self.password, 'password2': self.password}
+        data.update(overrides)
+        return self.client.post(reverse('account_signup'), data)
+
+    def _settings(self, **levels):
+        from main.models import SiteSettings
+        s, _ = SiteSettings.objects.get_or_create(pk=1)
+        for k, v in levels.items():
+            setattr(s, k, v)
+        s.save()
+        cache.clear()
+
+
+class AccountSignupLoginTests(AccountTestBase):
+    def test_signup_creates_user_and_profile_on_first_access(self):
+        from main.accounts import get_profile
+        from main.models import UserProfile
+        resp = self._signup()
+        self.assertEqual(resp.status_code, 302)
+        user = self.User.objects.get(username='newbie')
+        self.assertEqual(user.email, 'newbie@example.com')
+        self.assertFalse(user.is_staff)
+        self.assertFalse(UserProfile.objects.filter(user=user).exists())
+        profile = get_profile(user)
+        self.assertEqual(profile.user, user)
+        self.assertEqual(get_profile(user).pk, profile.pk)    # made once
+        # The account page also creates it.
+        other = self._make_user('other', 'other@example.com')
+        self.client.force_login(other)
+        self.client.get(reverse('account_profile'))
+        self.assertTrue(UserProfile.objects.filter(user=other).exists())
+
+    def test_signup_asks_for_password_twice(self):
+        resp = self._signup(password2='something-else-9!')
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(self.User.objects.filter(username='newbie').exists())
+
+    def test_signup_page_explains_why(self):
+        resp = self.client.get(reverse('account_signup'))
+        self.assertContains(resp, 'Why an account?')
+        self.assertContains(resp, 'name="website"')     # honeypot present, off-screen
+
+    def test_honeypot_rejects_bot(self):
+        resp = self._signup(website='http://spam.example')
+        self.assertIn(resp.status_code, (200, 302))
+        self.assertFalse(self.User.objects.filter(username='newbie').exists())
+
+    def test_login_by_username_and_by_email(self):
+        self._make_user()
+        for login in ('viewer', 'viewer@example.com'):
+            with self.subTest(login=login):
+                resp = self.client.post(reverse('account_login'), {'login': login, 'password': self.password})
+                self.assertEqual(resp.status_code, 302)
+                self.assertIn('_auth_user_id', self.client.session)
+                self.client.logout()
+
+    def test_wrong_password_does_not_log_in(self):
+        self._make_user()
+        resp = self.client.post(reverse('account_login'), {'login': 'viewer', 'password': 'nope'})
+        self.assertEqual(resp.status_code, 200)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_next_redirect_and_unsafe_next_ignored(self):
+        self._make_user()
+        resp = self.client.post(reverse('account_login') + '?next=/tournaments',
+                                {'login': 'viewer', 'password': self.password, 'next': '/tournaments'})
+        self.assertRedirects(resp, '/tournaments', fetch_redirect_response=False)
+        self.client.logout()
+        resp = self.client.post(reverse('account_login'),
+                                {'login': 'viewer', 'password': self.password, 'next': 'https://evil.example/'})
+        self.assertEqual(resp.status_code, 302)
+        self.assertNotIn('evil.example', resp['Location'])
+
+    def test_logout_needs_post_and_goes_home(self):
+        user = self._make_user()
+        self.client.force_login(user)
+        self.assertEqual(self.client.get(reverse('account_logout')).status_code, 200)   # confirm page
+        self.assertIn('_auth_user_id', self.client.session)
+        resp = self.client.post(reverse('account_logout'))
+        self.assertRedirects(resp, '/', fetch_redirect_response=False)
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_password_reset_page_says_ask_an_admin_without_email(self):
+        resp = self.client.get(reverse('account_reset_password'))
+        self.assertContains(resp, 'contact a site admin')
+
+
+@_acct_override(ROOT_URLCONF=_AccountTestUrls)
+class AccountFeatureGateTests(AccountTestBase):
+    def test_login_level_feature_sends_anonymous_to_login_and_back(self):
+        self._settings(replays_public='login')
+        resp = self.client.get('/gated-feature/')
+        self.assertEqual(resp.status_code, 302)
+        self.assertTrue(resp['Location'].startswith('/accounts/login/'))
+        self.assertIn('next=/gated-feature/', resp['Location'])
+        login_page = self.client.get(resp['Location'])
+        self.assertContains(login_page, 'value="/gated-feature/"')     # next carried in the form
+        self._make_user()
+        resp = self.client.post(resp['Location'], {'login': 'viewer', 'password': self.password,
+                                                   'next': '/gated-feature/'})
+        self.assertRedirects(resp, '/gated-feature/', fetch_redirect_response=False)
+        self.assertContains(self.client.get('/gated-feature/'), 'gated content')
+
+    def test_htmx_request_gets_hx_redirect_to_allauth_login(self):
+        self._settings(replays_public='login')
+        resp = self.client.get('/gated-feature/', HTTP_HX_REQUEST='true',
+                               HTTP_HX_CURRENT_URL='http://testserver/player/5/?tab=replays')
+        self.assertTrue(resp['HX-Redirect'].startswith('/accounts/login/?next='))
+
+    def test_login_teaser_points_back_to_current_page(self):
+        from django.contrib.auth.models import AnonymousUser
+        from main.context_processors import site_features
+        self._settings(replays_public='login')
+        tpl = Template("{% load account_extras %}{% if feature_locks.replays_public %}"
+                       "{% include 'main/partials/login_teaser.html' with message='Log in to watch replays' %}"
+                       "{% endif %}|{% login_url_next %}|{% login_url_next '/replays/' %}")
+        request = RequestFactory().get('/player/5/', {'tab': 'replays'})
+        request.user = AnonymousUser()
+        out = tpl.render(Context({'request': request, **site_features(request)}))
+        self.assertIn('Log in to watch replays', out)
+        self.assertIn('/accounts/login/?next=%2Fplayer%2F5%2F%3Ftab%3Dreplays', out)
+        self.assertIn('/accounts/signup/?next=', out)
+        self.assertIn('|/accounts/login/?next=%2Freplays%2F', out)
+        # In an HTMX fragment, next is the page in the address bar.
+        request = RequestFactory().get('/player/5/replays/', HTTP_HX_REQUEST='true',
+                                       HTTP_HX_CURRENT_URL='http://testserver/player/5/?tab=replays')
+        request.user = AnonymousUser()
+        out = Template('{% load account_extras %}{% login_url_next %}').render(Context({'request': request}))
+        self.assertEqual(out, '/accounts/login/?next=%2Fplayer%2F5%2F%3Ftab%3Dreplays')
+
+
+class AccountAdminPagesTests(AccountTestBase):
+    PAGES = ('/pr-table/', '/tournament_form', '/join_duplicate', '/seasons/')
+
+    def test_anonymous_sent_to_allauth_login(self):
+        for url in self.PAGES:
+            with self.subTest(url=url):
+                resp = self.client.get(url)
+                self.assertEqual(resp.status_code, 302)
+                self.assertTrue(resp['Location'].startswith('/accounts/login/?next='))
+
+    def test_plain_user_refused_without_a_loop(self):
+        self.client.force_login(self._make_user())
+        for url in self.PAGES:
+            with self.subTest(url=url):
+                resp = self.client.get(url, follow=True)
+                self.assertEqual(resp.status_code, 403)
+                self.assertEqual(resp.redirect_chain, [])
+
+    def test_ask_tom_still_superuser_only(self):
+        self.client.force_login(self._make_user())
+        self.assertEqual(self.client.get(reverse('ask_tom')).status_code, 403)
+
+    def test_superuser_allowed_and_can_log_in_either_way(self):
+        admin = self.User.objects.create_superuser('boss', 'boss@example.com', self.password)
+        resp = self.client.post(reverse('account_login'), {'login': 'boss', 'password': self.password})
+        self.assertEqual(resp.status_code, 302)
+        self.assertEqual(self.client.get('/pr-table/').status_code, 200)
+        self.client.logout()
+        resp = self.client.post('/admin/login/', {'username': 'boss', 'password': self.password,
+                                                  'next': '/admin/'})
+        self.assertRedirects(resp, '/admin/', fetch_redirect_response=False)
+        self.assertEqual(self.client.get('/admin/auth/user/').status_code, 200)
+        self.assertEqual(self.client.get(f'/admin/auth/user/{admin.pk}/change/').status_code, 200)
+
+    def test_plain_user_at_admin_gets_admin_login_not_a_loop(self):
+        self.client.force_login(self._make_user())
+        resp = self.client.get('/admin/', follow=True)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.request['PATH_INFO'], '/admin/login/')
+
+
+class AccountNavTests(AccountTestBase):
+    def test_anonymous_sees_login_and_signup_but_no_admin(self):
+        resp = self.client.get('/')
+        self.assertContains(resp, 'id="nav-login"')
+        self.assertContains(resp, 'id="nav-signup"')
+        self.assertNotContains(resp, 'id="nav-admin"')
+
+    def test_plain_user_sees_account_menu_not_admin(self):
+        self.client.force_login(self._make_user())
+        resp = self.client.get('/')
+        self.assertContains(resp, 'id="nav-user"')
+        self.assertContains(resp, 'My account')
+        self.assertNotContains(resp, 'id="nav-admin"')
+        self.assertNotContains(resp, 'Site Switches')
+        self.assertNotContains(resp, 'id="nav-login"')
+
+    def test_superuser_sees_admin_button_and_switches(self):
+        self.client.force_login(self.User.objects.create_superuser('boss', 'b@example.com', 'pw'))
+        resp = self.client.get('/')
+        self.assertContains(resp, 'id="nav-admin"')
+        self.assertContains(resp, 'Site Switches')
+        self.assertContains(resp, 'id="nav-user"')
+
+
+class AccountPageTests(AccountTestBase):
+    def test_account_page_needs_login(self):
+        resp = self.client.get(reverse('account_profile'))
+        self.assertTrue(resp['Location'].startswith('/accounts/login/?next=/accounts/profile/'))
+
+    def test_account_page_shows_usage_and_limits(self):
+        from main.site_settings import use_quota
+        self._settings(replay_daily_game_limit=20, replay_daily_download_limit=0)
+        user = self._make_user()
+        for _ in range(3):
+            use_quota(user, 'replay_games')
+        self.client.force_login(user)
+        resp = self.client.get(reverse('account_profile'))
+        self.assertContains(resp, 'viewer@example.com')
+        usage = {row['key']: row for row in resp.context['usage']}
+        self.assertEqual((usage['replay_games']['used'], usage['replay_games']['limit']), (3, 20))
+        self.assertEqual(usage['replay_games']['remaining'], 17)
+        self.assertIsNone(usage['replay_downloads']['limit'])     # 0 means no limit
+        self.assertContains(resp, 'No limit')
+        self.assertContains(resp, 'None yet')                     # no linked player
+
+    def test_account_page_shows_linked_player(self):
+        from main.accounts import get_profile
+        user = self._make_user()
+        player = Player.objects.create(id=4242, name='Linked Guy')
+        profile = get_profile(user)
+        profile.player = player
+        profile.save()
+        self.client.force_login(user)
+        resp = self.client.get(reverse('account_profile'))
+        self.assertContains(resp, 'Linked Guy')
+        self.assertContains(resp, reverse('player_detail', args=[player.id]))
+
+    def test_delete_account(self):
+        from main.models import DailyUsage, UserProfile
+        from main.site_settings import use_quota
+        user = self._make_user()
+        use_quota(user, 'replay_games')
+        self.client.force_login(user)
+        self.client.get(reverse('account_profile'))
+        # Wrong password, or no confirmation tick: nothing happens.
+        resp = self.client.post(reverse('account_delete'), {'password': 'wrong', 'confirm': 'on'})
+        self.assertEqual(resp.status_code, 200)
+        resp = self.client.post(reverse('account_delete'), {'password': self.password})
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(self.User.objects.filter(pk=user.pk).exists())
+        resp = self.client.post(reverse('account_delete'), {'password': self.password, 'confirm': 'on'})
+        self.assertRedirects(resp, '/', fetch_redirect_response=False)
+        self.assertFalse(self.User.objects.filter(pk=user.pk).exists())
+        self.assertFalse(UserProfile.objects.filter(user_id=user.pk).exists())
+        self.assertFalse(DailyUsage.objects.filter(user_id=user.pk).exists())
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_staff_cannot_self_delete_here(self):
+        staff = self._make_user('staffer', 'staff@example.com', is_staff=True)
+        self.client.force_login(staff)
+        resp = self.client.post(reverse('account_delete'), {'password': self.password, 'confirm': 'on'})
+        self.assertContains(resp, "be deleted here")
+        self.assertTrue(self.User.objects.filter(pk=staff.pk).exists())
+
+    def test_user_admin_lists_filters_and_shows_profile(self):
+        self.client.force_login(self.User.objects.create_superuser('boss', 'b@example.com', 'pw'))
+        viewer = self._make_user()
+        resp = self.client.get('/admin/auth/user/', {'is_staff__exact': '0', 'q': 'viewer'})
+        self.assertContains(resp, 'viewer@example.com')
+        resp = self.client.get('/admin/auth/user/', {'has_player': 'yes'})
+        self.assertEqual(resp.status_code, 200)
+        resp = self.client.get(f'/admin/auth/user/{viewer.pk}/change/')
+        self.assertContains(resp, 'Tournament Organizers')
+        self.assertContains(resp, 'this is me')

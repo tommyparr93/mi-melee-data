@@ -58,7 +58,10 @@ INSTALLED_APPS = [
     'django.contrib.staticfiles',
     'main',
     'django_bootstrap5',
-    'dbbackup'
+    'dbbackup',
+    # Viewer accounts. After 'main' so main/templates/account/ overrides allauth's.
+    'allauth',
+    'allauth.account',
 ]
 
 MIDDLEWARE = [
@@ -69,13 +72,18 @@ MIDDLEWARE = [
     'django.contrib.auth.middleware.AuthenticationMiddleware',
     'django.contrib.messages.middleware.MessageMiddleware',
     'django.middleware.clickjacking.XFrameOptionsMiddleware',
+    'allauth.account.middleware.AccountMiddleware',
 ]
 
 ROOT_URLCONF = 'melee.urls'
 
-# Admin-only pages (e.g. /seasons/) redirect logged-out users here. The project
-# has no /accounts/login/ route (Django's default), so use the admin login.
-LOGIN_URL = '/admin/login/'
+# Logged-out visitors to login-only features and admin-only pages go to the
+# allauth login page. Keep it a path, not a URL name: feature_required builds
+# HX-Redirect URLs from it. Django admin keeps its own /admin/login/, and staff
+# can log in through either.
+LOGIN_URL = '/accounts/login/'
+LOGIN_REDIRECT_URL = '/'             # only used when there is no ?next=
+ACCOUNT_LOGOUT_REDIRECT_URL = '/'
 
 TEMPLATES = [
     {
@@ -268,3 +276,66 @@ MAP_FILES_URL = env('MAP_FILES_URL', default='/maps/')
 # File name of the basemap inside MAP_FILES_ROOT, e.g. us.pmtiles. Blank means
 # the built-in fallback basemap (state and county outlines, no downloads).
 MAP_PMTILES_FILE = env('MAP_PMTILES_FILE', default='')
+
+# --- Viewer accounts (django-allauth) ----------------------------------------
+# Production notes (email verification, secure cookies) are in main/FEATURES.md
+# under "Accounts".
+AUTHENTICATION_BACKENDS = [
+    'django.contrib.auth.backends.ModelBackend',            # Django admin login
+    'allauth.account.auth_backends.AuthenticationBackend',  # username or email
+]
+ACCOUNT_LOGIN_METHODS = {'username', 'email'}
+ACCOUNT_SIGNUP_FIELDS = ['username*', 'email*', 'password1*', 'password2*']
+ACCOUNT_UNIQUE_EMAIL = True
+ACCOUNT_SESSION_REMEMBER = None   # show a "Remember me" box
+# 'none' while there is no email provider; 'mandatory' once SMTP works.
+ACCOUNT_EMAIL_VERIFICATION = env('ACCOUNT_EMAIL_VERIFICATION', default='none')
+# A field people never see but form-filling bots do. If it is filled in, the
+# bot gets a fake "check your email" page and no account is made.
+ACCOUNT_SIGNUP_FORM_HONEYPOT_FIELD = 'website'
+# allauth's built-in rate limits. They count in the cache, which is LocMem, so
+# each gunicorn worker counts on its own (the real limit is up to 3x these).
+ACCOUNT_RATE_LIMITS = {
+    'login': '30/m/ip',
+    'login_failed': '10/m/ip,5/300s/key',   # 5 wrong passwords per account per 5 minutes
+    'signup': '5/m/ip,20/h/ip',
+    'reset_password': '5/m/ip,3/m/key',
+    'reset_password_from_key': '20/m/ip',
+    'change_password': '5/m/user',
+    'manage_email': '10/m/user',
+}
+ACCOUNT_EMAIL_SUBJECT_PREFIX = '[MI Melee Stats] '
+
+# Email. EMAIL_URL wins (django-environ syntax), for example
+#   EMAIL_URL=smtp+tls://user:password@smtp.example.com:587
+# otherwise EMAIL_HOST, EMAIL_PORT, EMAIL_HOST_USER, EMAIL_HOST_PASSWORD and
+# EMAIL_USE_TLS. With neither, emails are printed to the console (server log).
+if env('EMAIL_URL', default=''):
+    _email = env.email_url('EMAIL_URL')
+    EMAIL_BACKEND = _email['EMAIL_BACKEND']
+    EMAIL_HOST = _email.get('EMAIL_HOST', '')
+    EMAIL_PORT = _email.get('EMAIL_PORT', 25)
+    EMAIL_HOST_USER = _email.get('EMAIL_HOST_USER', '')
+    EMAIL_HOST_PASSWORD = _email.get('EMAIL_HOST_PASSWORD', '')
+    EMAIL_USE_TLS = _email.get('EMAIL_USE_TLS', False)
+    EMAIL_USE_SSL = _email.get('EMAIL_USE_SSL', False)
+elif env('EMAIL_HOST', default=''):
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = env('EMAIL_HOST')
+    EMAIL_PORT = env.int('EMAIL_PORT', default=587)
+    EMAIL_HOST_USER = env('EMAIL_HOST_USER', default='')
+    EMAIL_HOST_PASSWORD = env('EMAIL_HOST_PASSWORD', default='')
+    EMAIL_USE_TLS = env.bool('EMAIL_USE_TLS', default=True)
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+DEFAULT_FROM_EMAIL = env('DEFAULT_FROM_EMAIL', default='MI Melee Stats <noreply@mimeleestats.com>')
+# True once a real email backend is set. Account pages use it to offer
+# password reset by email, or to say "ask an admin" instead.
+EMAIL_ENABLED = 'console' not in EMAIL_BACKEND and 'locmem' not in EMAIL_BACKEND
+
+# Cookies. Local http needs these False. In production (HTTPS through nginx or
+# the Cloudflare Tunnel) set both True so the cookies never go over plain http.
+SESSION_COOKIE_SECURE = env.bool('SESSION_COOKIE_SECURE', default=False)
+CSRF_COOKIE_SECURE = env.bool('CSRF_COOKIE_SECURE', default=False)
+# Needed behind a TLS proxy, e.g. https://mimeleestats.com,https://www.mimeleestats.com
+CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
