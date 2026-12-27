@@ -599,6 +599,33 @@ class JsonForScriptTests(SimpleTestCase):
         self.assertEqual(_json.loads(out)['name'], '</script><b>&x')
 
 
+class AnalyticsScriptEscapingTests(TestCase):
+    """Player and season names come from start.gg, so they must not be able to end a script tag."""
+    EVIL = '</script><img src=x onerror=alert(1)>'
+
+    def setUp(self):
+        _Region.objects.create(id=7, name='Michigan')
+        self.p1 = Player.objects.create(name=self.EVIL, region_code_id=7)
+        self.p2 = Player.objects.create(name='Opp', region_code_id=7)
+        t = Tournament.objects.create(id=901, name='T', date=_dt.date(2025, 4, 1), region_code_id=7)
+        Set.objects.create(id=9001, player1=self.p1, player2=self.p2, player1_score=2, player2_score=0,
+                           winner_id=self.p1.id, tournament=t)
+        for i, name in enumerate(('A', 'B')):
+            season = PRSeason.objects.create(name=name, start_date=_dt.date(2024 + i, 1, 1),
+                                             end_date=_dt.date(2024 + i, 6, 30), region_code_id=7)
+            PRSeasonResult.objects.create(pr_season=season, player=self.p1, rank='1')
+
+    def test_pr_tab_script_data_cannot_break_out(self):
+        import json as _json
+        import re as _re
+        html = self.client.get('/analytics/tab/pr/?min_sets=1').content.decode()
+        for block in ('win-rate-data', 'activity-data', 'pr-history-data'):
+            body = _re.search(rf'<script id="{block}" type="application/json">(.*?)</script>', html, _re.S)[1]
+            self.assertNotIn('<', body)
+            self.assertIn(self.EVIL, str(_json.loads(body)))   # still the real name once parsed
+        self.assertNotIn(self.EVIL, html)
+
+
 class JourneyDataViewTests(TestCase):
     """Year filter, year list, PR tracker and tournament placements for the
     journey data partial."""
