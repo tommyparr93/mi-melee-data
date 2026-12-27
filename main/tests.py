@@ -2514,3 +2514,20 @@ class EloPageRenderTests(_EloSurfaceData):
         self.assertNotIn('id="h2h-elo"', html)
         shell = self.client.get('/analytics/?tab=elo').content.decode()
         self.assertNotIn('id="btn-elo"', shell)
+
+
+class AnalyticsAccessTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def tearDown(self):
+        cache.clear()
+
+    def test_analytics_follows_access_level(self):
+        from main.models import SiteSettings
+        self.assertEqual(self.client.get('/analytics/').status_code, 200)
+        SiteSettings(analytics_access='login').save()
+        for url in ('/analytics/', '/analytics/tab/records/', '/analytics/tab/pr/', '/analytics/tab/h2h/'):
+            self.assertEqual(self.client.get(url).status_code, 302, url)
+        SiteSettings(analytics_access='off').save()
+        self.assertEqual(self.client.get('/analytics/').status_code, 404)

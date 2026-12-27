@@ -1,6 +1,7 @@
 import json
 import re
 import requests
+from .site_settings import feature_required
 from django.db import transaction, models
 from django.http import HttpResponse
 from django.core.paginator import Paginator
@@ -1361,6 +1362,7 @@ def _parse_int_param(request, name, default=None):
         return default
 
 
+@method_decorator(feature_required('analytics_access'), name='dispatch')
 class AnalyticsView(generic.TemplateView):
     """Shell view — renders the tab nav and auto-loads the active tab via HTMX."""
     template_name = 'main/analytics.html'
@@ -1391,6 +1393,7 @@ class AnalyticsView(generic.TemplateView):
 # Tab 1: General (Fun Stats)
 # ---------------------------------------------------------------------------
 
+@method_decorator(feature_required('analytics_access'), name='dispatch')
 @method_decorator(cached_partial(timeout=900), name='dispatch')
 class AnalyticsRecordsView(generic.TemplateView):
     template_name = 'main/partials/analytics_records.html'
@@ -1520,6 +1523,7 @@ class AnalyticsRecordsView(generic.TemplateView):
 # Tab 2: PR Analytics
 # ---------------------------------------------------------------------------
 
+@method_decorator(feature_required('analytics_access'), name='dispatch')
 class AnalyticsPRView(generic.TemplateView):
     template_name = 'main/partials/analytics_pr.html'
 
@@ -1662,6 +1666,7 @@ class AnalyticsPRView(generic.TemplateView):
 # Tab 3: Head to Head
 # ---------------------------------------------------------------------------
 
+@method_decorator(feature_required('analytics_access'), name='dispatch')
 class AnalyticsH2HView(generic.TemplateView):
     template_name = 'main/partials/analytics_h2h.html'
 
