@@ -4934,7 +4934,7 @@ class SeriesPublicPageTests(TournamentPagesTestBase):
 
     def test_player_fragment(self):
         resp = self.client.get(reverse('player_series_fragment', args=[self.ana.id]))
-        self.assertContains(resp, 'Home weekly')
+        self.assertContains(resp, 'Home series')
         row = resp.context['rows'][0]
         self.assertEqual((row['went'], row['best_streak'], row['current_streak']), (12, 12, 12))
         self.assertNotContains(self.client.get(reverse('player_series_fragment', args=[self.cy.id])), 'Series')
@@ -5325,6 +5325,176 @@ class JourneyNotableWinsTests(_JourneyV2Base):
         resp = self.client.get('/journey/?layout=cinematic')
         self.assertNotContains(resp, 'data-j="chapters"')
 
+
+# --- Series: confirmed details and managers (round 2) ------------------------------
+
+class SeriesConfirmedDetailsTests(TournamentPagesTestBase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.series = _TournamentSeries.objects.create(
+            name='Fairlane', slug='fairlane', status='confirmed', kind='weekly', usual_weekday=3,
+            venue_name='Guessed Hall', city='Dearborn', is_active=True)
+        cls.other = _TournamentSeries.objects.create(name='MEAT', slug='meat', status='confirmed')
+        for i in range(4):
+            Tournament.objects.create(id=100 + i, name=f'Fairlane #{i + 1}', region_code=cls.michigan,
+                                      date=_dt.date(2025, 1, 2) + _dt.timedelta(days=7 * i), series=cls.series)
+            Set.objects.create(id=900 + i, player1=cls.ana, player2=cls.bo, player1_score=2, player2_score=1,
+                               winner_id=cls.ana.id, tournament_id=100 + i)
+        User = _get_user_model()
+        cls.staff = User.objects.create_user('boss', 'boss@x.com', 'pw', is_staff=True)
+        cls.to = User.objects.create_user('fairlane_to', 'to@x.com', 'pw')
+        cls.other_to = User.objects.create_user('meat_to', 'mt@x.com', 'pw')
+        cls.plain = User.objects.create_user('fan', 'fan@x.com', 'pw')
+        cls.series.managers.add(cls.to)
+        cls.other.managers.add(cls.other_to)
+
+    def manage_url(self, series=None):
+        return reverse('series_manage', args=[(series or self.series).slug])
+
+    def form_data(self, **extra):
+        data = {'name': 'Fairlane', 'description': '', 'is_active': 'on', 'schedule_day': '3', 'start_time': '19:30',
+                'venue_name': 'Fairlane Town Center', 'venue_address': '18900 Michigan Ave', 'city': 'Dearborn',
+                'schedule_notes': 'Bracket at 7:30', 'organizer': 'Tom', 'discord_url': 'https://discord.gg/x',
+                'startgg_url': ''}
+        data.update(extra)
+        return data
+
+    def test_public_page_hides_guesses_until_confirmed(self):
+        resp = self.client.get(reverse('series_detail', args=['fairlane']))
+        html = resp.content.decode()
+        self.assertNotIn('Guessed Hall', html)
+        self.assertNotIn('Thursdays', html)
+        self.assertNotIn('Suggested from event dates', html)
+        self.assertNotIn('Add the real schedule', html)
+        self.assertIn('Latest event: Jan 23, 2025', html)
+        self.assertEqual(resp.context['data']['unique_players'], 2)
+        listing = self.client.get(reverse('series_list')).content.decode()
+        self.assertNotIn('Guessed Hall', listing)
+        self.assertNotIn('Thursdays', listing)
+
+    def test_public_page_shows_confirmed_details(self):
+        _TournamentSeries.objects.filter(id=self.series.id).update(
+            details_confirmed=True, schedule_day=3, start_time=_dt.time(19, 30), venue_name='Fairlane Town Center',
+            venue_address='18900 Michigan Ave', schedule_notes='Bracket at 7:30', discord_url='https://discord.gg/x',
+            is_active=False)
+        html = self.client.get(reverse('series_detail', args=['fairlane'])).content.decode()
+        for text in ('When and where', 'Thursdays at 7:30 PM', 'Fairlane Town Center', '18900 Michigan Ave',
+                     'Bracket at 7:30', 'https://discord.gg/x', 'Inactive', 'openstreetmap.org'):
+            self.assertIn(text, html)
+        self.assertIn('Thursdays at 7:30 PM', self.client.get(reverse('series_list')).content.decode())
+
+    def test_staff_see_suggestions_and_managers_see_prompt(self):
+        self.client.force_login(self.staff)
+        html = self.client.get(reverse('series_detail', args=['fairlane'])).content.decode()
+        self.assertIn('Suggested from event dates', html)
+        self.assertIn('Add the real schedule', html)
+        self.client.force_login(self.to)
+        html = self.client.get(reverse('series_detail', args=['fairlane'])).content.decode()
+        self.assertIn('Add the real schedule', html)
+        self.assertNotIn('Suggested from event dates', html)
+
+    def test_manage_permissions(self):
+        url = self.manage_url()
+        resp = self.client.get(url)
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn('/accounts/login/', resp['Location'])
+        for user, code in ((self.plain, 403), (self.other_to, 403), (self.to, 200), (self.staff, 200)):
+            self.client.force_login(user)
+            self.assertEqual(self.client.get(url).status_code, code, user.username)
+            self.assertEqual(self.client.post(url, self.form_data()).status_code, 302 if code == 200 else 403)
+        self.client.force_login(self.other_to)
+        self.assertEqual(self.client.get(self.manage_url(self.other)).status_code, 200)
+
+    def test_first_visit_prefills_and_labels_guesses(self):
+        self.client.force_login(self.to)
+        resp = self.client.get(self.manage_url())
+        form = resp.context['form']
+        self.assertEqual(form.initial['schedule_day'], 3)
+        self.assertTrue(form.fields['venue_name'].suggested)
+        self.assertContains(resp, 'suggested, please check')
+
+    def test_saving_sets_confirmed_fields(self):
+        self.client.force_login(self.to)
+        self.client.post(self.manage_url(), self.form_data())
+        s = _TournamentSeries.objects.get(id=self.series.id)
+        self.assertTrue(s.details_confirmed)
+        self.assertEqual(s.details_updated_by, self.to)
+        self.assertIsNotNone(s.details_updated_at)
+        self.assertEqual((s.schedule_day, s.start_time, s.venue_name), (3, _dt.time(19, 30), 'Fairlane Town Center'))
+        resp = self.client.get(self.manage_url())
+        self.assertContains(resp, 'Last updated by <strong>fairlane_to</strong>')
+        self.assertFalse(resp.context['form'].fields['venue_name'].suggested)
+
+    def test_staff_only_fields_are_protected(self):
+        self.client.force_login(self.to)
+        resp = self.client.get(self.manage_url())
+        self.assertNotIn('name', resp.context['form'].fields)
+        self.assertNotIn('logo', resp.context['form'].fields)
+        self.assertNotContains(resp, 'Managers can edit')
+        self.client.post(self.manage_url(), self.form_data(name='Hijacked'))
+        self.assertEqual(_TournamentSeries.objects.get(id=self.series.id).name, 'Fairlane')
+        resp = self.client.post(self.manage_url(), {'action': 'add_manager', 'user_id': self.plain.id})
+        self.assertEqual(resp.status_code, 403)
+        self.assertFalse(self.series.managers.filter(id=self.plain.id).exists())
+
+    def test_staff_can_rename_and_assign_managers(self):
+        self.client.force_login(self.staff)
+        self.client.post(self.manage_url(), self.form_data(name='Fairlane Fight Night'))
+        self.assertEqual(_TournamentSeries.objects.get(id=self.series.id).name, 'Fairlane Fight Night')
+        resp = self.client.get(self.manage_url(), {'user_q': 'fan@'})
+        self.assertEqual([u.username for u in resp.context['user_matches']], ['fan'])
+        self.client.post(self.manage_url(), {'action': 'add_manager', 'user_id': self.plain.id})
+        self.assertTrue(self.series.managers.filter(id=self.plain.id).exists())
+        self.client.post(self.manage_url(), {'action': 'remove_manager', 'user_id': self.plain.id})
+        self.assertFalse(self.series.managers.filter(id=self.plain.id).exists())
+
+    def test_active_only_rule(self):
+        from main.views_series import series_is_active
+        today = _dt.date(2026, 12, 26)
+        s = _TournamentSeries(is_active=False)
+        self.assertTrue(series_is_active(s, today - _dt.timedelta(days=59), today))
+        self.assertFalse(series_is_active(s, today - _dt.timedelta(days=61), today))
+        self.assertFalse(series_is_active(s, None, today))
+        confirmed = _TournamentSeries(details_confirmed=True, is_active=True)
+        self.assertTrue(series_is_active(confirmed, today - _dt.timedelta(days=900), today))
+        confirmed.is_active = False
+        self.assertFalse(series_is_active(confirmed, today, today))
+        # On the page: Fairlane's events are from 2025, so it drops out until confirmed as active.
+        names = lambda: [s.name for s in self.client.get(reverse('series_list'), {'active': '1'}).context['series_list']]
+        self.assertNotIn('Fairlane', names())
+        _TournamentSeries.objects.filter(id=self.series.id).update(details_confirmed=True, is_active=True)
+        self.assertIn('Fairlane', names())
+
+    def test_account_page_lists_managed_series(self):
+        self.client.force_login(self.to)
+        resp = self.client.get(reverse('account_profile'))
+        self.assertContains(resp, 'Series I manage')
+        self.assertContains(resp, self.manage_url())
+
+
+class SeriesGroupingKeepsConfirmedDetailsTests(SeriesDbTestBase):
+    def test_grouping_and_imports_never_overwrite_confirmed_details(self):
+        self.make_weekly(100, 'MEAT', _dt.date(2025, 1, 7), 6)
+        self.group()
+        meat = _TournamentSeries.objects.get(name='MEAT')
+        self.assertEqual(meat.status, 'suggested')
+        _TournamentSeries.objects.filter(id=meat.id).update(
+            details_confirmed=True, venue_name='Michigan Union', city='Ann Arbor', usual_weekday=4,
+            kind='other', is_active=False)
+        self.make(106, 'MEAT #7', _dt.date(2025, 2, 18))
+        self.group()
+        _call_command('group_tournament_series', stdout=_StringIO())
+        meat.refresh_from_db()
+        self.assertEqual((meat.venue_name, meat.usual_weekday, meat.kind, meat.is_active),
+                         ('Michigan Union', 4, 'other', False))
+        self.assertEqual(Tournament.objects.get(id=106).series_id, meat.id)
+        # Import-time assignment only sets the tournament's series.
+        _TournamentSeries.objects.filter(id=meat.id).update(status='confirmed')
+        new = self.make(107, 'MEAT #8', _dt.date(2025, 2, 25))
+        self.assertEqual(_series.assign_series_for_tournament(new).id, meat.id)
+        meat.refresh_from_db()
+        self.assertEqual((meat.venue_name, meat.usual_weekday, meat.is_active), ('Michigan Union', 4, False))
 
 # --- Tournament images (start.gg pictures for the journey map) ----------------------
 

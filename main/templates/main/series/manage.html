@@ -1,0 +1,107 @@
+{% extends 'base.html' %}
+{% block title %}Manage {{ series.name }}{% endblock %}
+{% block extra_head %}<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+    .manage-form label { font-weight: 600; font-size: .9rem; margin-bottom: 2px; }
+    .suggested-tag { font-size: .72rem; font-weight: 600; color: #8a5a00; background: #fdf0d5; border-radius: 8px; padding: 1px 7px; margin-left: 6px; }
+    .manage-form .form-group-x { margin-bottom: 14px; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container mt-4" style="max-width: 1100px;">
+    <p class="mb-2"><a href="{% url 'series_detail' series.slug %}" class="text-decoration-none">&larr; {{ series.name }}</a></p>
+    <h2 class="mb-1">Manage {{ series.name }}</h2>
+    <p class="text-muted mb-3">
+        {% if series.details_confirmed %}
+            Last updated{% if series.details_updated_by %} by <strong>{{ series.details_updated_by.username }}</strong>{% endif %} on {{ series.details_updated_at|date:"M j, Y" }}.
+        {% else %}
+            Nothing has been confirmed yet. Fields marked <span class="suggested-tag">suggested, please check</span> were guessed from event data. Saving publishes what is in the form.
+        {% endif %}
+    </p>
+
+
+    <div class="row">
+        <div class="{% if staff %}col-lg-8{% else %}col-12{% endif %}">
+            <form method="post" enctype="multipart/form-data" class="manage-form card card-body shadow-sm mb-3">
+                {% csrf_token %}
+                <input type="hidden" name="action" value="save">
+                {% if form.non_field_errors %}<div class="alert alert-danger py-2">{{ form.non_field_errors }}</div>{% endif %}
+
+                {% if form.name %}
+                <div class="row">
+                    <div class="col-md-7 form-group-x">{% include 'main/series/_manage_field.html' with field=form.name %}</div>
+                    <div class="col-md-5 form-group-x">{% include 'main/series/_manage_field.html' with field=form.logo %}</div>
+                </div>
+                {% endif %}
+
+                <h5 class="mt-1">When</h5>
+                <div class="row">
+                    <div class="col-md-4 form-group-x">{% include 'main/series/_manage_field.html' with field=form.schedule_day %}</div>
+                    <div class="col-md-4 form-group-x">{% include 'main/series/_manage_field.html' with field=form.start_time %}</div>
+                    <div class="col-md-4 form-group-x">
+                        <label>{{ form.is_active.label }}{% if form.is_active.field.suggested %}<span class="suggested-tag">suggested, please check</span>{% endif %}</label>
+                        <div class="form-check">{{ form.is_active }} <label class="form-check-label font-weight-normal fw-normal" for="{{ form.is_active.id_for_label }}">Yes, this series still runs</label></div>
+                    </div>
+                </div>
+
+                <h5 class="mt-1">Where</h5>
+                <div class="row">
+                    <div class="col-md-6 form-group-x">{% include 'main/series/_manage_field.html' with field=form.venue_name %}</div>
+                    <div class="col-md-6 form-group-x">{% include 'main/series/_manage_field.html' with field=form.city %}</div>
+                    <div class="col-12 form-group-x">{% include 'main/series/_manage_field.html' with field=form.venue_address %}</div>
+                </div>
+
+                <h5 class="mt-1">About</h5>
+                <div class="row">
+                    <div class="col-12 form-group-x">{% include 'main/series/_manage_field.html' with field=form.schedule_notes %}</div>
+                    <div class="col-12 form-group-x">{% include 'main/series/_manage_field.html' with field=form.description %}</div>
+                    <div class="col-md-4 form-group-x">{% include 'main/series/_manage_field.html' with field=form.organizer %}</div>
+                    <div class="col-md-4 form-group-x">{% include 'main/series/_manage_field.html' with field=form.discord_url %}</div>
+                    <div class="col-md-4 form-group-x">{% include 'main/series/_manage_field.html' with field=form.startgg_url %}</div>
+                </div>
+                <div><button type="submit" class="btn btn-primary">Save details</button></div>
+            </form>
+        </div>
+
+        {% if staff %}
+        <div class="col-lg-4">
+            {% if suggestions %}
+            <div class="card shadow-sm border-warning mb-3"><div class="card-body small">
+                <h6>Suggested from event dates</h6>
+                <ul class="mb-0 pl-3 ps-3">
+                    <li>Looks {{ suggestions.kind|lower }}{% if suggestions.weekday %}, usually {{ suggestions.weekday }}s{% endif %}{% if suggestions.median_gap %}; usual gap {{ suggestions.median_gap|floatformat:0 }} days{% endif %}.</li>
+                    {% if series.venue_name or series.city %}<li>Guessed place: {{ series.venue_name|default:series.city }}</li>{% endif %}
+                    {% if suggestions.missed %}<li>{{ suggestions.missed|length }} expected date{{ suggestions.missed|length|pluralize }} in the last year with no event.</li>{% endif %}
+                </ul>
+            </div></div>
+            {% endif %}
+
+            <div class="card shadow-sm mb-3"><div class="card-body">
+                <h6>Managers</h6>
+                <p class="small text-muted">Managers can edit this page (not the name or logo). Staff can edit every series.</p>
+                {% for m in managers %}
+                <form method="post" class="d-flex align-items-center mb-1" style="gap: 6px;">
+                    {% csrf_token %}<input type="hidden" name="action" value="remove_manager"><input type="hidden" name="user_id" value="{{ m.id }}">
+                    <span class="flex-grow-1">{{ m.username }}{% if m.email %} <span class="text-muted small">{{ m.email }}</span>{% endif %}</span>
+                    <button type="submit" class="btn btn-link btn-sm text-danger p-0">remove</button>
+                </form>
+                {% empty %}<p class="small text-muted mb-2">No managers yet.</p>{% endfor %}
+                <form method="get" class="d-flex mt-2" style="gap: 6px;">
+                    <input type="search" name="user_q" value="{{ user_q }}" class="form-control form-control-sm" placeholder="Username or email">
+                    <button type="submit" class="btn btn-sm btn-outline-secondary">Find</button>
+                </form>
+                {% if user_q %}
+                    {% for u in user_matches %}
+                    <form method="post" class="d-flex align-items-center mt-1" style="gap: 6px;">
+                        {% csrf_token %}<input type="hidden" name="action" value="add_manager"><input type="hidden" name="user_id" value="{{ u.id }}">
+                        <span class="flex-grow-1 small">{{ u.username }}{% if u.email %} <span class="text-muted">{{ u.email }}</span>{% endif %}</span>
+                        <button type="submit" class="btn btn-sm btn-outline-primary">Add</button>
+                    </form>
+                    {% empty %}<p class="small text-muted mt-1 mb-0">No matching users.</p>{% endfor %}
+                {% endif %}
+            </div></div>
+        </div>
+        {% endif %}
+    </div>
+</div>
+{% endblock %}

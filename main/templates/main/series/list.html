@@ -21,7 +21,7 @@
         <form method="get" class="d-flex ml-auto ms-auto" style="gap: 6px;">
             <div class="form-check text-nowrap align-self-center">
                 <input class="form-check-input" type="checkbox" name="active" value="1" id="active-only" {% if active_only %}checked{% endif %} onchange="this.form.submit()">
-                <label class="form-check-label" for="active-only">Active only</label>
+                <label class="form-check-label" for="active-only" title="Series marked active by their organizer, or with an event in the last 60 days">Active only</label>
             </div>
         </form>
     </div>
@@ -36,7 +36,7 @@
                         {% if s.logo %}<img src="{{ s.logo.url }}" alt="" class="logo">{% else %}<div class="logo-fallback">{{ s.name|slice:":1"|upper }}</div>{% endif %}
                         <div class="flex-grow-1" style="min-width: 0;">
                             <div class="fw-bold font-weight-bold text-truncate">{{ s.name }}</div>
-                            <div class="small text-muted text-truncate">{{ s.get_kind_display }}{% if s.weekday_name %} &middot; {{ s.weekday_name }}s{% endif %}{% if s.venue_name or s.city %} &middot; {{ s.venue_name|default:s.city }}{% endif %}</div>
+                            <div class="small text-muted text-truncate">{% if s.details_confirmed %}{{ s.schedule }}{% if s.venue_name or s.city %}{% if s.schedule %} &middot; {% endif %}{{ s.venue_name|default:s.city }}{% endif %}{% else %}Since {{ s.first_date|date:"M Y" }}{% endif %}</div>
                         </div>
                     </div>
                     <div class="d-flex justify-content-between align-items-end">
@@ -54,8 +54,8 @@
                         {% endif %}
                     </div>
                     <div class="small text-muted mt-2">
-                        <span class="status-dot" style="background: {% if s.active_now %}#1baf7a{% else %}#a3a29c{% endif %};"></span>{% if s.active_now %}Active{% else %}Dormant{% endif %}
-                        {% if s.last_date %}&middot; last event {{ s.last_date|date:"M j, Y" }}{% endif %}
+                        {% if s.details_confirmed %}<span class="status-dot" style="background: {% if s.is_active %}#1baf7a{% else %}#a3a29c{% endif %};"></span>{% if s.is_active %}Active{% else %}Inactive{% endif %} &middot; {% endif %}
+                        {% if s.last_date %}Latest event: {{ s.last_date|date:"M j, Y" }}{% endif %}
                     </div>
                 </div>
             </div>
