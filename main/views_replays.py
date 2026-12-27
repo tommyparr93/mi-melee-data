@@ -68,6 +68,10 @@ def visible_replay_sets(user):
     return qs
 
 
+# slippi-js: playableFrameCount = lastFrame + 39, so lastFrame = count - 39.
+PLAYABLE_FRAME_OFFSET = -39
+
+
 def clock(frame):
     """Game time m:ss for a slippi-js frame number (the timer starts at frame 0)."""
     try:
@@ -298,15 +302,21 @@ def _watch_context(request, rs):
         if winner:
             wins[0 if winner == 'left' else 1] += 1
         stats = g.stats if isinstance(g.stats, dict) else {}
-        last_frame = _num(g.duration_frames)
-        last_frame = int(last_frame) + FIRST_FRAME - 1 if last_frame else _num(stats.get('lastFrame'))
+        # The backend stores slippi-js last_frame in stats, and duration_frames is
+        # slippi-js playableFrameCount = last_frame + 39 (counted from frame -39).
+        last_frame = _num(stats.get('last_frame'))
+        if last_frame is None:
+            last_frame = _num(stats.get('lastFrame'))
+        if last_frame is None and g.duration_frames:
+            last_frame = g.duration_frames + PLAYABLE_FRAME_OFFSET
+        last_frame = int(last_frame) if last_frame is not None else None
         game_rows.append({
             'number': g.game_number,
             'id': g.id,
             'stage': stage_name(g.stage_id) if g.stage_id is not None else 'Unknown stage',
             'stage_short': STAGE_SHORT.get(g.stage_id) or (stage_name(g.stage_id) if g.stage_id is not None else '?'),
             'stage_drawn': g.stage_id in LEGAL_STAGES,
-            'duration': clock(g.duration_frames + FIRST_FRAME) if g.duration_frames else '',
+            'duration': clock(last_frame) if last_frame is not None else '',
             'winner': winner,
             'left': {'char': _char(left.character_id, icons) if left and left.character_id is not None else None},
             'right': {'char': _char(right.character_id, icons) if right and right.character_id is not None else None},
