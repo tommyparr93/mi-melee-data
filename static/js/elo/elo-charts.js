@@ -14,6 +14,7 @@
   var PEAK = '#b45309';   // amber-brown: distinct from the line and from red/green deltas
   var GRID = 'rgba(0,0,0,0.06)';
   var MUTED = '#6c757d';
+  var DAY = 86400000;
 
   function fresh(canvas) {
     var old = window.Chart.getChart(canvas);
@@ -56,7 +57,7 @@
         responsive: true, maintainAspectRatio: false, animation: false,
         interaction: {mode: 'nearest', intersect: false, axis: 'x'},
         plugins: {
-          legend: {display: !opts.compact, position: 'top', align: 'end', labels: {boxWidth: 10, usePointStyle: true}},
+          legend: {display: false},  // one series; the peak triangle is named in the card title
           tooltip: {
             callbacks: {
               title: function (items) { return items.length ? items[0].raw.name : ''; },
@@ -73,6 +74,9 @@
         scales: {
           x: {
             type: 'linear', grid: {display: false}, border: {display: false},
+            // Fit the data; a single event gets a month either side so its point isn't on the edge.
+            min: pts.length ? pts[0].x - (pts.length === 1 ? 30 * DAY : 0) : undefined,
+            max: pts.length ? pts[pts.length - 1].x + (pts.length === 1 ? 30 * DAY : 0) : undefined,
             ticks: {
               color: MUTED, maxTicksLimit: opts.compact ? 5 : 8,
               callback: function (v) {
@@ -111,7 +115,8 @@
           },
         },
         scales: {
-          x: {grid: {display: false}, border: {display: false}, ticks: {color: MUTED}, title: {display: true, text: 'Elo', color: MUTED}},
+          x: {grid: {display: false}, border: {display: false}, ticks: {color: MUTED, maxRotation: 0, autoSkip: true},
+              title: {display: true, text: 'Elo (each bar is a 100-point band)', color: MUTED}},
           y: {beginAtZero: true, grid: {color: GRID}, border: {display: false}, ticks: {color: MUTED, precision: 0},
               title: {display: true, text: 'Players', color: MUTED}},
         },
@@ -122,6 +127,8 @@
   function rankScatter(canvas, pts) {
     fresh(canvas);
     var n = pts.reduce(function (m, p) { return Math.max(m, p.x, p.y); }, 1);
+    // Padding of one rank each side keeps edge dots off the axes; label only real ranks.
+    function rankTick(v) { return (v >= 1 && v <= n && Number.isInteger(v)) ? v : ''; }
     return new window.Chart(canvas, {
       type: 'scatter',
       data: {
@@ -152,11 +159,11 @@
           },
         },
         scales: {
-          x: {min: 0.5, max: n + 0.5, grid: {color: GRID}, border: {display: false},
-              ticks: {stepSize: 1, color: MUTED, callback: function (v) { return Number.isInteger(v) ? v : ''; }},
+          x: {min: 0, max: n + 1, grid: {color: GRID}, border: {display: false},
+              ticks: {stepSize: 1, color: MUTED, callback: rankTick},
               title: {display: true, text: 'Elo rank (among these players)', color: MUTED}},
-          y: {min: 0.5, max: n + 0.5, reverse: true, grid: {color: GRID}, border: {display: false},
-              ticks: {stepSize: 1, color: MUTED, callback: function (v) { return Number.isInteger(v) ? v : ''; }},
+          y: {min: 0, max: n + 1, reverse: true, grid: {color: GRID}, border: {display: false},
+              ticks: {stepSize: 1, color: MUTED, callback: rankTick},
               title: {display: true, text: 'PR rank', color: MUTED}},
         },
       },

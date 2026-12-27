@@ -10,8 +10,8 @@
     .elo-row.open td { background: #eef4ff; }
     .elo-exp td { background: #fbfcfe; }
     .elo-char { width: 22px; height: 22px; object-fit: contain; }
-    .elo-up { color: #198754; font-weight: 600; }
-    .elo-down { color: #dc3545; font-weight: 600; }
+    .elo-up { color: #198754 !important; font-weight: 600; }
+    .elo-down { color: #dc3545 !important; font-weight: 600; }
     .elo-side .card-header { font-size: 0.8rem; letter-spacing: 0.4px; }
     .elo-mover { font-size: 0.9rem; }
     .elo-board.htmx-request { opacity: 0.55; transition: opacity .15s; }
@@ -151,7 +151,12 @@
     // A new filter starts again from page 1 but keeps the current sort.
     form.addEventListener('htmx:configRequest', function (e) {
         delete e.detail.parameters.page;
-        ['season', 'year', 'q'].forEach(function (k) { if (!e.detail.parameters[k]) delete e.detail.parameters[k]; });
+        // Leave defaults out so shared URLs stay short (the server applies the same defaults).
+        var p = e.detail.parameters;
+        ['season', 'year', 'q'].forEach(function (k) { if (!p[k]) delete p[k]; });
+        if (p.region === 'mi') delete p.region;
+        if (String(p.min_sets) === '{{ provisional_sets }}') delete p.min_sets;
+        if (String(p.active) === '{{ default_active }}') delete p.active;
         if (e.detail.parameters.sort === 'rank' && e.detail.parameters.dir === 'asc') {
             delete e.detail.parameters.sort; delete e.detail.parameters.dir;
         }

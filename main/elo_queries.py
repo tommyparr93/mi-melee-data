@@ -432,7 +432,8 @@ def biggest_event_gains(limit=10, region='mi', season_id=None, year=None, establ
     One SQL query over both sides of every rated set (the ORM can't group a
     UNION or number rows per player), then two small lookups. With a region,
     only that region's players are listed. Each item: {player_id, name,
-    tournament_id, tournament_name, date, gain, before, after, sets, wins}.
+    tournament_id, tournament_name, date, gain, before, after, sets, wins,
+    losses}.
     """
     region_id = _region_id(region)
     where, params = [], []
@@ -493,7 +494,7 @@ def biggest_event_gains(limit=10, region='mi', season_id=None, year=None, establ
         out.append({
             'player_id': pid, 'name': names.get(pid) or '', 'tournament_id': tid,
             'tournament_name': t.name if t else '', 'date': t.date if t else None,
-            'gain': round(gain, 1), 'sets': n, 'wins': wins or 0,
+            'gain': round(gain, 1), 'sets': n, 'wins': wins or 0, 'losses': n - (wins or 0),
             'before': round(after - gain, 1) if after is not None else None,
             'after': round(after, 1) if after is not None else None,
         })

@@ -2236,3 +2236,281 @@ class EloQueriesTests(TestCase):
         self.assertEqual(roll[t.id]['before'], 1500)
         self.assertEqual(roll[t.id]['after'], 1505)
         self.assertEqual(roll[t.id]['sets'], 2)
+
+
+# --- Elo surfaces: boards, movers, pages and fragments ------------------------
+
+class _EloSurfaceData(TestCase):
+    """Small real dataset rated by the engine, so SetRating, PlayerRating and
+    snapshots all agree.
+
+    m1, m2, m3 are Michigan; o1 is out of state; n1 has no region.
+    Old event (500 days ago): m1 beats o1 twice, m3 beats n1 twice, m2 beats m1 once.
+    Recent event (30 days ago): m1 beats m2 twelve times.
+    """
+
+    def setUp(self):
+        from main.models import Region, EloTier
+        cache.clear()
+        Region.objects.create(id=MICHIGAN_REGION_CODE, name='Michigan')
+        Region.objects.create(id=10, name='Out of State')
+        EloTier.objects.create(name='Small weekly', min_entrants=0, k_multiplier=1.0)
+        today = _dt.date.today()
+        self.old_date = today - _dt.timedelta(days=500)
+        self.recent_date = today - _dt.timedelta(days=30)
+        self.m1 = Player.objects.create(id=101, name='Mone', region_code_id=MICHIGAN_REGION_CODE)
+        self.m2 = Player.objects.create(id=102, name='Mtwo', region_code_id=MICHIGAN_REGION_CODE)
+        self.m3 = Player.objects.create(id=103, name='Mthree', region_code_id=MICHIGAN_REGION_CODE)
+        self.o1 = Player.objects.create(id=104, name='Visitor', region_code_id=10)
+        self.n1 = Player.objects.create(id=105, name='Nobody')
+        self.old = make_tournament(1, 'Old', self.old_date)
+        self.recent = make_tournament(2, 'Recent', self.recent_date)
+        sid = iter(range(1, 1000))
+        for _ in range(2):
+            make_set(next(sid), self.m1, self.o1, self.m1, self.old)
+            make_set(next(sid), self.m3, self.n1, self.m3, self.old)
+        make_set(next(sid), self.m2, self.m1, self.m2, self.old, s1=2, s2=1)
+        for _ in range(12):
+            make_set(next(sid), self.m1, self.m2, self.m1, self.recent)
+        from main import elo
+        elo.recompute_ratings()
+
+    def tearDown(self):
+        cache.clear()
+
+    def switches(self, **levels):
+        from main.models import SiteSettings
+        SiteSettings(**levels).save()
+        cache.clear()
+
+
+class EloLeaderboardQueryTests(_EloSurfaceData):
+    def ids(self, board):
+        return [r['player_id'] for r in board['rows']]
+
+    def test_board_defaults_to_michigan(self):
+        from main import elo
+        from main.elo_queries import Board, leaderboard
+        b = Board()
+        self.assertEqual((b.region, b.region_id), ('mi', MICHIGAN_REGION_CODE))
+        self.assertEqual(b.min_sets, elo.PROVISIONAL_SETS)
+        self.assertEqual(b.active_days, 365)
+        self.assertEqual(Board.from_params({}), b)
+        rows = leaderboard(min_sets=0, active_days=0)['rows']
+        self.assertEqual(set(r['player_id'] for r in rows), {self.m1.id, self.m2.id, self.m3.id})
+        self.assertEqual([r['rank'] for r in rows], [1, 2, 3])
+        self.assertEqual(rows[0]['player_id'], self.m1.id)
+
+    def test_region_filters(self):
+        from main.elo_queries import leaderboard
+        self.assertEqual(set(self.ids(leaderboard(region='all', min_sets=0, active_days=0))),
+                         {101, 102, 103, 104, 105})
+        self.assertEqual(self.ids(leaderboard(region='10', min_sets=0, active_days=0)), [104])
+
+    def test_min_sets_and_active_filters(self):
+        from main.elo_queries import leaderboard
+        # Only m1 (14 sets) and m2 (13) reach 10 sets; m3 played only 500 days ago.
+        self.assertEqual(set(self.ids(leaderboard(min_sets=10, active_days=0))), {101, 102})
+        self.assertEqual(set(self.ids(leaderboard(min_sets=0, active_days=365))), {101, 102})
+        self.assertEqual(set(self.ids(leaderboard(min_sets=0, active_days=0))), {101, 102, 103})
+
+    def test_search_keeps_true_rank(self):
+        from main.elo_queries import leaderboard
+        board = leaderboard(min_sets=0, active_days=0, search='two')
+        self.assertEqual(self.ids(board), [102])
+        full = leaderboard(min_sets=0, active_days=0)
+        self.assertEqual(board['rows'][0]['rank'], [r['rank'] for r in full['rows'] if r['player_id'] == 102][0])
+
+    def test_row_fields_match_player_rating(self):
+        from main.elo_queries import leaderboard
+        from main.models import PlayerRating
+        row = leaderboard(min_sets=0, active_days=0)['rows'][0]
+        pr = PlayerRating.objects.get(pk=row['player_id'])
+        self.assertEqual(row['rating'], round(pr.rating, 1))
+        self.assertEqual((row['wins'], row['losses'], row['sets']), (pr.wins, pr.losses, pr.sets_played))
+        self.assertEqual(row['last_active'], self.recent_date)
+        self.assertFalse(row['provisional'])
+        self.assertGreater(row['trend'], 0)  # m1 won all twelve recent sets
+
+    def test_as_of_season_equals_snapshot(self):
+        from main import elo
+        from main.elo_queries import leaderboard
+        end = self.old_date + _dt.timedelta(days=1)
+        season = PRSeason.objects.create(name='Old season', start_date=self.old_date - _dt.timedelta(days=10),
+                                         end_date=end, region_code_id=MICHIGAN_REGION_CODE)
+        board = leaderboard(region='all', season_id=season.id, min_sets=0, active_days=0)
+        self.assertEqual(board['as_of'], end)
+        snap = elo.snapshot_ratings([end])[end]
+        self.assertEqual({r['player_id']: r['rating'] for r in board['rows']},
+                         {pid: round(v[0], 1) for pid, v in snap.items()})
+        m1 = [r for r in board['rows'] if r['player_id'] == 101][0]
+        self.assertEqual((m1['wins'], m1['losses'], m1['sets']), (2, 1, 3))  # recent sets not counted yet
+        self.assertEqual(m1['last_active'], self.old_date)
+
+    def test_as_of_year_end(self):
+        from main.elo_queries import leaderboard
+        board = leaderboard(region='all', year=self.old_date.year - 1, min_sets=0, active_days=0)
+        self.assertEqual(board['rows'], [])
+        board = leaderboard(region='all', year=self.old_date.year, min_sets=0, active_days=0)
+        self.assertIn(101, self.ids(board))
+
+    def test_player_board_rank(self):
+        from main.elo_queries import player_board_rank
+        self.assertEqual(player_board_rank(101), 1)
+        self.assertIsNone(player_board_rank(103))  # inactive and provisional
+        self.assertIsNone(player_board_rank(104))  # not Michigan
+
+
+class EloInsightQueryTests(_EloSurfaceData):
+    def test_movers_sign(self):
+        from main.elo_queries import top_movers
+        movers = top_movers(days=90, region='mi', min_sets=0)
+        self.assertEqual([m['player_id'] for m in movers['up']], [101])
+        self.assertEqual([m['player_id'] for m in movers['down']], [102])
+        self.assertGreater(movers['up'][0]['delta'], 0)
+        self.assertLess(movers['down'][0]['delta'], 0)
+        # A window ending before the recent event has no Michigan movement from it.
+        early = top_movers(days=90, region='mi', min_sets=0, end=self.recent_date - _dt.timedelta(days=1))
+        self.assertEqual(early, {'up': [], 'down': []})
+
+    def test_biggest_upset_is_lowest_winner_expectation(self):
+        from main.elo_queries import biggest_upsets
+        from main.models import SetRating
+        upsets = biggest_upsets(limit=50, region='all')
+        probs = [u['winner_expected'] for u in upsets]
+        self.assertEqual(probs, sorted(probs))
+        worst = min(
+            (sr.player1_expected if sr.set.winner_id == sr.set.player1_id else 1 - sr.player1_expected)
+            for sr in SetRating.objects.select_related('set'))
+        self.assertAlmostEqual(upsets[0]['winner_expected'], round(worst, 3))
+
+    def test_event_gains(self):
+        from main.elo_queries import biggest_event_gains
+        gains = biggest_event_gains(limit=5, region='all', established_only=False)
+        self.assertEqual((gains[0]['player_id'], gains[0]['tournament_id']), (101, 2))
+        self.assertAlmostEqual(gains[0]['after'] - gains[0]['before'], gains[0]['gain'], places=0)
+        # Established only: m1's first 10 sets are 3 old + 7 recent, so 5 recent sets count.
+        est = biggest_event_gains(limit=5, region='mi')
+        self.assertEqual((est[0]['player_id'], est[0]['sets']), (101, 5))
+
+    def test_distribution_counts_every_player(self):
+        from main.elo_queries import rating_distribution
+        bins = rating_distribution(region='all', min_sets=0, active_days=0)
+        self.assertEqual(sum(b['count'] for b in bins), 5)
+        self.assertTrue(all(b['hi'] - b['lo'] == 100 for b in bins))
+
+    def test_elo_vs_pr_orders_by_rank_and_correlates(self):
+        from main.elo_queries import elo_vs_pr
+        season = PRSeason.objects.create(name='S', start_date=self.old_date, end_date=_dt.date.today(),
+                                         region_code_id=MICHIGAN_REGION_CODE, is_active=True)
+        for pid, rank in ((102, 'HM'), (101, '1'), (103, '10'), (104, '2')):
+            PRSeasonResult.objects.create(player_id=pid, pr_season=season, rank=rank)
+        out = elo_vs_pr()
+        self.assertEqual(out['season'], season)
+        self.assertEqual([r['pr_rank'] for r in out['rows']], ['1', '2', '10', 'HM'])
+        self.assertIsNone(out['rows'][-1]['elo_rank'])
+        self.assertEqual(out['compared'], 3)
+        self.assertEqual(out['rows'][0]['elo_rank'], 1)
+        self.assertIsNotNone(out['spearman'])
+
+    def test_h2h_prediction(self):
+        from main.elo_queries import h2h_prediction
+        p = h2h_prediction(101, 102)
+        self.assertEqual(p['p1_pct'] + p['p2_pct'], 100)
+        self.assertGreater(p['p1_pct'], 50)
+        self.assertIsNone(h2h_prediction(101, 999))
+
+
+class EloPageAccessTests(_EloSurfaceData):
+    URLS = ('/elo/', '/elo/player/101/chart/', '/player/101/elo/tile/', '/player/101/elo/',
+            '/analytics/tab/elo/')
+
+    def test_404_when_switches_off(self):
+        for url in self.URLS:
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+
+    def test_login_level_redirects_anonymous(self):
+        self.switches(elo_page='login')
+        resp = self.client.get('/elo/')
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn('next=', resp['Location'])
+        User = get_user_model()
+        User.objects.create_user('viewer', password='x')
+        self.client.login(username='viewer', password='x')
+        self.assertEqual(self.client.get('/elo/').status_code, 200)
+
+    def test_all_render_when_public(self):
+        self.switches(elo_page='public', elo_player_tile='public', elo_player_tab='public', elo_analytics='public')
+        for url in self.URLS:
+            self.assertEqual(self.client.get(url).status_code, 200, url)
+
+
+class EloPageRenderTests(_EloSurfaceData):
+    def setUp(self):
+        super().setUp()
+        self.switches(elo_page='public', elo_player_tile='public', elo_player_tab='public', elo_analytics='public')
+
+    def test_tile_with_and_without_rating(self):
+        from main.models import PlayerRating
+        html = self.client.get('/player/101/elo/tile/').content.decode()
+        self.assertIn(str(round(PlayerRating.objects.get(pk=101).rating)), html)
+        self.assertIn('MI #1', html)
+        self.assertIn('href="/elo/"', html)
+        self.assertIn('<polyline', html)
+        html = self.client.get('/player/103/elo/tile/').content.decode()
+        self.assertIn('Provisional', html)
+        nobody = Player.objects.create(id=999, name='Unrated')
+        resp = self.client.get(f'/player/{nobody.id}/elo/tile/')
+        self.assertEqual((resp.status_code, resp.content.decode().strip()), (200, ''))
+
+    def test_tile_hides_leaderboard_link_when_page_off(self):
+        self.switches(elo_player_tile='public')
+        html = self.client.get('/player/101/elo/tile/').content.decode()
+        self.assertNotIn('href="/elo/"', html)
+
+    def test_tab_with_and_without_rating(self):
+        html = self.client.get('/player/101/elo/').content.decode()
+        self.assertIn('Rating over time', html)
+        self.assertIn('elo-player-data', html)
+        self.assertIn('href="/player/102/"', html)  # opponent link in the set rows
+        nobody = Player.objects.create(id=999, name='Unrated')
+        html = self.client.get(f'/player/{nobody.id}/elo/').content.decode()
+        self.assertIn('No Elo rating yet', html)
+        self.assertEqual(self.client.get('/player/424242/elo/').status_code, 404)
+
+    def test_leaderboard_page_and_htmx_board(self):
+        html = self.client.get('/elo/').content.decode()
+        self.assertIn('Elo Ratings', html)
+        self.assertIn('Mone', html)
+        self.assertNotIn('Visitor', html.split('id="elo-board"')[1].split('elo-side')[0])
+        self.assertIn('How Elo works here', html)
+        resp = self.client.get('/elo/?region=all&min_sets=0&active=0&sort=name&dir=asc',
+                               HTTP_HX_REQUEST='true', HTTP_HX_TARGET='elo-board')
+        body = resp.content.decode()
+        self.assertNotIn('<html', body)
+        self.assertIn('hx-swap-oob="true"', body)  # movers panel follows the filters
+        order = [body.index(n) for n in ('Mone', 'Mthree', 'Mtwo', 'Nobody', 'Visitor')]
+        self.assertEqual(order, sorted(order))
+
+    def test_leaderboard_bad_params_fall_back(self):
+        resp = self.client.get('/elo/?region=<x>&min_sets=abc&active=-5&season=zz&sort=nope&page=99')
+        self.assertEqual(resp.status_code, 200)
+
+    def test_analytics_elo_tab(self):
+        PRSeason.objects.create(name='S', start_date=self.old_date, end_date=_dt.date.today(),
+                                region_code_id=MICHIGAN_REGION_CODE, is_active=True)
+        html = self.client.get('/analytics/tab/elo/').content.decode()
+        for text in ('Rating distribution', 'Elo rank vs PR rank', 'Biggest upsets', 'Biggest single-event gains'):
+            self.assertIn(text, html)
+        shell = self.client.get('/analytics/?tab=elo').content.decode()
+        self.assertIn('id="btn-elo"', shell)
+        self.assertIn('hx-get="/analytics/tab/elo/"', shell)
+
+    def test_h2h_shows_elo_only_when_on(self):
+        html = self.client.get('/analytics/tab/h2h/?p1=101&p2=102').content.decode()
+        self.assertIn('id="h2h-elo"', html)
+        self.switches()
+        html = self.client.get('/analytics/tab/h2h/?p1=101&p2=102').content.decode()
+        self.assertNotIn('id="h2h-elo"', html)
+        shell = self.client.get('/analytics/?tab=elo').content.decode()
+        self.assertNotIn('id="btn-elo"', shell)

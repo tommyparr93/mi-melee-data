@@ -9,7 +9,7 @@
                 <span class="fw-bold" style="font-size: 1.15rem; color: #0d6efd;">{{ elo.rating }}</span>
                 <span class="small fw-bold {% if elo.trend > 0 %}text-success{% elif elo.trend < 0 %}text-danger{% else %}text-muted{% endif %}"
                       title="Change over the last {{ trend_days }} days">
-                    {% if elo.trend > 0 %}&#9650; +{{ elo.trend|floatformat:0 }}{% elif elo.trend < 0 %}&#9660; {{ elo.trend|floatformat:0 }}{% else %}&#9654; 0{% endif %}
+                    {% if elo.trend > 0 %}&#9650; +{{ elo.trend|floatformat:0 }}{% elif elo.trend < 0 %}&#9660; {{ elo.trend|floatformat:0 }}{% else %}&plusmn;0{% endif %}
                 </span>
             </div>
             <div class="text-muted" style="font-size: 0.75rem;">

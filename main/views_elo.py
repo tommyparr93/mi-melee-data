@@ -1,10 +1,11 @@
 """Views for the Elo feature. Every view is gated with feature_required.
 
 Data comes from main/elo_queries.py; this module only shapes it for templates.
-Fragments whose output depends only on the data and the switches are wrapped
-in cached_partial (its key includes _data_version(), which covers Elo rebuilds
-and switch changes). The /elo/ page itself is not cached because base.html
-shows the logged-in user.
+Fragments whose output is the same for every visitor allowed to see them are
+wrapped in cached_partial, inside feature_required so the access check always
+runs first (the cache key includes _data_version(), which covers Elo rebuilds
+and switch changes). The /elo/ page and the header tile are not cached: the
+page's nav and the tile's leaderboard link depend on the user.
 """
 import datetime
 import json
@@ -53,9 +54,10 @@ def _spark_points(values, width=90, height=24):
 
 
 @feature_required('elo_player_tile')
-@cached_partial(timeout=900)
 def player_elo_tile(request, pk):
-    """HTMX fragment for the player header (loaded into #player-elo-tile)."""
+    """HTMX fragment for the player header (loaded into #player-elo-tile).
+
+    Not cached: the leaderboard link depends on whether this user may see /elo/."""
     player = get_object_or_404(Player, pk=pk)
     summary = eq.player_summary(player.id)
     if summary:
@@ -144,7 +146,7 @@ def _board_context(request):
     sort_params = {'sort': sort, 'dir': order} if (sort != 'rank' or order != 'asc') else {}
     return {
         'movers': eq.top_movers(region=board.region, end=data['as_of']),
-        'trend_days': eq.TREND_DAYS, 'sort': sort, 'dir': order,
+        'trend_days': eq.TREND_DAYS, 'sort': sort, 'dir': order, 'default_active': eq.DEFAULT_ACTIVE_DAYS,
         'board': board, 'data': data, 'page': page, 'columns': columns,
         'region_choices': eq.REGION_CHOICES, 'active_choices': eq.ACTIVE_CHOICES,
         'seasons': seasons, 'years': years,
@@ -184,7 +186,7 @@ def elo_player_chart(request, pk):
 
 # --- Analytics tab -----------------------------------------------------------
 
-@feature_required('elo_analytics')
+@feature_required('analytics_access', 'elo_analytics')
 @cached_partial(timeout=900)
 def analytics_elo(request):
     """Analytics "Elo" tab (HTMX partial loaded into #analytics-content)."""

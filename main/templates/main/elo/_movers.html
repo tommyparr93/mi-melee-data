@@ -1,6 +1,6 @@
 {% load pr_badges %}
 <div id="elo-movers" class="card shadow-sm border-0 mb-3"{% if oob %} hx-swap-oob="true"{% endif %}>
-    <div class="card-header bg-white fw-bold text-uppercase text-muted">Top movers <span class="fw-normal text-lowercase">· {{ trend_days }} days{% if data.as_of %} to {{ data.as_of|date:"M Y" }}{% endif %}</span></div>
+    <div class="card-header bg-white fw-bold text-uppercase text-muted">Top movers <span class="fw-normal" style="text-transform: none;">· {{ trend_days }} days{% if data.as_of %} to {{ data.as_of|date:"M j, Y" }}{% endif %}</span></div>
     <div class="card-body py-2">
         {% if movers.up or movers.down %}
         {% for m in movers.up %}

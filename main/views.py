@@ -1379,6 +1379,9 @@ class AnalyticsView(generic.TemplateView):
             'pr': reverse('analytics_pr'),
             'h2h': reverse('analytics_h2h'),
         }
+        from .site_settings import feature_enabled
+        if feature_enabled('elo_analytics', self.request.user):
+            tab_url_map['elo'] = reverse('analytics_elo')
         base = tab_url_map.get(active_tab, tab_url_map['records'])
         context['initial_tab_url'] = base + ('?' + qs if qs else '')
         return context
@@ -1892,6 +1895,10 @@ class AnalyticsH2HView(generic.TemplateView):
             'chart_data': json.dumps(chart_data, cls=DjangoJSONEncoder),
             'chart_title': chart_title,
         })
+        from .site_settings import feature_enabled
+        if feature_enabled('elo_analytics', self.request.user):
+            from .elo_queries import h2h_prediction
+            context['elo_h2h'] = h2h_prediction(p1_id, p2_id)
         return context
 
 

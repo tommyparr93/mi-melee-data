@@ -136,6 +136,15 @@
             <div class="progress-bar bg-danger" style="width: {% widthratio p2_direct_wins direct_total 100 %}%"></div>
         </div>
         {% endif %}
+        {% if elo_h2h %}
+        <div class="row text-center align-items-center mt-3 pt-3 border-top small" id="h2h-elo">
+            <div class="col"><span class="text-muted">Elo</span> <span class="fw-bold">{{ elo_h2h.p1_rating }}</span>
+                · <span class="fw-bold">{{ elo_h2h.p1_pct }}%</span> <span class="text-muted">to win</span></div>
+            <div class="col-auto text-muted">Elo prediction for their next set</div>
+            <div class="col"><span class="text-muted">Elo</span> <span class="fw-bold">{{ elo_h2h.p2_rating }}</span>
+                · <span class="fw-bold">{{ elo_h2h.p2_pct }}%</span> <span class="text-muted">to win</span></div>
+        </div>
+        {% endif %}
     </div>
 </div>
 
