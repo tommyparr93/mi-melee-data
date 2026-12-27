@@ -7,9 +7,12 @@
 export const SPEED_MS = { 1: 2600, 2: 1400, 3: 700 };
 export const TRAVEL_RATIO = 0.65;
 export const HOME_DWELL_RATIO = 0.16;      // brief touch when passing back through home
-// City-level zoom for "arrive tight". MapLibre zooms are one lower than Leaflet's
-// for the same view (512px tiles), so this matches the old page's Leaflet zoom 10.
-export const LOCAL_ZOOM = 9;
+// City-level zoom for the pitched 3D view at an event (about Leaflet zoom 11).
+export const LOCAL_ZOOM = 10;
+// Legs shorter than LOCAL_MILES stay at city level; legs inside the home region
+// (below REGION_MILES) are framed at regional zoom; anything longer pulls out wide.
+export const LOCAL_MILES = 40;
+export const REGION_MILES = 320;
 
 const EARTH_MILES = 3958.8;
 const toRad = (d) => d * Math.PI / 180;
@@ -216,3 +219,78 @@ export function fmtDelta(n) {
 export const placeOf = (d) => (d.city || '') + (d.state ? (d.city ? ', ' : '') + d.state : '');
 export const easeInOutCubic = (t) => (t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2);
 export const fillUrl = (template, id) => (template ? template.replace('{id}', id) : null);
+export const pct = (x) => Math.round(x * 100) + '%';
+export const fmtMonthYear = (iso) => (iso ? dateOf(iso).toLocaleDateString(undefined, { month: 'short', year: 'numeric' }) : '');
+
+// Initial compass course from a to b in degrees (0 = north, 90 = east).
+export function courseDeg(a, b) {
+    const φ1 = toRad(a.lat), φ2 = toRad(b.lat), Δλ = toRad(b.lng - a.lng);
+    const y = Math.sin(Δλ) * Math.cos(φ2);
+    const x = Math.cos(φ1) * Math.sin(φ2) - Math.sin(φ1) * Math.cos(φ2) * Math.cos(Δλ);
+    return (toDeg(Math.atan2(y, x)) + 360) % 360;
+}
+
+// The player's home state: where they played most (ties: whichever came first).
+export function homeState(data) {
+    const counts = new Map();
+    data.forEach((d) => { if (d.state) counts.set(d.state, (counts.get(d.state) || 0) + 1); });
+    let best = null;
+    for (const [st, n] of counts) if (!best || n > best[1]) best = [st, n];
+    return best ? best[0] : null;
+}
+
+// --- Story chapters ---------------------------------------------------------------
+// Moments worth stopping on, found from the data alone. Returns
+// [{i, kinds, title, detail}] in journey order; moments at one event merge.
+export function detectChapters(data, { elo } = {}) {
+    if (!data.length) return [];
+    const found = [];
+    const add = (i, kind, title, detail) => found.push({ i, kind, title, detail });
+
+    add(0, 'start', 'First event', `${data[0].name} · ${fmtMonthYear(data[0].date)}`);
+
+    const home = homeState(data);
+    const away = data.findIndex((d) => home && d.state && d.state !== home);
+    if (away > 0) {
+        add(away, 'trip', `First trip out of ${home}`,
+            `${placeOf(data[away])} · ${fmtMiles(haversineMiles(data[away - 1], data[away]))} mi away`);
+    }
+
+    const firstWin = data.findIndex((d) => d.placement === 1);
+    if (firstWin >= 0) {
+        const d = data[firstWin];
+        add(firstWin, 'win', 'First tournament win', d.entrant_count ? `${d.name} · ${d.entrant_count} entrants` : d.name);
+    }
+
+    let big = -1;
+    data.forEach((d, i) => { if (d.entrant_count && (big < 0 || d.entrant_count > data[big].entrant_count)) big = i; });
+    if (big >= 0 && data[big].entrant_count >= 32) {
+        add(big, 'big', 'Biggest bracket', `${data[big].entrant_count.toLocaleString()} entrants${data[big].placement ? ' · ' + ordinal(data[big].placement) : ''}`);
+    }
+
+    if (elo) {
+        let upset = null;
+        data.forEach((d, i) => (d.upsets || []).forEach((u) => { if (!upset || u.chance < upset.u.chance) upset = { i, u }; }));
+        if (upset) add(upset.i, 'upset', 'Biggest upset', `beat ${upset.u.opp} with a ${pct(upset.u.chance)} chance`);
+
+        let peak = -1, gain = -1;
+        data.forEach((d, i) => {
+            if (d.elo_after != null && (peak < 0 || d.elo_after > data[peak].elo_after)) peak = i;
+            if (d.elo_delta != null && d.elo_delta > 0 && (gain < 0 || d.elo_delta > data[gain].elo_delta)) gain = i;
+        });
+        const first = data.find((d) => d.elo_before != null);
+        if (peak > 0 && first && data[peak].elo_after > first.elo_before + 10) {
+            add(peak, 'peak', 'Peak Elo', `${fmtElo(data[peak].elo_after)} after ${data[peak].name}`);
+        }
+        if (gain >= 0) add(gain, 'gain', 'Biggest Elo gain', `${fmtDelta(data[gain].elo_delta)} at ${data[gain].name}`);
+    }
+
+    const byIdx = new Map();
+    for (const f of found) {
+        const c = byIdx.get(f.i);
+        if (c) { c.kinds.push(f.kind); c.titles.push(f.title); c.details.push(f.detail); }
+        else byIdx.set(f.i, { i: f.i, kinds: [f.kind], titles: [f.title], details: [f.detail] });
+    }
+    return [...byIdx.values()].sort((a, b) => a.i - b.i)
+        .map((c) => ({ i: c.i, kinds: c.kinds, title: c.titles.join(' · '), detail: c.details.join(' · ') }));
+}

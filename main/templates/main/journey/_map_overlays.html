@@ -1,0 +1,17 @@
+{# Overlays inside the map box: chapter bar, chapter toast, 3D / overview tools and a legend. #}
+<nav class="jv-chapters" data-j="chapters" aria-label="Story chapters" hidden></nav>
+<div class="jv-toast" data-j="toast" role="status" aria-live="polite"></div>
+<div class="jv-map-tools" role="group" aria-label="Map view">
+    <button type="button" class="jv-tool active" data-j="threed" aria-pressed="true" title="Tilted 3D view with venue columns">3D</button>
+    <button type="button" class="jv-tool" data-j="overview" title="See the whole journey (O)">Overview</button>
+</div>
+<details class="jv-legend">
+    <summary>Legend</summary>
+    <div class="jv-legend-body">
+        <div><span class="sw dot w"></span>Venue: won more sets than lost <span class="sw dot l"></span>lost more</div>
+        <div><span class="sw dot gold"></span>Won an event there · size and column height = events attended</div>
+        <div><span class="sw line ramp"></span>Trips taken, coloured by Elo change at the event{% if not elo_on %} (blue without Elo){% endif %}</div>
+        <div><span class="sw line dash"></span>Trips still to come · thicker = made more often</div>
+        <div class="text-muted">Hover a venue to light up every trip there. Keys: Space, ← →, [ ] chapters, O overview.</div>
+    </div>
+</details>

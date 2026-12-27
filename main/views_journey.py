@@ -171,12 +171,18 @@ def build_journey_api_payload(request, player):
             event['elo_after'] = t['after'] if t else None
             event['elo_delta'] = t['delta'] if t else None
             event['elo_key_win'] = event['tournament_id'] in key_wins
+        _add_upsets(journey, series)
         year = data['selected_year']
         elo_series = [
             {k: item[k] for k in ('set_id', 'date', 'tournament_id', 'before', 'after', 'delta', 'won')}
             for item in series
             if not year or (item['date'] or '').startswith(str(year))
         ]
+
+    else:
+        _add_pr_wins(journey)
+    for event in journey:
+        event.pop('notable_wins', None)       # the pr_notable list; v2 uses the rules above
 
     player_obj = data['player']
     char = player_obj.main_char
@@ -200,6 +206,71 @@ def build_journey_api_payload(request, player):
     if elo_on:
         out['elo_series'] = elo_series
     return out
+
+
+# "Notable wins" on the v2 page. Elo says how likely each result was, so a
+# notable win is one the player was not expected to get:
+UPSET_MAX_CHANCE = 0.35        # a won set counts when the pre-set win chance was at most 35%
+OUTPERFORM_MIN_SETS = 1.0      # event line: won at least one set more than Elo expected
+
+
+def _add_upsets(journey, series):
+    """Per event, from the Elo series (one row per rated set):
+    `upsets`: sets won at <= UPSET_MAX_CHANCE, hardest first, as
+      {set_id, opp, opp_id, chance, delta};
+    `elo_rated_sets`, `elo_rated_wins`, `elo_expected_wins` for the
+      "won N sets, M expected" line (sum of the pre-set chances)."""
+    by_t = {}
+    for item in series:
+        by_t.setdefault(item['tournament_id'], []).append(item)
+    for event in journey:
+        rows = by_t.get(event['tournament_id'], [])
+        event['upsets'] = sorted(
+            ({'set_id': r['set_id'], 'opp': r['opponent_name'], 'opp_id': r['opponent_id'],
+              'chance': r['expected'], 'delta': r['delta']}
+             for r in rows if r['won'] and r['expected'] <= UPSET_MAX_CHANCE),
+            key=lambda u: u['chance'])
+        event['elo_rated_sets'] = len(rows)
+        event['elo_rated_wins'] = sum(1 for r in rows if r['won'])
+        event['elo_expected_wins'] = round(sum(r['expected'] for r in rows), 2)
+        event['elo_outperformed'] = (
+            bool(rows) and event['elo_rated_wins'] - event['elo_expected_wins'] >= OUTPERFORM_MIN_SETS)
+
+
+def _add_pr_wins(journey):
+    """Without Elo: wins over players ranked (with a number) on the Michigan PR
+    season in effect at the event: the season whose dates cover the event, or
+    else the latest one that had started by then (the same season as the
+    "PR at the time" chip). `pr_wins`: [{opp, opp_id, rank, season}], best first.
+    Two queries."""
+    from .models import MICHIGAN_REGION_CODE, PRSeason, PRSeasonResult
+    seasons = sorted(PRSeason.objects.filter(region_code_id=MICHIGAN_REGION_CODE, start_date__isnull=False)
+                     .values('id', 'name', 'start_date', 'end_date'), key=lambda x: (x['start_date'], x['id']))
+
+    def in_effect(iso):
+        started = [x for x in seasons if x['start_date'].isoformat() <= iso]
+        covering = [x for x in started if x['end_date'] and x['end_date'].isoformat() >= iso]
+        return (covering or started or [None])[-1]
+
+    event_season = {e['tournament_id']: (in_effect(e['date']) if e['date'] else None) for e in journey}
+    beaten = {s['opp_id'] for e in journey for s in e['sets'] if s['won'] and s['opp_id']}
+    season_ids = {x['id'] for x in event_season.values() if x}
+    ranks = {}
+    if beaten and season_ids:
+        for player_id, season_id, rank in PRSeasonResult.objects.filter(
+                player_id__in=beaten, pr_season_id__in=season_ids).values_list('player_id', 'pr_season_id', 'rank'):
+            rank = (rank or '').strip()
+            if rank.isdigit():
+                ranks[(player_id, season_id)] = int(rank)
+    for event in journey:
+        season = event_season.get(event['tournament_id'])
+        wins = []
+        for s in event['sets']:
+            rank = ranks.get((s['opp_id'], season['id'])) if season and s['won'] else None
+            if rank:
+                wins.append({'opp': s['opp'], 'opp_id': s['opp_id'], 'rank': rank,
+                             'season': re.sub(r'\s*Power Rankings\s*', ' ', season['name']).strip()})
+        event['pr_wins'] = sorted(wins, key=lambda w: w['rank'])
 
 
 @require_GET

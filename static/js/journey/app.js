@@ -6,6 +6,7 @@
 // animation frame and listeners, so nothing leaks between journeys. The map is
 // kept and only its data changes, unless the basemap has to switch.
 import { JourneyMap } from './map.js';
+import { haversineMiles } from './core.js';
 import { JourneyController } from './controller.js';
 import { $all, $one, renderHeader, renderYears } from './ui.js';
 
@@ -25,7 +26,8 @@ const state = {
     home: session.get('home'),                  // session-only home base
     speed: store.get('speed', 2),
     theme: store.get('theme', 'light'),
-    globe: false,
+    globe: false, globeChosen: false,
+    threeD: store.get('threeD', true),
     controller: null, jmap: null, layout: null,
     loadToken: 0, fetchAbort: null,
 };
@@ -117,11 +119,21 @@ async function startJourney(token) {
     const payload = state.payload;
     const points = payload.journey.concat(state.home ? [state.home] : []);
     if (!state.jmap) {
-        state.jmap = new JourneyMap($one('map'), cfg, { onVenueClick: venueClick });
-        if (state.globe) state.jmap.globe = true;
+        state.jmap = new JourneyMap($one('map'), cfg, {
+            onVenueClick: venueClick,
+            onVenueHover: (key) => { if (state.controller) state.controller.venueHovered(key); },
+        });
+        state.jmap.threeD = state.threeD;
     }
     const mode = await state.jmap.chooseMode(points);
     if (token !== state.loadToken) return;
+    // Journeys that cross an ocean start on the globe, unless the visitor chose.
+    if (!state.globeChosen) {
+        state.globe = points.some((p) => points.some((q) => haversineMiles(p, q) > 3000));
+        showMapOptions();
+    }
+    state.jmap.globe = state.globe;
+    if (state.jmap.map) state.jmap.setGlobe(state.globe);
     await state.jmap.ensure(mode, state.theme);
     if (token !== state.loadToken) return;
     state.jmap.resize();
@@ -133,6 +145,7 @@ async function startJourney(token) {
         payload, cfg, jmap: state.jmap, layout: state.layout, home: state.home, speed: state.speed,
         onSpeed: (s) => { state.speed = s; store.set('speed', s); },
     });
+    applyPadding();                 // the chapter bar now exists and takes room at the top
     state.controller.start();
 }
 
@@ -214,6 +227,10 @@ function showMapOptions() {
         b.classList.toggle('active', state.globe);
         b.setAttribute('aria-pressed', state.globe);
     });
+    document.querySelectorAll('[data-j="threed"]').forEach((b) => {
+        b.classList.toggle('active', state.threeD);
+        b.setAttribute('aria-pressed', state.threeD);
+    });
 }
 document.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('click', async () => {
     state.theme = b.dataset.theme;
@@ -223,8 +240,15 @@ document.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('cli
 }, { signal: pageSignal }));
 document.querySelectorAll('[data-j="globe"]').forEach((b) => b.addEventListener('click', () => {
     state.globe = !state.globe;
+    state.globeChosen = true;
     showMapOptions();
     if (state.jmap) state.jmap.setGlobe(state.globe);
+}, { signal: pageSignal }));
+document.querySelectorAll('[data-j="threed"]').forEach((b) => b.addEventListener('click', () => {
+    state.threeD = !state.threeD;
+    store.set('threeD', state.threeD);
+    showMapOptions();
+    if (state.jmap) state.jmap.set3D(state.threeD);
 }, { signal: pageSignal }));
 
 let resizeTimer = null;
