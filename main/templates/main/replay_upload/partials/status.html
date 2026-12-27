@@ -1,0 +1,13 @@
+<div id="upload-status"
+     {% if busy %}hx-get="{% url 'replay_upload_status' upload.pk %}?was_busy=1" hx-trigger="every 2s" hx-swap="outerHTML"{% endif %}>
+  <div class="d-flex align-items-center gap-2 mb-2">
+    {% include "main/replay_upload/partials/status_badge.html" with status=upload.status label=upload.get_status_display %}
+    {% if busy %}<span class="spinner-border spinner-border-sm" role="status"></span>
+      <span class="text-muted small">Reading and analysing the games. This page updates by itself.</span>{% endif %}
+    {% if upload.finished_at %}<span class="text-muted small">finished {{ upload.finished_at|date:"Y-m-d H:i" }}</span>{% endif %}
+  </div>
+  <details {% if busy or upload.status == 'failed' %}open{% endif %}>
+    <summary class="small">Processing log</summary>
+    <pre class="small bg-light border p-2" style="max-height: 320px; overflow-y: auto; white-space: pre-wrap">{{ upload.log }}</pre>
+  </details>
+</div>

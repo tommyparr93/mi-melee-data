@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Replay uploads{% endblock %}
+{% block content %}
+<div class="container my-4">
+  <div class="d-flex justify-content-between align-items-center mb-3">
+    <h2 class="mb-0">Replay uploads</h2>
+    <a class="btn btn-primary" href="{% url 'replay_upload' %}">Upload replays</a>
+  </div>
+  <table class="table table-sm table-hover align-middle">
+    <thead><tr><th>Uploaded</th><th>Tournament</th><th>File</th>{% if request.user.is_staff %}<th>By</th>{% endif %}
+      <th>Status</th><th class="text-end">Sets</th><th class="text-end">Matched</th><th class="text-end">Games</th></tr></thead>
+    <tbody>
+    {% for u in uploads %}
+      <tr>
+        <td><a href="{% url 'replay_upload_detail' u.pk %}">{{ u.created_at|date:"Y-m-d H:i" }}</a></td>
+        <td>{{ u.tournament.name|default:"-" }}</td>
+        <td class="small text-muted">{{ u.original_name }}</td>
+        {% if request.user.is_staff %}<td class="small">{{ u.uploaded_by.get_username|default:"command line" }}</td>{% endif %}
+        <td>{% include "main/replay_upload/partials/status_badge.html" with status=u.status label=u.get_status_display %}</td>
+        <td class="text-end">{{ u.set_count }}</td>
+        <td class="text-end">{{ u.matched_count }}</td>
+        <td class="text-end">{{ u.game_count }}</td>
+      </tr>
+    {% empty %}
+      <tr><td colspan="8" class="text-muted">No uploads yet.</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endblock %}

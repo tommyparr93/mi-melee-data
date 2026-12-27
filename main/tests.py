@@ -2842,3 +2842,554 @@ class AccountPageTests(AccountTestBase):
         resp = self.client.get(f'/admin/auth/user/{viewer.pk}/change/')
         self.assertContains(resp, 'Tournament Organizers')
         self.assertContains(resp, 'this is me')
+
+
+# --- Replay backend: archive, matching, ingest, upload -------------------------------
+
+import io as _io
+import json as _json
+import os as _os
+import shutil as _shutil
+import tempfile as _tempfile
+import zipfile as _zipfile
+from unittest import mock as _mock
+
+from main.replays import archive as _archive
+from main.replays import matching as _matching
+from main.replays import storage as _storage
+
+
+def _fake_slp(spec):
+    """A file that passes the Slippi header check; the JSON after it drives the fake analyser."""
+    return _archive.SLP_HEADER + _json.dumps(spec).encode()
+
+
+def _fake_analyze(paths, *args, **kwargs):
+    out = {}
+    for path in paths:
+        with open(path, 'rb') as f:
+            raw = f.read()[len(_archive.SLP_HEADER):]
+        try:
+            spec = _json.loads(raw)
+        except ValueError:
+            out[path] = {'path': path, 'ok': False, 'error': 'bad file'}
+            continue
+        win = spec['winner']
+        out[path] = {
+            'path': path, 'ok': True, 'stats_version': 1,
+            'settings': {'stage_id': spec.get('stage', 31), 'slp_version': '3.17.0',
+                         'players': [{'port': p, 'character_id': c, 'costume': 0, 'display_name': n, 'nametag': '',
+                                      'connect_code': ''} for p, c, n in spec['players']]},
+            'metadata': {'start_at': '2026-12-11T00:44:12.585Z', 'last_frame': 4000},
+            'game_end': {'method': 2, 'lras_port': None, 'placements': [], 'winner_port': win},
+            'duration_frames': 4039,
+            'players': [{'port': p, 'won': p == win, 'stocks_remaining': 2 if p == win else 0,
+                         'kills': 4 if p == win else 2, 'l_cancel_success': 5, 'l_cancel_fail': 1}
+                        for p, c, n in spec['players']],
+            'stats': {'overall': [], 'stocks': [], 'conversions': []},
+            'highlights': [{'type': 'kill', 'port': win, 'start_frame': 100, 'end_frame': 200, 'label': 'x',
+                            'kill': True}],
+        }
+    return out
+
+
+def _zip_bytes(entries, compression=_zipfile.ZIP_DEFLATED):
+    buf = _io.BytesIO()
+    with _zipfile.ZipFile(buf, 'w', compression) as z:
+        for name, data in entries:
+            z.writestr(name, data)
+    return buf.getvalue()
+
+
+def _set_zip(games):
+    """games: [(file name, spec or raw text)]"""
+    return _zip_bytes([(n, _fake_slp(s) if isinstance(s, dict) else s) for n, s in games])
+
+
+class ReplayNormAndRoundTests(SimpleTestCase):
+    def test_norm(self):
+        n = _matching.norm
+        self.assertEqual(n('Team | Keaton'), 'keaton')
+        self.assertEqual(n('Walrus (#20, SSBM Rank 2025)'), 'walrus')
+        self.assertEqual(n('Ｎｅｇａｔ！ｖｅ'), 'negatve')
+        self.assertEqual(n('emergency broadcast'), 'emergencybroadcast')
+        self.assertEqual(n(None), '')
+
+    def test_round_codes(self):
+        rc = _matching.round_code
+        self.assertEqual(rc('Winners Round 1'), 'WR1')
+        self.assertEqual(rc('Losers Round 5'), 'LR5')
+        self.assertEqual(rc('Winners Quarter-Final'), 'WQF')
+        self.assertEqual(rc('Losers Semi-Final'), 'LSF')
+        self.assertEqual(rc('Winners Final'), 'WF')
+        self.assertEqual(rc('Grand Final Reset'), 'GF')
+
+    def test_set_and_game_names(self):
+        p = _archive.parse_set_title('Melee Singles WSF - Keaton (Marth) vs Walrus (Sheik)')
+        self.assertEqual((p['bracket'], p['round'], p['p1_tag'], p['p2_chars']),
+                         ('Melee Singles', 'WSF', 'Keaton', 'Sheik'))
+        self.assertEqual(_archive.parse_set_title('AM Bracket LR1 - a b (DK, Falcon) vs c (Fox)')['p1_chars'],
+                         'DK, Falcon')
+        self.assertIsNone(_archive.parse_set_title('random folder'))
+        g = _archive.parse_game_name("2 - Keaton (Marth), TrevMoney (Falco) - Pokémon Stadium.slp")
+        self.assertEqual((g['number'], g['tag_b'], g['chars_b']), (2, 'TrevMoney', 'Falco'))
+        self.assertEqual(_matching.char_ids('DK, Falcon'), {1, 0})
+        self.assertTrue(_matching.is_side_bracket_name('AM Bracket'))
+        self.assertTrue(_matching.is_side_bracket_name('Redemption Bracket'))
+        self.assertFalse(_matching.is_side_bracket_name('Melee Singles'))
+
+
+class ReplayMatcherTests(SimpleTestCase):
+    def site(self):
+        S = _matching.SiteSet
+        return [S(1, 'Winners Semi-Final', 10, 'Walrus', 11, 'Keaton', 1, 2),
+                S(2, 'Losers Round 1', 12, 'Soph', 13, 'Baron', 2, 0),
+                S(3, 'Winners Round 1', 11, 'Keaton', 14, 'TrevMoney', 2, 0)]
+
+    def test_exact_and_swapped(self):
+        C = _matching.Candidate
+        m, learned = _matching.match_sets([C('a', 'Melee Singles', 'WSF', 'Keaton', 'Walrus'),
+                                           C('b', 'Melee Singles', 'WR1', 'Keaton', 'TrevMoney')], self.site())
+        self.assertEqual(m['a'].site_set.id, 1)
+        self.assertTrue(m['a'].flipped)
+        self.assertEqual((m['a'].player1_id, m['a'].player2_id), (11, 10))
+        self.assertEqual(m['a'].site_score(), (2, 1))
+        self.assertFalse(m['b'].flipped)
+        self.assertEqual(m['b'].step, 0)
+        self.assertEqual(learned, [])
+
+    def test_alias_pass_finds_renamed_player(self):
+        C = _matching.Candidate
+        m, learned = _matching.match_sets([C('x', 'Melee Singles', 'LR1', 'FalcoYaoi', 'Baron')], self.site())
+        self.assertEqual(m['x'].site_set.id, 2)
+        self.assertEqual(m['x'].step, 1)
+        self.assertEqual(learned, [('falcoyaoi', 'FalcoYaoi', 12)])
+        # Known alias: matched on the first pass.
+        m, learned = _matching.match_sets([C('x', 'Melee Singles', 'LR1', 'FalcoYaoi', 'Baron')], self.site(),
+                                          aliases={'falcoyaoi': {12}})
+        self.assertEqual(m['x'].step, 0)
+        self.assertEqual(learned, [])
+
+    def test_wrong_round_or_taken_set_not_matched(self):
+        C = _matching.Candidate
+        m, _ = _matching.match_sets([C('x', 'Melee Singles', 'LR2', 'Soph', 'Baron')], self.site())
+        self.assertEqual(m, {})
+        m, _ = _matching.match_sets([C('x', 'Melee Singles', 'LR1', 'Soph', 'Baron')], self.site(), used_set_ids={2})
+        self.assertEqual(m, {})
+
+    def test_side_brackets(self):
+        C = _matching.Candidate
+        cands = [C('a', 'Melee Singles', 'WSF', 'Keaton', 'Walrus'),
+                 C('b', 'AM Bracket', 'LR1', 'Foo', 'Bar'),
+                 C('c', 'Low Tier Bracket', 'WR1', 'Keaton', 'Nobody')]
+        matches, side, learned, main = _matching.classify(cands, self.site())
+        self.assertEqual(set(matches), {'a'})
+        self.assertEqual(side, {'b', 'c'})   # a keyword; and a bracket with no exact match
+        self.assertEqual(main, {'Melee Singles'})
+
+    def test_score_mismatch(self):
+        from main.replays.ingest import plan_is_good
+        wins = _matching.score_from_games([(1, {1: 0, 2: 1}), (2, {1: 0, 2: 1}), (2, {1: 0, 2: 1})])
+        self.assertEqual(wins, [1, 2])
+        self.assertTrue(plan_is_good({'status': 'auto', 'site_score': (1, 2), 'score': wins}))
+        self.assertFalse(plan_is_good({'status': 'auto', 'site_score': (2, 1), 'score': wins}))
+        self.assertFalse(plan_is_good({'status': 'unmatched', 'site_score': None, 'score': wins}))
+        self.assertTrue(plan_is_good({'status': 'side', 'site_score': None, 'score': wins}))
+
+    def test_port_mapping(self):
+        mp = _matching.map_ports
+        norms = ({'keaton'}, {'walrus'})
+        chars = ({9}, {19})
+        players = [{'port': 1, 'character_id': 19, 'display_name': 'Walrus'},
+                   {'port': 4, 'character_id': 9, 'display_name': 'Keaton'}]
+        self.assertEqual(mp(players, norms, chars), ({1: 1, 4: 0}, 'name'))
+        # A display name cut to 15 characters still counts.
+        long = [{'port': 1, 'character_id': 9, 'display_name': 'SHINOBININJAMAS'},
+                {'port': 2, 'character_id': 19, 'display_name': ''}]
+        self.assertEqual(mp(long, ({'shinobininjamaster4'}, {'x'}), chars), ({1: 0, 2: 1}, 'name'))
+        nameless = [{'port': 1, 'character_id': 19, 'display_name': ''}, {'port': 2, 'character_id': 9}]
+        info = _archive.parse_game_name('1 - Walrus (Sheik), Keaton (Marth) - Battlefield.slp')
+        self.assertEqual(mp(nameless, norms, chars, info), ({1: 1, 2: 0}, 'filename'))
+        self.assertEqual(mp(nameless, norms, chars), ({1: 1, 2: 0}, 'characters'))
+        ditto = [{'port': 1, 'character_id': 9}, {'port': 2, 'character_id': 9}]
+        self.assertEqual(mp(ditto, norms, ({9}, {9})), ({1: 0, 2: 1}, 'port-order'))
+
+
+class ReplayArchiveSafetyTests(SimpleTestCase):
+    def setUp(self):
+        self.dir = _tempfile.mkdtemp()
+        self.work = _os.path.join(self.dir, 'work')
+        _os.makedirs(self.work)
+
+    def tearDown(self):
+        _shutil.rmtree(self.dir, ignore_errors=True)
+
+    def write(self, name, data):
+        path = _os.path.join(self.dir, name)
+        with open(path, 'wb') as f:
+            f.write(data)
+        return path
+
+    def read(self, path, **kw):
+        reader, gen = _archive.iter_sets(path, self.work, **kw)
+        sets = []
+        for s in gen:
+            games = []
+            for g in s.games:
+                with open(g.path, 'rb') as f:
+                    games.append((g.game_number, g.name, f.read()[:11]))
+            sets.append((s.title, games))
+        return sets, reader.report
+
+    def test_nested_zips_enforcer_skipped_and_games_ordered(self):
+        spec = {'players': [], 'winner': 1}
+        inner = _set_zip([('2 - A (Fox), B (Falco) - Battlefield.slp', spec),
+                          ('1 - A (Fox), B (Falco) - Final Destination.slp', spec),
+                          ('notes.txt', 'hello')])
+        path = self.write('export.zip', _zip_bytes([
+            ('Event/enforcer.csv', 'player,flag\nsecret,1\n'),
+            ('Event/Melee Singles WR1 - A (Fox) vs B (Falco).zip', inner)]))
+        with _mock.patch.object(_zipfile.ZipFile, 'open', autospec=True, side_effect=_zipfile.ZipFile.open) as zopen:
+            sets, report = self.read(path)
+        opened = [getattr(c.args[1], 'filename', c.args[1]) for c in zopen.call_args_list]
+        self.assertFalse(any('enforcer' in n for n in opened))
+        self.assertEqual(len(sets), 1)
+        title, games = sets[0]
+        self.assertEqual(title, 'Melee Singles WR1 - A (Fox) vs B (Falco)')
+        self.assertEqual([g[0] for g in games], [1, 2])
+        self.assertTrue(games[0][1].startswith('1 - '))
+        self.assertEqual(report.skipped_other, 2)   # enforcer.csv and notes.txt, never read
+        self.assertEqual(report.skipped_bad, [])
+        self.assertEqual(_os.listdir(self.work), [])  # scratch copies removed
+
+    def test_traversal_names_refused(self):
+        spec = {'players': [], 'winner': 1}
+        path = self.write('x.zip', _zip_bytes([('../../evil.slp', _fake_slp(spec)),
+                                               ('/abs/evil2.slp', _fake_slp(spec)),
+                                               ('ok/1 - good.slp', _fake_slp(spec))]))
+        sets, report = self.read(path)
+        self.assertEqual([t for t, _g in sets], ['ok'])
+        self.assertEqual(sorted(r for _n, r in report.skipped_bad), ['unsafe path', 'unsafe path'])
+        self.assertFalse(_os.path.exists(_os.path.join(self.dir, '..', 'evil.slp')))
+
+    def test_bad_header_refused(self):
+        path = self.write('x.zip', _zip_bytes([('s/1 - a.slp', b'not a replay at all'),
+                                               ('s/2 - b.slp', _fake_slp({'winner': 1}))]))
+        sets, report = self.read(path)
+        self.assertEqual(len(sets[0][1]), 1)
+        self.assertIn('bad header', report.skipped_bad[0][1])
+
+    def test_zip_bomb_ratio_refused(self):
+        bomb = _archive.SLP_HEADER + b'\0' * (3 * 1024 * 1024)
+        path = self.write('x.zip', _zip_bytes([('s/1 - bomb.slp', bomb)]))
+        sets, report = self.read(path)
+        self.assertEqual(sets, [])
+        self.assertIn('ratio', report.skipped_bad[0][1])
+
+    def test_size_limits_count_real_bytes(self):
+        data = _fake_slp({'winner': 1, 'pad': 'x' * 5000})
+        path = self.write('x.zip', _zip_bytes([('s/1 - a.slp', data)], compression=_zipfile.ZIP_STORED))
+        with _mock.patch.object(_archive, 'MAX_SLP_BYTES', 1000):
+            sets, report = self.read(path)
+        self.assertEqual(sets, [])
+        self.assertIn('larger than', report.skipped_bad[0][1])
+        with _mock.patch.object(_archive, 'MAX_TOTAL_BYTES', 1000):
+            with self.assertRaises(_archive.ArchiveError):
+                self.read(path)
+        with _mock.patch.object(_archive, 'MAX_ENTRIES', 0):
+            with self.assertRaises(_archive.ArchiveError):
+                self.read(path)
+
+    def test_folder_of_loose_slp_and_set_zips(self):
+        spec = {'winner': 1}
+        folder = _os.path.join(self.dir, 'export')
+        _os.makedirs(_os.path.join(folder, 'Melee Singles WF - A (Fox) vs B (Falco)'))
+        with open(_os.path.join(folder, 'Melee Singles WF - A (Fox) vs B (Falco)', 'Game 1.slp'), 'wb') as f:
+            f.write(_fake_slp(spec))
+        with open(_os.path.join(folder, 'Melee Singles GF - A (Fox) vs C (Puff).zip'), 'wb') as f:
+            f.write(_set_zip([('1 - x.slp', spec), ('2 - y.slp', spec)]))
+        with open(_os.path.join(folder, 'readme.txt'), 'w') as f:
+            f.write('x')
+        sets, report = self.read(folder)
+        self.assertEqual(sorted((t, len(g)) for t, g in sets),
+                         [('Melee Singles GF - A (Fox) vs C (Puff)', 2), ('Melee Singles WF - A (Fox) vs B (Falco)', 1)])
+        self.assertEqual(report.skipped_other, 1)
+
+    def test_not_a_zip(self):
+        path = self.write('x.zip', b'plain text')
+        with self.assertRaises(_archive.ArchiveError):
+            self.read(path)
+
+
+class ReplayStorageTests(SimpleTestCase):
+    def test_paths_and_gzip_roundtrip(self):
+        import gzip
+        root = _tempfile.mkdtemp()
+        try:
+            with self.settings(REPLAY_ROOT=root):
+                sha = 'ab' * 32
+                self.assertEqual(_storage.game_relpath(1710680, sha), f'1710680/{sha}.slp.gz')
+                with self.assertRaises(ValueError):
+                    _storage.game_relpath(1, '../x')
+                with self.assertRaises(ValueError):
+                    _storage.abspath('../outside')
+                src = _os.path.join(root, 'g.slp')
+                with open(src, 'wb') as f:
+                    f.write(_fake_slp({'winner': 1}))
+                rel, size = _storage.store_game(5, src, sha)
+                self.assertEqual(_storage.abspath(rel), _os.path.join(_os.path.abspath(root), '5', f'{sha}.slp.gz'))
+                with gzip.open(_storage.abspath(rel)) as f:
+                    self.assertTrue(f.read().startswith(_archive.SLP_HEADER))
+                self.assertEqual(_storage.store_game(5, src, sha), (rel, size))   # already there: no-op
+        finally:
+            _shutil.rmtree(root, ignore_errors=True)
+
+
+class ReplayIngestTests(TestCase):
+    """Ingest with the Node analyser mocked out."""
+
+    def setUp(self):
+        from main.models import Character, Stage
+        self.root = _tempfile.mkdtemp()
+        self.override = self.settings(REPLAY_ROOT=self.root)
+        self.override.enable()
+        self.t = make_tournament(500, name='Zams')
+        self.keaton = Player.objects.create(name='Keaton')
+        self.walrus = Player.objects.create(name='Walrus')
+        self.soph = Player.objects.create(name='Soph')
+        self.baron = Player.objects.create(name='Baron')
+        # Site order differs from the replay's on purpose (Walrus first).
+        self.wsf = Set.objects.create(id=9001, player1=self.walrus, player2=self.keaton, player1_score=1,
+                                      player2_score=2, winner_id=self.keaton.id, tournament=self.t,
+                                      location='Winners Semi-Final')
+        self.lr1 = Set.objects.create(id=9002, player1=self.soph, player2=self.baron, player1_score=2,
+                                      player2_score=0, winner_id=self.soph.id, tournament=self.t,
+                                      location='Losers Round 1')
+        self.spare = Set.objects.create(id=9003, player1=self.keaton, player2=self.baron, player1_score=2,
+                                        player2_score=0, winner_id=self.keaton.id, tournament=self.t,
+                                        location='Winners Round 1')
+        for mid, name in ((9, 'Marth'), (19, 'Sheik'), (20, 'Falco'), (13, 'Pikachu'), (2, 'Fox')):
+            Character.objects.create(name=name, melee_id=mid)
+        Stage.objects.create(id=31, name='Battlefield', is_legal=True)
+        Stage.objects.create(id=10, name='Mute City')
+        kw = [(1, 9, 'Keaton'), (2, 19, 'Walrus')]
+        fp = [(1, 20, 'FalcoYaoi'), (3, 13, 'Baron')]
+        self.zip_path = _os.path.join(self.root, 'export.zip')
+        with open(self.zip_path, 'wb') as f:
+            f.write(_zip_bytes([
+                ('enforcer.csv', 'private'),
+                ('Melee Singles WSF - Keaton (Marth) vs Walrus (Sheik).zip', _set_zip([
+                    ('1 - Keaton (Marth), Walrus (Sheik) - Battlefield.slp', {'players': kw, 'winner': 1}),
+                    ('3 - Keaton (Marth), Walrus (Sheik) - Mute City.slp', {'players': kw, 'winner': 1, 'stage': 10}),
+                    ('2 - Keaton (Marth), Walrus (Sheik) - Battlefield.slp', {'players': kw, 'winner': 2, 'n': 2}),
+                ])),
+                ('Melee Singles LR1 - FalcoYaoi (Falco) vs Baron (Pikachu).zip', _set_zip([
+                    ('1 - FalcoYaoi (Falco), Baron (Pikachu) - Battlefield.slp', {'players': fp, 'winner': 1}),
+                    ('2 - FalcoYaoi (Falco), Baron (Pikachu) - Battlefield.slp', {'players': fp, 'winner': 1, 'n': 2}),
+                ])),
+                ('AM Bracket LR1 - Keaton (Fox) vs Stranger (Fox).zip', _set_zip([
+                    ('1 - Keaton (Fox), Stranger (Fox) - Battlefield.slp',
+                     {'players': [(1, 2, 'Keaton'), (2, 2, 'Stranger')], 'winner': 2}),
+                ])),
+            ]))
+        self.patch = _mock.patch('main.replays.ingest.analyze_paths', side_effect=_fake_analyze)
+        self.patch.start()
+
+    def tearDown(self):
+        self.patch.stop()
+        self.override.disable()
+        _shutil.rmtree(self.root, ignore_errors=True)
+
+    def ingest(self, **kw):
+        from main.replays.ingest import ingest_archive
+        return ingest_archive(self.zip_path, self.t, **kw)
+
+    def test_ingest_matches_maps_and_is_idempotent(self):
+        from main.models import Game, PlayerTagAlias, ReplayGame, ReplayPlayerGame, ReplaySet
+        res = self.ingest(publish=True)
+        self.assertEqual((res.sets, res.games, res.matched, res.same_score, res.side), (3, 6, 2, 2, 1))
+        wsf = ReplaySet.objects.get(set=self.wsf)
+        self.assertEqual(wsf.match_status, 'auto')
+        self.assertEqual((wsf.player1, wsf.player2), (self.keaton, self.walrus))
+        self.assertEqual((wsf.p1_score, wsf.p2_score), (2, 1))
+        self.assertTrue(wsf.is_published)
+        self.assertEqual([g.game_number for g in wsf.games.all()], [1, 2, 3])
+        mute = wsf.games.get(game_number=3)
+        self.assertEqual(mute.stage_id, 10)
+        self.assertTrue(_os.path.exists(_storage.abspath(mute)))
+        self.assertEqual(mute.stats['mapping'], {'ports': {'1': 0, '2': 1}, 'method': 'name'})
+        self.assertEqual(mute.highlights[0]['type'], 'kill')
+        rpg = ReplayPlayerGame.objects.get(game=mute, port=1)
+        self.assertEqual((rpg.player, rpg.character_id, rpg.won, rpg.l_cancel_success), (self.keaton, 9, True, 5))
+        # The renamed player is found through the alias pass, and remembered.
+        lr1 = ReplaySet.objects.get(set=self.lr1)
+        self.assertEqual(lr1.player1, self.soph)
+        self.assertTrue(PlayerTagAlias.objects.filter(alias='falcoyaoi', player=self.soph).exists())
+        side = ReplaySet.objects.get(match_status='side')
+        self.assertIsNone(side.set)
+        self.assertEqual(side.player1, self.keaton)   # confident: a tournament entrant
+        self.assertIsNone(side.player2)
+        # Game rows follow Set.player1/2 (Walrus is the site's player 1 here).
+        g1 = Game.objects.get(set=self.wsf, game_number=1)
+        self.assertEqual((g1.source, g1.replay_game.game_number, g1.stage_id), ('replay', 1, 31))
+        self.assertEqual((g1.player1_character.name, g1.player2_character.name), ('Sheik', 'Marth'))
+        self.assertEqual((g1.winner, g1.player1_stocks, g1.player2_stocks), (self.keaton, 0, 2))
+        self.assertEqual(Game.objects.filter(source='replay').count(), 5)
+
+        counts = (ReplaySet.objects.count(), ReplayGame.objects.count(), ReplayPlayerGame.objects.count(),
+                  Game.objects.count(), PlayerTagAlias.objects.count())
+        res2 = self.ingest(publish=True)
+        self.assertEqual((res2.created_sets, res2.updated_sets, res2.created_games), (0, 3, 0))
+        self.assertEqual(counts, (ReplaySet.objects.count(), ReplayGame.objects.count(),
+                                  ReplayPlayerGame.objects.count(), Game.objects.count(),
+                                  PlayerTagAlias.objects.count()))
+
+    def test_dry_run_writes_nothing(self):
+        from main.models import ReplayGame, ReplaySet
+        res = self.ingest(dry_run=True)
+        self.assertEqual(res.matched, 2)
+        self.assertEqual((ReplaySet.objects.count(), ReplayGame.objects.count()), (0, 0))
+        self.assertFalse(_os.path.exists(_os.path.join(self.root, '500')))
+        self.assertTrue(any('Mute City' in line for line in res.lines))
+
+    def test_replay_data_overrides_startgg_game_rows(self):
+        from main.models import Game
+        Game.objects.create(set=self.wsf, game_number=1, source='startgg', stage_id=10)
+        self.ingest()
+        g = Game.objects.get(set=self.wsf, game_number=1)
+        self.assertEqual((g.source, g.stage_id), ('replay', 31))
+
+    def test_review_changes_keep_game_rows_in_step(self):
+        from main.models import Game, ReplaySet
+        from main.replays import review
+        self.ingest()
+        rs = ReplaySet.objects.get(set=self.wsf)
+        review.mark_ignored(rs)
+        self.assertFalse(Game.objects.filter(set=self.wsf).exists())
+        rs.refresh_from_db()
+        self.assertEqual(rs.match_status, 'unmatched')
+        review.match_to_set(rs, self.wsf)
+        rs.refresh_from_db()
+        self.assertEqual((rs.match_status, rs.player1, rs.p1_score), ('manual', self.keaton, 2))
+        self.assertEqual(Game.objects.filter(set=self.wsf, source='replay').count(), 3)
+        # Swapping ports on game 1 flips its winner and the set score.
+        review.swap_ports(rs.games.get(game_number=1))
+        rs.refresh_from_db()
+        self.assertEqual((rs.p1_score, rs.p2_score), (1, 2))
+        self.assertEqual(Game.objects.get(set=self.wsf, game_number=1).winner, self.walrus)
+        # A hand match and a hand mapping survive a re-upload.
+        self.ingest()
+        rs.refresh_from_db()
+        self.assertEqual(rs.match_status, 'manual')
+        self.assertEqual(rs.games.get(game_number=1).stats['mapping']['method'], 'manual')
+        review.mark_side(rs)
+        self.assertFalse(Game.objects.filter(replay_game__replay_set=rs).exists())
+
+
+class ReplayUploadPageTests(TestCase):
+    def setUp(self):
+        from django.contrib.auth.models import Permission
+        from main.models import SiteSettings
+        cache.clear()
+        self.root = _tempfile.mkdtemp()
+        self.override = self.settings(REPLAY_ROOT=self.root)
+        self.override.enable()
+        SiteSettings(replay_upload=True, replays_public='public').save()
+        User = get_user_model()
+        perm = Permission.objects.get(codename='upload_replays')
+        self.plain = User.objects.create_user('plain', password='x')
+        self.staff = User.objects.create_user('staff', password='x', is_staff=True)
+        self.to = User.objects.create_user('to', password='x')
+        self.to.user_permissions.add(perm)
+        self.other_to = User.objects.create_user('to2', password='x')
+        self.other_to.user_permissions.add(perm)
+        self.t = make_tournament(600, name='Gotta Gacha')
+
+    def tearDown(self):
+        self.override.disable()
+        _shutil.rmtree(self.root, ignore_errors=True)
+        cache.clear()
+
+    def test_access(self):
+        url = reverse('replay_upload')
+        self.assertEqual(self.client.get(url).status_code, 302)   # anonymous: log in
+        self.client.force_login(self.plain)
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.client.force_login(self.to)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(url).status_code, 200)
+        r = self.client.get(reverse('replay_upload_tournament_search'), {'q': 'gacha'})
+        self.assertContains(r, 'Gotta Gacha')
+
+    def test_switch_off_is_404(self):
+        from main.models import SiteSettings
+        SiteSettings(replay_upload=False).save()
+        self.client.force_login(self.staff)
+        self.assertEqual(self.client.get(reverse('replay_upload')).status_code, 404)
+        self.assertEqual(self.client.get(reverse('replay_upload_list')).status_code, 404)
+
+    def test_upload_streams_to_disk_and_starts_ingest(self):
+        import hashlib
+        from main.models import ReplayUpload
+        self.client.force_login(self.to)
+        data = _zip_bytes([('s/1 - a.slp', _fake_slp({'winner': 1}))])
+        f = _io.BytesIO(data)
+        f.name = 'export.zip'
+        with _mock.patch('main.replays.jobs.start_background_ingest') as start, \
+                self.captureOnCommitCallbacks(execute=True):
+            r = self.client.post(reverse('replay_upload'), {'tournament': self.t.id, 'archive': f})
+        up = ReplayUpload.objects.get()
+        self.assertRedirects(r, reverse('replay_upload_detail', args=[up.pk]))
+        start.assert_called_once_with(up.pk)
+        self.assertEqual((up.uploaded_by, up.tournament, up.original_name, up.status),
+                         (self.to, self.t, 'export.zip', 'pending'))
+        self.assertTrue(up.archive_path.startswith('uploads/'))
+        with open(_storage.abspath(up.archive_path), 'rb') as saved:
+            self.assertEqual(saved.read(), data)
+        self.assertEqual(up.sha256, hashlib.sha256(data).hexdigest())
+        # Their own upload is visible; another TO's is not; staff see all.
+        self.assertEqual(self.client.get(reverse('replay_upload_detail', args=[up.pk])).status_code, 200)
+        self.client.force_login(self.other_to)
+        self.assertEqual(self.client.get(reverse('replay_upload_detail', args=[up.pk])).status_code, 404)
+        self.client.force_login(self.staff)
+        self.assertContains(self.client.get(reverse('replay_upload_list')), 'export.zip')
+
+    def test_upload_rejects_non_zip_and_too_big(self):
+        from main.models import ReplayUpload
+        self.client.force_login(self.staff)
+        f = _io.BytesIO(b'hello')
+        f.name = 'x.zip'
+        r = self.client.post(reverse('replay_upload'), {'tournament': self.t.id, 'archive': f})
+        self.assertEqual(r.status_code, 400)
+        f = _io.BytesIO(b'x' * (3 * 1024 * 1024))
+        f.name = 'big.zip'
+        with self.settings(REPLAY_MAX_UPLOAD_MB=1):
+            r = self.client.post(reverse('replay_upload'), {'tournament': self.t.id, 'archive': f})
+        self.assertEqual(r.status_code, 413)
+        self.assertEqual(ReplayUpload.objects.count(), 0)
+        self.assertEqual(_os.listdir(_storage.uploads_dir()), [])
+
+    def test_review_page_and_actions(self):
+        from main.models import ReplaySet, ReplayUpload
+        p1 = Player.objects.create(name='A')
+        p2 = Player.objects.create(name='B')
+        s = make_set(7001, p1, p2, p1, self.t)
+        up = ReplayUpload.objects.create(tournament=self.t, uploaded_by=self.to, status='review')
+        rs = ReplaySet.objects.create(upload=up, tournament=self.t, bracket='Melee Singles', round_code='WR1',
+                                      p1_tag='A', p2_tag='B', match_status='unmatched')
+        self.client.force_login(self.to)
+        r = self.client.get(reverse('replay_upload_detail', args=[up.pk]))
+        self.assertContains(r, 'Pool: A vs B')   # the free site set is offered
+        r = self.client.post(reverse('replay_set_match', args=[up.pk, rs.pk]), {'match': str(s.id)})
+        self.assertEqual(r.status_code, 302)
+        rs.refresh_from_db()
+        self.assertEqual((rs.set, rs.match_status, rs.player1), (s, 'manual', p1))
+        self.client.post(reverse('replay_upload_publish', args=[up.pk]))
+        rs.refresh_from_db()
+        self.assertTrue(rs.is_published)
+        self.client.post(reverse('replay_upload_unpublish', args=[up.pk]))
+        rs.refresh_from_db()
+        self.assertFalse(rs.is_published)
+        self.client.force_login(self.plain)
+        self.assertEqual(self.client.post(reverse('replay_upload_publish', args=[up.pk])).status_code, 403)

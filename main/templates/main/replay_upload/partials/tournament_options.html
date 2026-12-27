@@ -1,0 +1,12 @@
+<div class="list-group" style="max-height: 320px; overflow-y: auto">
+  {% for t in tournaments %}
+    <a href="#" class="list-group-item list-group-item-action py-1 small" data-id="{{ t.id }}"
+       data-label="{{ t.name }} ({{ t.date|date:'Y-m-d' }})">
+      <strong>{{ t.name }}</strong>
+      <span class="text-muted">{{ t.date|date:"Y-m-d" }}{% if t.city %} &middot; {{ t.city }}{% endif %} &middot; id {{ t.id }}</span>
+      {% if t.replay_count %}<span class="badge bg-secondary ms-1">{{ t.replay_count }} replay sets already</span>{% endif %}
+    </a>
+  {% empty %}
+    <div class="text-muted small">No tournaments match{% if q %} "{{ q }}"{% endif %}.</div>
+  {% endfor %}
+</div>
