@@ -5074,3 +5074,64 @@ class EloChartStylesPageTests(TestCase):
         r = self.client.get(url)
         self.assertEqual(r.status_code, 200)
         self.assertContains(r, 'Elo chart styles')
+
+
+class EloKeyWinsAndSeasonTests(TestCase):
+    """Top-10 hardest event wins, run odds, and the season window for PR charts."""
+
+    def setUp(self):
+        import datetime
+        cache.clear()
+        self.a = Player.objects.create(name='A')
+        self.b = Player.objects.create(name='B')
+        self.d = datetime.date
+
+    def tearDown(self):
+        cache.clear()
+
+    def _rated(self, sid, t, winner, expected_a, date, a_before=1500, a_after=1510):
+        from main.models import SetRating
+        s = make_set(sid, self.a, self.b, winner, t)
+        SetRating.objects.create(set=s, date=date, player1_before=a_before, player1_after=a_after,
+                                 player2_before=1500, player2_after=1490, player1_expected=expected_a,
+                                 tournament_k=1, margin_k=1)
+
+    def test_run_odds_multiply_the_odds_of_what_happened(self):
+        from main.elo_queries import player_elo_by_tournament
+        t = make_tournament(1, date='2025-01-01')
+        self._rated(1, t, self.a, 0.5, self.d(2025, 1, 1))
+        self._rated(2, t, self.b, 0.8, self.d(2025, 1, 1))  # A lost a set it was 80% to win
+        odds = player_elo_by_tournament(self.a.id)[t.id]['run_odds']
+        self.assertAlmostEqual(odds, 0.5 * 0.2)
+
+    def test_key_wins_are_the_lowest_odds_wins_only(self):
+        from main.elo_queries import key_win_ids
+        by_t = {i: {'run_odds': odds} for i, odds in enumerate([0.9, 0.05, 0.3, 0.01, 0.5], start=1)}
+        placements = {1: 1, 2: 1, 3: 2, 4: 1, 5: 1}  # event 3 was not a win
+        self.assertEqual(key_win_ids(by_t, placements, n=2), {4, 2})
+        self.assertEqual(key_win_ids(by_t, placements, n=10), {1, 2, 4, 5})
+
+    def test_season_window_starts_from_the_rating_going_in(self):
+        from main.elo_queries import players_elo_window
+        before = make_tournament(1, date='2024-12-01')
+        inside = make_tournament(2, date='2025-02-01')
+        self._rated(1, before, self.a, 0.5, self.d(2024, 12, 1), 1500, 1520)
+        self._rated(2, inside, self.a, 0.5, self.d(2025, 2, 1), 1520, 1535)
+        w = players_elo_window([self.a.id], self.d(2025, 1, 1), self.d(2025, 6, 30))[self.a.id]
+        self.assertEqual(w['start'], 1520)
+        self.assertEqual([(e['tid'], e['after'], e['delta']) for e in w['events']], [(2, 1535, 15)])
+
+    def test_season_chart_fragment_gated_and_renders(self):
+        from main.models import PRSeason, PRSeasonResult, SiteSettings
+        from main.models import Region
+        Region.objects.get_or_create(id=7, defaults={'name': 'Michigan'})
+        season = PRSeason.objects.create(name='S', start_date='2025-01-01', end_date='2025-06-30', region_code_id=7)
+        PRSeasonResult.objects.create(pr_season=season, player=self.a, rank='1')
+        inside = make_tournament(2, date='2025-02-01')
+        self._rated(2, inside, self.a, 0.5, self.d(2025, 2, 1), 1520, 1535)
+        url = f'/elo/season/{season.id}/chart/'
+        self.assertEqual(self.client.get(url).status_code, 404)
+        SiteSettings(elo_analytics='public').save()
+        r = self.client.get(url)
+        self.assertContains(r, 'Elo across S')
+        self.assertContains(r, "'elo-mode:pr', 'dates'")

@@ -1,0 +1,78 @@
+{% if players %}
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-2">
+    <div>
+        <div class="fw-bold">Elo across {{ season.name }}</div>
+        <small class="text-muted">Ranked players' ratings through the season. Hover a line or pick a name to follow one player.</small>
+    </div>
+    <div id="elo-season-mode-{{ season.id }}"></div>
+</div>
+<div class="row g-3">
+    <div class="col-lg-9">
+        <div style="position: relative; height: 340px;">
+            <canvas id="elo-season-chart-{{ season.id }}" aria-label="Elo of the ranked players across {{ season.name }}"></canvas>
+        </div>
+    </div>
+    <div class="col-lg-3">
+        <div class="list-group list-group-flush small elo-season-list" id="elo-season-list-{{ season.id }}" style="max-height: 340px; overflow-y: auto;">
+            {% for p in players %}
+            <button type="button" class="list-group-item list-group-item-action d-flex justify-content-between align-items-center py-1"
+                    data-pid="{{ p.id }}">
+                <span><span class="text-muted me-1">#{{ p.rank }}</span>{{ p.name }}</span>
+                <span class="fw-semibold" data-end></span>
+            </button>
+            {% endfor %}
+        </div>
+    </div>
+</div>
+<details class="mt-2 small">
+    <summary class="text-muted">Table view</summary>
+    <table class="table table-sm mt-2 mb-0">
+        <thead><tr><th>PR</th><th>Player</th><th class="text-end">Going in</th><th class="text-end">Now / at end</th><th class="text-end">Change</th><th class="text-end">Events</th></tr></thead>
+        <tbody id="elo-season-table-{{ season.id }}"></tbody>
+    </table>
+</details>
+<script id="elo-season-data-{{ season.id }}" type="application/json">{{ players_json|safe }}</script>
+{% include 'main/elo/_chart_loader.html' %}
+<script>
+(function () {
+    var sid = '{{ season.id }}';
+    var players = JSON.parse(document.getElementById('elo-season-data-' + sid).textContent);
+    var list = document.getElementById('elo-season-list-' + sid);
+    var body = document.getElementById('elo-season-table-' + sid);
+    function endOf(p) { return p.events.length ? p.events[p.events.length - 1].after : p.start; }
+    players.forEach(function (p) {
+        var btn = list.querySelector('[data-pid="' + p.id + '"]');
+        if (btn) btn.querySelector('[data-end]').textContent = Math.round(endOf(p));
+        var d = endOf(p) - (p.start != null ? p.start : endOf(p));
+        var tr = document.createElement('tr');
+        [p.rank, p.name, p.start != null ? Math.round(p.start) : '', Math.round(endOf(p)),
+         (d > 0.5 ? '▲ +' : d < -0.5 ? '▼ −' : '') + Math.abs(Math.round(d)), p.events.length].forEach(function (v, i) {
+            var td = document.createElement('td'); td.textContent = v; if (i >= 2) td.className = 'text-end'; tr.appendChild(td);
+        });
+        body.appendChild(tr);
+    });
+    var focus = players[0].id, chart = null;
+    function mark() {
+        list.querySelectorAll('[data-pid]').forEach(function (b) { b.classList.toggle('active', +b.dataset.pid === focus); });
+    }
+    function draw(mode) {
+        chart = window.EloTimeline.season(document.getElementById('elo-season-chart-' + sid), players, {
+            mode: mode, focus: focus, start: '{{ start }}', end: '{{ end }}',
+            onFocus: function (pid) { focus = pid; mark(); },
+        });
+    }
+    list.addEventListener('click', function (e) {
+        var b = e.target.closest('[data-pid]');
+        if (!b) return;
+        focus = +b.dataset.pid; mark();
+        if (chart) chart.setFocus(focus);
+    });
+    mark();
+    window.eloWhenReady(function () {
+        window.EloTimeline.toggle(document.getElementById('elo-season-mode-' + sid), 'elo-mode:pr', 'dates', draw);
+    });
+})();
+</script>
+{% else %}
+<div class="text-muted small py-3 text-center">No rated sets for this season's ranked players.</div>
+{% endif %}

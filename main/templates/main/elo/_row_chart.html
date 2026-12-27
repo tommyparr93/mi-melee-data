@@ -1,5 +1,9 @@
 {% if n_events %}
-<div style="position: relative; height: 200px;">
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-1">
+    {% include 'main/elo/_shape_key.html' %}
+    <div id="elo-row-mode-{{ player.id }}"></div>
+</div>
+<div style="position: relative; height: 220px;">
     <canvas id="elo-row-chart-{{ player.id }}" aria-label="Elo rating of {{ player.name }} after each event"></canvas>
 </div>
 <script id="elo-row-data-{{ player.id }}" type="application/json">{{ chart_json|safe }}</script>
@@ -7,7 +11,11 @@
 <script>
 window.eloWhenReady(function () {
     var c = document.getElementById('elo-row-chart-{{ player.id }}');
-    if (c) window.EloCharts.ratingLine(c, JSON.parse(document.getElementById('elo-row-data-{{ player.id }}').textContent), {compact: true});
+    if (!c) return;
+    var events = JSON.parse(document.getElementById('elo-row-data-{{ player.id }}').textContent);
+    window.EloTimeline.toggle(document.getElementById('elo-row-mode-{{ player.id }}'), 'elo-mode:player', 'events', function (mode) {
+        window.EloTimeline.player(c, events, {mode: mode});
+    });
 });
 </script>
 <div class="text-end small"><a href="{% url 'player_detail' player.id %}?tab=elo" class="text-decoration-none">Full Elo history &rarr;</a></div>

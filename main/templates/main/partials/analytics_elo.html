@@ -26,6 +26,14 @@
     </div>
 </div>
 
+{% if season_chart_id %}
+<div class="card shadow-sm mb-4">
+    <div class="card-body" hx-get="{% url 'elo_season_chart' season_chart_id %}" hx-trigger="load" hx-swap="innerHTML">
+        <div class="text-muted small py-5 text-center">Loading the season chart&hellip;</div>
+    </div>
+</div>
+{% endif %}
+
 <div class="row g-4 mb-4">
     <div class="col-lg-6">
         <div class="card shadow-sm h-100">

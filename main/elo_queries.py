@@ -65,11 +65,15 @@ def player_elo_by_tournament(player_id, series=None):
             out[item['tournament_id']] = {
                 'date': item['date'], 'tournament_name': item['tournament_name'],
                 'before': item['before'], 'after': item['after'], 'delta': 0.0, 'sets': 0,
+                'run_odds': 1.0,
             }
             t = out[item['tournament_id']]
         t['after'] = item['after']
         t['delta'] = round(t['after'] - t['before'], 1)
         t['sets'] += 1
+        # Chance of this exact run: each set's pre-set odds of the result that happened.
+        p = item['expected'] if item['won'] else 1 - item['expected']
+        t['run_odds'] *= min(max(p, 1e-6), 1.0)
     return out
 
 
@@ -594,3 +598,81 @@ def player_summary(player_id, series=None):
         'spark': [e['after'] for e in events[-30:]],
         'last_set_date': pr.last_set_date, 'seed_source': pr.seed_source,
     }
+
+
+# --- Event wins worth marking on charts ------------------------------------------
+
+KEY_WINS = 10
+
+
+def player_placements(player_id):
+    """{tournament_id: placement} from tournament_results. The table is unmanaged
+    (raw SQL only) and missing from the test database, so this returns {} there."""
+    from django.db import connection
+    try:
+        with connection.cursor() as cur:
+            cur.execute('SELECT tournament_id, placement FROM tournament_results WHERE player_id = %s', [player_id])
+            return {t: p for t, p in cur.fetchall()}
+    except Exception:
+        return {}
+
+
+def key_win_ids(by_tournament, placements, n=KEY_WINS):
+    """The n event wins that were hardest to get: lowest chance of the run
+    (every set's pre-set odds of the result that happened, multiplied).
+    A long bracket through strong players scores lowest; a short local highest."""
+    wins = [(t['run_odds'], tid) for tid, t in by_tournament.items() if placements.get(tid) == 1]
+    wins.sort()
+    return {tid for _, tid in wins[:n]}
+
+
+def chart_events(player_id, series=None):
+    """A player's per-event Elo history in the shape the Elo charts draw:
+    [{tid, name, date, before, after, delta, sets, place, won, key, odds}], oldest first.
+    `key` marks the KEY_WINS hardest event wins (see key_win_ids)."""
+    series = player_elo_series(player_id) if series is None else series
+    by_t = player_elo_by_tournament(player_id, series)
+    places = player_placements(player_id)
+    keys = key_win_ids(by_t, places)
+    return [{'tid': tid, 'name': t['tournament_name'], 'date': t['date'], 'before': t['before'],
+             'after': t['after'], 'delta': t['delta'], 'sets': t['sets'], 'place': places.get(tid),
+             'won': places.get(tid) == 1, 'key': tid in keys, 'odds': round(t['run_odds'], 4)}
+            for tid, t in by_t.items()]
+
+
+def players_elo_window(player_ids, start, end):
+    """Elo of several players across a date window (a PR season), per event.
+
+    Returns {player_id: {'start': rating going in, 'events': [{date, name, after, delta}]}}.
+    'start' is the rating after their last set before the window (or before their
+    first set in it). Players with no rated sets in the window get events=[]."""
+    from .models import SetRating
+    ids = set(player_ids)
+    out = {pid: {'start': None, 'events': []} for pid in ids}
+    rows = (SetRating.objects
+            .filter(Q(set__player1_id__in=ids) | Q(set__player2_id__in=ids), date__lte=end)
+            .select_related('set', 'set__tournament')
+            .order_by('date', 'set__tournament_id', 'set_id'))
+    for r in rows.iterator():
+        s = r.set
+        for pid, before, after in ((s.player1_id, r.player1_before, r.player1_after),
+                                   (s.player2_id, r.player2_before, r.player2_after)):
+            if pid not in ids:
+                continue
+            o = out[pid]
+            if r.date < start:
+                o['start'] = after
+                continue
+            if o['start'] is None:
+                o['start'] = before
+            ev = o['events'][-1] if o['events'] else None
+            if ev is None or ev['tid'] != s.tournament_id:
+                ev = {'tid': s.tournament_id, 'name': s.tournament.name if s.tournament else '',
+                      'date': r.date.isoformat(), 'before': round(before, 1), 'after': round(after, 1), 'delta': 0.0}
+                o['events'].append(ev)
+            ev['after'] = round(after, 1)
+            ev['delta'] = round(ev['after'] - ev['before'], 1)
+    for o in out.values():
+        if o['start'] is not None:
+            o['start'] = round(o['start'], 1)
+    return out

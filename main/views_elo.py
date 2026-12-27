@@ -16,7 +16,7 @@ from django.shortcuts import get_object_or_404, render
 
 from . import elo
 from . import elo_queries as eq
-from .models import MICHIGAN_REGION_CODE, EloTier, Player, PRSeason, SetRating
+from .models import MICHIGAN_REGION_CODE, EloTier, Player, PRSeason, PRSeasonResult, SetRating
 from .site_settings import feature_required
 from .views import cached_partial
 
@@ -85,13 +85,10 @@ def player_elo_tab(request, pk):
             ev_sets = by_event.get(tid, [])
             wins = sum(1 for s in ev_sets if s['won'])
             events.append(dict(t, tournament_id=tid, set_rows=ev_sets, wins=wins, losses=len(ev_sets) - wins))
-    peak_idx = max(range(len(events)), key=lambda i: events[i]['after']) if events else None
-    chart = [{'t': e['date'], 'y': e['after'], 'name': e['tournament_name'], 'd': e['delta'],
-              'n': e['sets']} for e in events]
     return render(request, 'main/elo/player_tab.html', {
         'player': player, 'elo': summary,
         'events': list(reversed(events)), 'n_sets': len(series),
-        'chart_json': _json({'points': chart, 'peak': peak_idx}),
+        'chart_json': _json(eq.chart_events(player.id, series)) if series else '[]',
         'provisional_sets': elo.PROVISIONAL_SETS,
     })
 
@@ -175,12 +172,9 @@ def elo_leaderboard(request):
 def elo_player_chart(request, pk):
     """Small rating chart for an expanded leaderboard row."""
     player = get_object_or_404(Player, pk=pk)
-    events = list(eq.player_elo_by_tournament(player.id).values())
-    chart = [{'t': e['date'], 'y': e['after'], 'name': e['tournament_name'], 'd': e['delta'],
-              'n': e['sets']} for e in events]
-    peak_idx = max(range(len(events)), key=lambda i: events[i]['after']) if events else None
+    events = eq.chart_events(player.id)
     return render(request, 'main/elo/_row_chart.html', {
-        'player': player, 'chart_json': _json({'points': chart, 'peak': peak_idx}), 'n_events': len(events),
+        'player': player, 'chart_json': _json(events), 'n_events': len(events),
     })
 
 
@@ -212,6 +206,8 @@ def analytics_elo(request):
         'upsets': upsets,
         'gains': eq.biggest_event_gains(limit=15, region=board.region, season_id=season_id),
         'provisional_sets': elo.PROVISIONAL_SETS,
+        # Elo across a season: the season picked above, else the PR comparison season.
+        'season_chart_id': season_id or (comparison['season'].id if comparison else None),
     })
 
 
@@ -262,4 +258,33 @@ def elo_chart_styles(request):
         'player': player, 'events': events, 'event_count': len(events),
         'choices': [(r.player_id, r.player.name, round(r.rating)) for r in choices],
         'player_in_choices': bool(player) and any(r.player_id == player.id for r in choices),
+    })
+
+
+# --- Elo across a PR season (analytics Elo tab, PR season page) -------------------
+
+@feature_required('elo_analytics')
+@cached_partial(timeout=900)
+def elo_season_chart(request, season_id):
+    """HTMX fragment: the ranked players' Elo across one PR season.
+
+    Defaults to real dates (time away matters for PR work); the switch offers
+    one step per event. Numbered ranks only, in PR order."""
+    from .views import _rank_sort_key
+    season = get_object_or_404(PRSeason, pk=season_id)
+    results = sorted(PRSeasonResult.objects.filter(pr_season=season).select_related('player'), key=_rank_sort_key)
+    ranked = [r for r in results if elo.parse_rank(r.rank)]
+    start = season.start_date
+    end = season.end_date or datetime.date.today()
+    window = eq.players_elo_window([r.player_id for r in ranked], start, end) if ranked and start else {}
+    players = []
+    for r in ranked:
+        w = window.get(r.player_id)
+        if not w or (w['start'] is None and not w['events']):
+            continue
+        players.append({'id': r.player_id, 'name': r.player.name or '', 'rank': r.rank,
+                        'label': f'#{r.rank} {r.player.name or ""}', 'start': w['start'], 'events': w['events']})
+    return render(request, 'main/elo/_season_chart.html', {
+        'season': season, 'players': players, 'players_json': _json(players),
+        'start': start.isoformat() if start else '', 'end': end.isoformat(),
     })

@@ -61,9 +61,12 @@
 {% endif %}
 
 <div class="card shadow-sm border-0 mb-4">
-    <div class="card-header bg-white d-flex justify-content-between align-items-center">
-        <h5 class="mb-0">Rating over time</h5>
-        <small class="text-muted">one point per event, &#9650; marks the peak · hover for the event and change</small>
+    <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h5 class="mb-0">Rating over time</h5>
+            {% include 'main/elo/_shape_key.html' %}
+        </div>
+        <div id="elo-player-mode"></div>
     </div>
     <div class="card-body">
         <div style="position: relative; height: 320px;">
@@ -152,7 +155,10 @@
     window.eloWhenReady(function () {
         var canvas = document.getElementById('elo-player-chart');
         if (!canvas) return;
-        window.EloCharts.ratingLine(canvas, JSON.parse(document.getElementById('elo-player-data').textContent));
+        var events = JSON.parse(document.getElementById('elo-player-data').textContent);
+        window.EloTimeline.toggle(document.getElementById('elo-player-mode'), 'elo-mode:player', 'events', function (mode) {
+            window.EloTimeline.player(canvas, events, {mode: mode});
+        });
     });
 })();
 </script>

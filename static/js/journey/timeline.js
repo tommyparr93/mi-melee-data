@@ -72,14 +72,19 @@ function eloTimeline(host, { data, compact, onPreview, onCommit, signal }) {
     let playhead = 0;         // fractional x of the playhead
     let preview = null;       // index under the pointer while dragging
 
-    const pointColor = (ctx) => {
+    // Same point language as the Elo charts: ▲ gain, ▼ loss, ● no change, and
+    // ◆ gold only for the career's hardest event wins (elo_key_win, at most 10).
+    // Shape as well as colour, because green/red alone fails colour-blind readers.
+    const kind = (ctx) => {
         const p = ctx.raw;
-        if (!p || p.i < 0) return INK.even;
+        if (!p || p.i < 0) return 'even';
         const d = data[p.i];
-        if (d.placement === 1) return INK.gold;
-        if (d.elo_delta == null || Math.round(d.elo_delta) === 0) return INK.even;
-        return d.elo_delta > 0 ? INK.up : INK.down;
+        if (d.elo_key_win) return 'key';
+        if (d.elo_delta == null || Math.round(d.elo_delta) === 0) return 'even';
+        return d.elo_delta > 0 ? 'up' : 'down';
     };
+    const KIND_COLOR = { key: INK.gold, up: INK.up, down: INK.down, even: INK.even };
+    const pointColor = (ctx) => KIND_COLOR[kind(ctx)];
 
     // Playhead, future dimming and the current-event ring, drawn over the chart.
     const overlay = {
@@ -119,9 +124,18 @@ function eloTimeline(host, { data, compact, onPreview, onCommit, signal }) {
             datasets: [{
                 data: points, parsing: false, spanGaps: true,
                 borderColor: compact ? '#93c5fd' : INK.line, borderWidth: 2, tension: 0, stepped: false,
-                pointRadius: (ctx) => (ctx.raw && ctx.raw.i >= 0 && !compact && data.length <= 160 ? 2.5 : 0),
+                pointStyle: (ctx) => ({ key: 'rectRot', up: 'triangle', down: 'triangle', even: 'circle' })[kind(ctx)],
+                pointRotation: (ctx) => (kind(ctx) === 'down' ? 180 : 0),
+                pointRadius: (ctx) => {
+                    if (!ctx.raw || ctx.raw.i < 0 || compact) return 0;
+                    const k = kind(ctx);
+                    if (data.length > 160 && k !== 'key') return 0;   // long journeys: key wins only
+                    return k === 'key' ? 5 : k === 'even' ? 2.5 : 4;
+                },
                 pointHoverRadius: compact ? 0 : 5,
-                pointBackgroundColor: pointColor, pointBorderColor: pointColor,
+                pointBackgroundColor: pointColor,
+                pointBorderColor: (ctx) => (kind(ctx) === 'key' ? '#7c5800' : '#fff'),
+                pointBorderWidth: (ctx) => (kind(ctx) === 'key' ? 1.5 : 1),
                 fill: { target: 'origin', above: compact ? 'rgba(147,197,253,0.12)' : 'rgba(37,99,235,0.07)' },
             }],
         },

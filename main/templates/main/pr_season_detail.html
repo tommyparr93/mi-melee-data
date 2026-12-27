@@ -438,6 +438,15 @@
 </div>
 {% endif %}
 
+{% if features.elo_analytics %}
+<div class="pr-card mb-3">
+    <h3>Elo through the season</h3>
+    <div hx-get="{% url 'elo_season_chart' pr_season.id %}" hx-trigger="load" hx-swap="innerHTML">
+        <div class="text-muted small py-4 text-center">Loading&hellip;</div>
+    </div>
+</div>
+{% endif %}
+
 <p class="pr-foot">Set records count PR-eligible sets at tracked tournaments during this season.</p>
 {% if not graphic %}
 <div class="pr-links">

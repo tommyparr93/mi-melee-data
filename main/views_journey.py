@@ -160,14 +160,17 @@ def build_journey_api_payload(request, player):
     # Elo: per event before/after/delta, plus the set-by-set series for the chart.
     elo_series = None
     if elo_on:
-        from .elo_queries import player_elo_by_tournament, player_elo_series
+        from .elo_queries import key_win_ids, player_elo_by_tournament, player_elo_series, player_placements
         series = player_elo_series(player.id)
         by_tournament = player_elo_by_tournament(player.id, series)
+        # The career's hardest event wins (same rule as the player Elo chart).
+        key_wins = key_win_ids(by_tournament, player_placements(player.id))
         for event in journey:
             t = by_tournament.get(event['tournament_id'])
             event['elo_before'] = t['before'] if t else None
             event['elo_after'] = t['after'] if t else None
             event['elo_delta'] = t['delta'] if t else None
+            event['elo_key_win'] = event['tournament_id'] in key_wins
         year = data['selected_year']
         elo_series = [
             {k: item[k] for k in ('set_id', 'date', 'tournament_id', 'before', 'after', 'delta', 'won')}
