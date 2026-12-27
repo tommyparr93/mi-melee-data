@@ -1,9 +1,29 @@
 {# Overlays inside the map box: chapter bar, chapter toast, 3D / overview tools and a legend. #}
 <nav class="jv-chapters" data-j="chapters" aria-label="Story chapters" hidden></nav>
 <div class="jv-toast" data-j="toast" role="status" aria-live="polite"></div>
+{# 3D is a setting, so it is a labelled switch on the map's edge. Playback actions
+   (including "Whole journey", which pauses and zooms out) live in the bar at the
+   bottom of the map, away from it. #}
 <div class="jv-map-tools" role="group" aria-label="Map view">
-    <button type="button" class="jv-tool active" data-j="threed" aria-pressed="true" title="Tilted 3D view with venue columns">3D</button>
-    <button type="button" class="jv-tool" data-j="overview" title="See the whole journey (O)">Overview</button>
+    <button type="button" class="jv-tool jv-switch active" data-j="threed" role="switch" aria-checked="true"
+            title="Tilted 3D view with venue columns. Click to turn on or off.">
+        <span class="jv-switch-label">3D view</span><span class="jv-switch-track" aria-hidden="true"></span>
+    </button>
+</div>
+<div class="jv-mapplay" role="group" aria-label="Playback">
+    <button type="button" class="jv-btn" data-j="prev" aria-label="Previous tournament (Left arrow)" title="Previous (Left arrow)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15.5 5.5 8.5 12l7 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button type="button" class="jv-btn primary" data-j="play" aria-label="Play (Space)" title="Play (Space)"></button>
+    <button type="button" class="jv-btn" data-j="next" aria-label="Next tournament (Right arrow)" title="Next (Right arrow)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m8.5 5.5 7 6.5-7 6.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <span class="jv-mapplay-count"><span data-j="index">1</span> / <span data-j="total">0</span></span>
+    <span class="jv-mapplay-sep" aria-hidden="true"></span>
+    <button type="button" class="jv-mapplay-action" data-j="overview" title="Pause and zoom out to the whole journey (O)">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Whole journey
+    </button>
 </div>
 <details class="jv-legend">
     <summary>Legend</summary>

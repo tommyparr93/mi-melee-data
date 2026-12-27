@@ -235,7 +235,7 @@ function showMapOptions() {
     });
     document.querySelectorAll('[data-j="threed"]').forEach((b) => {
         b.classList.toggle('active', state.threeD);
-        b.setAttribute('aria-pressed', state.threeD);
+        b.setAttribute('aria-checked', state.threeD);
     });
 }
 document.querySelectorAll('[data-theme]').forEach((b) => b.addEventListener('click', async () => {

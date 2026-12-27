@@ -467,3 +467,38 @@ body[data-basemap] .maplibregl-ctrl-group { border-radius: 8px; }
     .jv-card.pop { animation: none; }
     .jv-drawer { transition: none; }
 }
+
+/* --- Map playback bar and the 3D switch (kept apart so a setting and an action
+       don't look alike) --------------------------------------------------------- */
+.jv-mapplay {
+    position: absolute; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 4;
+    display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 10px; border-radius: 999px;
+    background: rgba(15, 23, 42, 0.86); box-shadow: 0 6px 20px rgba(15, 23, 42, 0.35); backdrop-filter: blur(6px);
+}
+.jv-mapplay .jv-btn { width: 36px; height: 36px; background: rgba(255, 255, 255, 0.14); color: #fff; }
+.jv-mapplay .jv-btn:hover { background: rgba(255, 255, 255, 0.26); }
+.jv-mapplay .jv-btn.primary { width: 48px; height: 48px; background: var(--jv-blue); box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.18); }
+.jv-mapplay .jv-btn.primary svg { width: 22px; height: 22px; }
+.jv-mapplay-count { color: #e2e8f0; font-weight: 700; font-size: 0.82rem; min-width: 58px; text-align: center; font-variant-numeric: tabular-nums; }
+.jv-mapplay-sep { width: 1px; height: 26px; background: rgba(255, 255, 255, 0.2); }
+.jv-mapplay-action {
+    display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 999px; cursor: pointer;
+    padding: 0.4rem 0.8rem; background: rgba(255, 255, 255, 0.14); color: #fff; font-size: 0.78rem; font-weight: 700;
+}
+.jv-mapplay-action:hover { background: rgba(255, 255, 255, 0.26); }
+.jv-mapplay-action svg { width: 16px; height: 16px; }
+@media (max-width: 640px) {
+    .jv-mapplay { bottom: 10px; gap: 4px; }
+    .jv-mapplay-action { padding: 0.4rem; font-size: 0; }   /* icon only on phones */
+    .jv-mapplay-action svg { width: 18px; height: 18px; }
+}
+.jv-tool.jv-switch, .jv-tool.jv-switch.active {
+    display: inline-flex; align-items: center; gap: 7px; background: #fff; color: #1f2937; padding: 0.3rem 0.5rem;
+}
+.jv-switch-track { position: relative; width: 28px; height: 16px; border-radius: 8px; background: #cbd5e1; transition: background 0.15s; }
+.jv-switch-track::after {
+    content: ''; position: absolute; top: 2px; left: 2px; width: 12px; height: 12px; border-radius: 50%;
+    background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25); transition: left 0.15s;
+}
+.jv-switch.active .jv-switch-track { background: var(--jv-blue); }
+.jv-switch.active .jv-switch-track::after { left: 14px; }
