@@ -34,8 +34,11 @@
         </div>
         {% endif %}
 
+        {% comment %}TODO(remove later): this form edits the grouping guesses without confirming them.
+           The manage page (/series/<slug>/manage/) replaces it; kept for now at Tom's request.
+           Remove together with SeriesEditForm and the 'edit' action in views_series.py.{% endcomment %}
         <details class="mt-2">
-            <summary class="small">Edit details</summary>
+            <summary class="small">Edit details (old form; use Manage for real details)</summary>
             <form class="mt-2" method="post" action="{% url 'series_action' sid 'edit' %}" enctype="multipart/form-data"
                   hx-post="{% url 'series_action' sid 'edit' %}" hx-encoding="multipart/form-data">
                 {% csrf_token %}

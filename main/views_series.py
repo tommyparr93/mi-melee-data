@@ -41,7 +41,10 @@ def _visible_series(user):
 
 # --- Public: list ------------------------------------------------------------------
 
-RECENT_DAYS = 60  # an unconfirmed series counts as active if it had an event this recently
+# An unconfirmed series counts as active if it had an event this recently. A stopgap
+# Tom accepted for now: annual or irregular events don't fit a window, so the goal is
+# for every series' active state to be user-managed (is_active on the manage page).
+RECENT_DAYS = 60
 
 
 def series_is_active(series, last_date, today=None):
@@ -431,6 +434,8 @@ def effective_tier_name(tournament, tiers_by_id, tiers):
 
 # --- Staff review ------------------------------------------------------------------
 
+# TODO(remove later): superseded by the manage page (SeriesDetailsForm). Kept for now at
+# Tom's request; remove with the review card's "Edit details" form and the 'edit' action.
 class SeriesEditForm(forms.ModelForm):
     class Meta:
         model = TournamentSeries
