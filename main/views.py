@@ -1413,6 +1413,8 @@ class AnalyticsView(generic.TemplateView):
         from .site_settings import feature_enabled
         if feature_enabled('elo_analytics', self.request.user):
             tab_url_map['elo'] = reverse('analytics_elo')
+        if feature_enabled('stage_analytics', self.request.user):
+            tab_url_map['stages'] = reverse('analytics_stages')
         base = tab_url_map.get(active_tab, tab_url_map['records'])
         context['initial_tab_url'] = base + ('?' + qs if qs else '')
         return context

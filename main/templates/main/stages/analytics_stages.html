@@ -1,0 +1,214 @@
+{% load static %}
+{% include 'main/stages/_styles.html' %}
+<!-- Filters (auto-apply on change) -->
+<div class="card shadow-sm mb-3">
+    <div class="card-body py-2">
+        <div class="row align-items-center g-2">
+            <div class="col-auto"><label class="col-form-label col-form-label-sm text-muted" for="stg-season">PR Season</label></div>
+            <div class="col-auto">
+                <select id="stg-season" class="form-select form-select-sm" name="season" data-stg-filter
+                        hx-get="{% url 'analytics_stages' %}" hx-target="#analytics-content" hx-trigger="change" hx-include="[data-stg-filter]">
+                    <option value="all" {% if not scope.season %}selected{% endif %}>All time</option>
+                    {% for s in available_seasons %}
+                    <option value="{{ s.id }}" {% if scope.season == s.id %}selected{% endif %}>{{ s.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-auto"><label class="col-form-label col-form-label-sm text-muted" for="stg-year">Year</label></div>
+            <div class="col-auto">
+                <select id="stg-year" class="form-select form-select-sm" name="year" data-stg-filter
+                        hx-get="{% url 'analytics_stages' %}" hx-target="#analytics-content" hx-trigger="change" hx-include="[data-stg-filter]">
+                    <option value="all" {% if not scope.year %}selected{% endif %}>All years</option>
+                    {% for y in available_years %}
+                    <option value="{{ y }}" {% if scope.year == y %}selected{% endif %}>{{ y }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-auto"><label class="col-form-label col-form-label-sm text-muted" for="stg-region">Games</label></div>
+            <div class="col-auto">
+                <select id="stg-region" class="form-select form-select-sm" name="region" data-stg-filter
+                        hx-get="{% url 'analytics_stages' %}" hx-target="#analytics-content" hx-trigger="change" hx-include="[data-stg-filter]">
+                    <option value="mi_events" {% if scope.region == 'mi_events' %}selected{% endif %}>Michigan events</option>
+                    <option value="mi_players" {% if scope.region == 'mi_players' %}selected{% endif %}>Michigan players only</option>
+                    <option value="all" {% if scope.region == 'all' %}selected{% endif %}>All events</option>
+                </select>
+            </div>
+            <div class="col-auto"><label class="col-form-label col-form-label-sm text-muted" for="stg-min">Min games</label></div>
+            <div class="col-auto">
+                <select id="stg-min" class="form-select form-select-sm" name="min_games" data-stg-filter
+                        hx-get="{% url 'analytics_stages' %}" hx-target="#analytics-content" hx-trigger="change" hx-include="[data-stg-filter]">
+                    {% for n in min_games_options %}
+                    <option value="{{ n }}" {% if min_games == n %}selected{% endif %}>{{ n }}+</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-auto form-check ms-2">
+                <input class="form-check-input" type="checkbox" id="stg-pr" name="pr_only" value="1" data-stg-filter
+                       {% if scope.pr_only %}checked{% endif %}
+                       hx-get="{% url 'analytics_stages' %}" hx-target="#analytics-content" hx-trigger="change" hx-include="[data-stg-filter]">
+                <label class="form-check-label small" for="stg-pr">PR-eligible sets only</label>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% include 'main/stages/_coverage.html' %}
+
+{% if not coverage.games %}
+<div class="card shadow-sm mb-4">
+    <div class="card-body text-center text-muted py-5">
+        <h5 class="mb-2">No game data yet</h5>
+        <p class="mb-0 small">Stage and character results appear here as games are imported from start.gg reports and published replays.
+        {% if scope.season or scope.year or scope.pr_only or scope.region != 'mi_events' %}Try wider filters.{% endif %}</p>
+    </div>
+</div>
+{% else %}
+
+<!-- Matchup heatmap -->
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white">
+        <h5 class="mb-0">Character Matchups</h5>
+        <small class="text-muted">Row character's game win rate against the column character. Mirrors excluded.
+            Cells with fewer than {{ min_games }} game{{ min_games|pluralize }} show only the count.</small>
+        <div class="small text-muted mt-1">
+            <span class="me-1">row loses</span><span class="stg-legend" aria-hidden="true"></span><span class="ms-1">row wins</span>
+            <span class="ms-2">(gray = even, full colour at 80% / 20%)</span>
+        </div>
+    </div>
+    <div class="card-body p-2">
+        <div class="stg-mat-wrap">
+            <table class="stg-mat" aria-label="Character matchup win rates">
+                <thead>
+                    <tr>
+                        <th class="stg-rowhead" scope="col">vs &rarr;</th>
+                        {% for c in matrix_chars %}
+                        <th scope="col" title="{{ c.name }}">{% if c.icon_path %}<img src="{{ c.icon_path }}" alt="{{ c.name }}" class="stg-icon">{% else %}{{ c.name|slice:":4" }}{% endif %}</th>
+                        {% endfor %}
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for row in matrix_rows %}
+                    <tr>
+                        <th class="stg-rowhead" scope="row">{% include 'main/stages/_char.html' with c=row.character %} <span class="text-muted fw-normal">({{ row.games }})</span></th>
+                        {% for cell in row.cells %}
+                        {% if cell.mirror %}
+                        <td class="stg-cell stg-mirror" title="Mirror"></td>
+                        {% elif not cell.games %}
+                        <td class="stg-cell" title="No games">&middot;</td>
+                        {% elif cell.shown %}
+                        <td class="stg-cell stg-shown" style="{{ cell.style }}"
+                            title="{{ row.character.name }} vs {{ cell.opp.name }}: {{ cell.win_pct }}% ({{ cell.wins }}-{{ cell.losses }} in {{ cell.games }} games)">{{ cell.win_pct|floatformat:0 }}%<span class="stg-n">{{ cell.games }}</span></td>
+                        {% else %}
+                        <td class="stg-cell" title="{{ row.character.name }} vs {{ cell.opp.name }}: only {{ cell.games }} game{{ cell.games|pluralize }} ({{ cell.wins }}-{{ cell.losses }})"><span class="stg-n">{{ cell.games }}</span></td>
+                        {% endif %}
+                        {% endfor %}
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if matrix_hidden %}<div class="small text-muted mt-2">{{ matrix_hidden }} less-played character{{ matrix_hidden|pluralize }} not shown.</div>{% endif %}
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <!-- Stage picks -->
+    <div class="col-lg-5">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h5 class="mb-0">Stage Picks</h5>
+                <small class="text-muted">Share of games with a known stage</small>
+            </div>
+            <div class="card-body">
+                <div style="position: relative; height: {{ stage_pick_height }}px;">
+                    <canvas id="stagePickChart" role="img" aria-label="Games played on each stage"></canvas>
+                </div>
+                <details class="mt-2 small">
+                    <summary class="text-muted">Table</summary>
+                    <table class="table table-sm stg-table mb-0 mt-1">
+                        <thead><tr><th>Stage</th><th class="text-end">Games</th><th class="text-end">Share</th></tr></thead>
+                        <tbody>
+                        {% for p in stage_picks %}
+                        <tr><td>{{ p.stage.name }}</td><td class="text-end">{{ p.games }}</td><td class="text-end">{{ p.pct }}%</td></tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </details>
+            </div>
+        </div>
+    </div>
+
+    <!-- Character win rate per stage -->
+    <div class="col-lg-7">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h5 class="mb-0">Character Win Rate by Stage</h5>
+                <small class="text-muted">Legal stages, most played characters. Mirrors excluded; fewer than {{ min_games }} game{{ min_games|pluralize }} shows only the count.</small>
+            </div>
+            <div class="card-body p-2">
+                <div class="stg-mat-wrap">
+                    <table class="stg-mat" aria-label="Character win rate by stage">
+                        <thead>
+                            <tr>
+                                <th class="stg-rowhead" scope="col">Character</th>
+                                {% for st in legal_stages %}<th scope="col" title="{{ st.name }}">{{ st.short_name|default:st.name }}</th>{% endfor %}
+                            </tr>
+                        </thead>
+                        <tbody>
+                            {% for row in stage_rows %}
+                            <tr>
+                                <th class="stg-rowhead" scope="row">{% include 'main/stages/_char.html' with c=row.character %}</th>
+                                {% for cell in row.cells %}
+                                {% if cell.shown %}
+                                <td class="stg-cell stg-shown" style="{{ cell.style }}"
+                                    title="{{ row.character.name }} on {{ cell.stage.name }}: {{ cell.win_pct }}% ({{ cell.wins }}-{{ cell.losses }})">{{ cell.win_pct|floatformat:0 }}%<span class="stg-n">{{ cell.games }}</span></td>
+                                {% elif cell.games %}
+                                <td class="stg-cell" title="{{ row.character.name }} on {{ cell.stage.name }}: only {{ cell.games }} game{{ cell.games|pluralize }}"><span class="stg-n">{{ cell.games }}</span></td>
+                                {% else %}
+                                <td class="stg-cell" title="No games">&middot;</td>
+                                {% endif %}
+                                {% endfor %}
+                            </tr>
+                            {% endfor %}
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script id="stage-pick-data" type="application/json">{{ stage_pick_json|safe }}</script>
+<script src="{% static 'vendor/chart/chart-4.4.0.umd.min.js' %}"></script>
+<script>
+(function () {
+    function initStagePicks() {
+        const data = JSON.parse(document.getElementById('stage-pick-data').textContent);
+        const el = document.getElementById('stagePickChart');
+        if (!el) return;
+        new Chart(el, {
+            type: 'bar',
+            data: {
+                labels: data.map(d => d.label),
+                datasets: [{ label: 'Games', data: data.map(d => d.games), backgroundColor: '#2a78d6',
+                             borderRadius: 4, borderSkipped: 'start', barPercentage: 0.8, categoryPercentage: 0.9 }]
+            },
+            options: {
+                indexAxis: 'y', responsive: true, maintainAspectRatio: false,
+                plugins: {
+                    legend: { display: false },
+                    tooltip: { callbacks: { label: (ctx) => `${data[ctx.dataIndex].games} games (${data[ctx.dataIndex].pct}%)` } }
+                },
+                scales: {
+                    x: { beginAtZero: true, grid: { color: '#e1e0d9' }, ticks: { color: '#898781', precision: 0 },
+                         title: { display: true, text: 'Games', color: '#52514e' } },
+                    y: { grid: { display: false }, ticks: { color: '#52514e' } }
+                }
+            }
+        });
+    }
+    if (window.Chart) { initStagePicks(); }
+    else { document.querySelector('script[src*="chart-4.4.0"]').addEventListener('load', initStagePicks); }
+})();
+</script>
+{% endif %}
