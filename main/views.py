@@ -1982,19 +1982,167 @@ def _journey_pr_history(player):
 
 class JourneyView(generic.TemplateView):
     """Shell page for the player journey map. Supports deep links:
-    /journey/?player=<id>&year=<yyyy> opens straight onto that journey."""
+    /journey/?player=<id>&year=<yyyy> opens straight onto that journey.
+    With the journey_v2 switch on, the MapLibre page in views_journey renders instead."""
     template_name = 'main/player_journey.html'
+
+    def get(self, request, *args, **kwargs):
+        from .site_settings import feature_enabled
+        if feature_enabled('journey_v2'):
+            from .views_journey import journey_v2_page
+            return journey_v2_page(request)
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        player_id = _parse_int_param(self.request, 'player')
-        if player_id:
-            p = Player.objects.filter(id=player_id).only('id', 'name').first()
-            if p:
-                context['initial_player'] = p.id
-                context['initial_player_name'] = _clean_player_tag(p.name)
-                context['initial_year'] = _parse_int_param(self.request, 'year')
+        context.update(_journey_initial_context(self.request))
         return context
+
+
+def _journey_initial_context(request):
+    """Deep-link context shared by the Leaflet and MapLibre journey shells."""
+    player_id = _parse_int_param(request, 'player')
+    if player_id:
+        p = Player.objects.filter(id=player_id).only('id', 'name').first()
+        if p:
+            return {
+                'initial_player': p.id,
+                'initial_player_name': _clean_player_tag(p.name),
+                'initial_year': _parse_int_param(request, 'year'),
+            }
+    return {}
+
+
+def _journey_payload(request, player):
+    """Everything both journey pages show for one player: the event list
+    (`journey`, oldest first), year list, PR history and counts. The year comes
+    from ?year= and narrows the events (unknown years mean all time)."""
+    out = {}
+    out['player'] = player
+    out['player_display_name'] = _clean_player_tag(player.name)
+
+    # Fetch all sets for the player + tournament data
+    all_sets = list(Set.objects.filter(
+        Q(player1=player) | Q(player2=player)
+    ).select_related('tournament').order_by('tournament__date'))
+
+    # Group sets by tournament
+    tourney_sets = defaultdict(list)
+    for s in all_sets:
+        if s.tournament_id:
+            tourney_sets[s.tournament_id].append(s)
+
+    # Fetch geocoded, non-online tournaments
+    all_tournaments = list(Tournament.objects.filter(
+        id__in=tourney_sets.keys(),
+        lat__isnull=False,
+        lng__isnull=False,
+    ).exclude(online=True).order_by('date'))
+
+    # PR tracker (independent of the time frame being viewed)
+    pr_seasons, pr_summary = _journey_pr_history(player)
+    out['pr_summary'] = pr_summary
+    out['pr_seasons'] = pr_seasons
+
+    # Year selector: always built from the player's whole history, then the
+    # journey itself is narrowed to the chosen year (stats restart from zero).
+    year_counts = defaultdict(int)
+    for t in all_tournaments:
+        if t.date:
+            year_counts[t.date.year] += 1
+    out['years'] = [{'year': y, 'count': c} for y, c in sorted(year_counts.items())]
+    selected_year = _parse_int_param(request, 'year')
+    if selected_year not in year_counts:
+        selected_year = None          # unknown/blank year means "all time"
+    out['selected_year'] = selected_year
+    out['total_journey_count'] = len(all_tournaments)
+    tournaments = ([t for t in all_tournaments if t.date and t.date.year == selected_year]
+                   if selected_year else all_tournaments)
+
+    if not tournaments:
+        out['journey'] = []
+        out['journey_count'] = 0
+        return out
+
+    # Placements (one query)
+    placements = {
+        res.tournament_id: res.placement
+        for res in TournamentResults.objects.filter(
+            player_id=player.id, tournament_id__in=[t.id for t in tournaments]
+        )
+    }
+
+    # Collect every opponent ID across mapped tournaments, then resolve all
+    # names + notable flags in one query (used for both notable wins and
+    # the expandable per-tournament set list).
+    all_opp_ids = set()
+    for t in tournaments:
+        for s in tourney_sets[t.id]:
+            opp_id = s.player2_id if s.player1_id == player.id else s.player1_id
+            if opp_id:
+                all_opp_ids.add(opp_id)
+
+    opp_lookup = {}      # id -> name
+    notable_ids = set()  # ids that are pr_notable or pr_eligible
+    for p in Player.objects.filter(id__in=all_opp_ids).only('id', 'name', 'pr_notable', 'pr_eligible'):
+        opp_lookup[p.id] = p.name
+        if p.pr_notable or p.pr_eligible:
+            notable_ids.add(p.id)
+
+    journey = []
+    for t in tournaments:
+        t_sets = tourney_sets[t.id]
+        wins = sum(1 for s in t_sets if s.winner_id == player.id)
+        losses = len(t_sets) - wins
+
+        notable_wins = []
+        t_opponents = set()
+        set_list = []
+        for s in t_sets:
+            if s.player1_id == player.id:
+                opp_id = s.player2_id
+                my_score, opp_score = s.player1_score, s.player2_score
+            else:
+                opp_id = s.player1_id
+                my_score, opp_score = s.player2_score, s.player1_score
+
+            if opp_id:
+                t_opponents.add(opp_id)
+            won = s.winner_id == player.id
+            if won and opp_id in notable_ids:
+                notable_wins.append(opp_lookup.get(opp_id, 'Unknown'))
+
+            set_list.append({
+                'set_id': s.id,
+                'opp': opp_lookup.get(opp_id, 'Unknown'),
+                'opp_id': opp_id,
+                'ms': my_score if my_score is not None and my_score >= 0 else None,
+                'os': opp_score if opp_score is not None and opp_score >= 0 else None,
+                'won': won,
+                'round': s.location or '',
+            })
+
+        journey.append({
+            'name': t.name,
+            'date': t.date.isoformat() if t.date else None,
+            'city': t.city or '',
+            'state': t.state or '',
+            'lat': t.lat,
+            'lng': t.lng,
+            'wins': wins,
+            'losses': losses,
+            'notable_wins': notable_wins,
+            'opponent_ids': sorted(t_opponents),
+            'sets': set_list,
+            'entrant_count': t.entrant_count or 0,
+            'placement': placements.get(t.id),
+            'tournament_id': t.id,
+            'slug': t.slug or '',
+        })
+
+    out['journey'] = journey
+    out['journey_count'] = len(journey)
+    return out
 
 
 class JourneyDataView(generic.TemplateView):
@@ -2012,130 +2160,11 @@ class JourneyDataView(generic.TemplateView):
         except Player.DoesNotExist:
             return context
 
-        context['player'] = player
-        context['player_display_name'] = _clean_player_tag(player.name)
-
-        # Fetch all sets for the player + tournament data
-        all_sets = list(Set.objects.filter(
-            Q(player1=player) | Q(player2=player)
-        ).select_related('tournament').order_by('tournament__date'))
-
-        # Group sets by tournament
-        tourney_sets = defaultdict(list)
-        for s in all_sets:
-            if s.tournament_id:
-                tourney_sets[s.tournament_id].append(s)
-
-        # Fetch geocoded, non-online tournaments
-        all_tournaments = list(Tournament.objects.filter(
-            id__in=tourney_sets.keys(),
-            lat__isnull=False,
-            lng__isnull=False,
-        ).exclude(online=True).order_by('date'))
-
-        # PR tracker (independent of the time frame being viewed)
-        pr_seasons, pr_summary = _journey_pr_history(player)
-        context['pr_summary'] = pr_summary
-        context['pr_seasons'] = pr_seasons
-        context['pr_data'] = _json_for_script(pr_seasons)
-
-        # Year selector: always built from the player's whole history, then the
-        # journey itself is narrowed to the chosen year (stats restart from zero).
-        year_counts = defaultdict(int)
-        for t in all_tournaments:
-            if t.date:
-                year_counts[t.date.year] += 1
-        context['years'] = [{'year': y, 'count': c} for y, c in sorted(year_counts.items())]
-        selected_year = _parse_int_param(self.request, 'year')
-        if selected_year not in year_counts:
-            selected_year = None          # unknown/blank year means "all time"
-        context['selected_year'] = selected_year
-        context['total_journey_count'] = len(all_tournaments)
-        tournaments = ([t for t in all_tournaments if t.date and t.date.year == selected_year]
-                       if selected_year else all_tournaments)
-
-        if not tournaments:
-            context['journey_data'] = _json_for_script([])
-            context['journey_count'] = 0
-            return context
-
-        # Placements (one query)
-        placements = {
-            res.tournament_id: res.placement
-            for res in TournamentResults.objects.filter(
-                player_id=player.id, tournament_id__in=[t.id for t in tournaments]
-            )
-        }
-
-        # Collect every opponent ID across mapped tournaments, then resolve all
-        # names + notable flags in one query (used for both notable wins and
-        # the expandable per-tournament set list).
-        all_opp_ids = set()
-        for t in tournaments:
-            for s in tourney_sets[t.id]:
-                opp_id = s.player2_id if s.player1_id == player.id else s.player1_id
-                if opp_id:
-                    all_opp_ids.add(opp_id)
-
-        opp_lookup = {}      # id -> name
-        notable_ids = set()  # ids that are pr_notable or pr_eligible
-        for p in Player.objects.filter(id__in=all_opp_ids).only('id', 'name', 'pr_notable', 'pr_eligible'):
-            opp_lookup[p.id] = p.name
-            if p.pr_notable or p.pr_eligible:
-                notable_ids.add(p.id)
-
-        journey = []
-        for t in tournaments:
-            t_sets = tourney_sets[t.id]
-            wins = sum(1 for s in t_sets if s.winner_id == player.id)
-            losses = len(t_sets) - wins
-
-            notable_wins = []
-            t_opponents = set()
-            set_list = []
-            for s in t_sets:
-                if s.player1_id == player.id:
-                    opp_id = s.player2_id
-                    my_score, opp_score = s.player1_score, s.player2_score
-                else:
-                    opp_id = s.player1_id
-                    my_score, opp_score = s.player2_score, s.player1_score
-
-                if opp_id:
-                    t_opponents.add(opp_id)
-                won = s.winner_id == player.id
-                if won and opp_id in notable_ids:
-                    notable_wins.append(opp_lookup.get(opp_id, 'Unknown'))
-
-                set_list.append({
-                    'opp': opp_lookup.get(opp_id, 'Unknown'),
-                    'opp_id': opp_id,
-                    'ms': my_score if my_score is not None and my_score >= 0 else None,
-                    'os': opp_score if opp_score is not None and opp_score >= 0 else None,
-                    'won': won,
-                    'round': s.location or '',
-                })
-
-            journey.append({
-                'name': t.name,
-                'date': t.date.isoformat() if t.date else None,
-                'city': t.city or '',
-                'state': t.state or '',
-                'lat': t.lat,
-                'lng': t.lng,
-                'wins': wins,
-                'losses': losses,
-                'notable_wins': notable_wins,
-                'opponent_ids': sorted(t_opponents),
-                'sets': set_list,
-                'entrant_count': t.entrant_count or 0,
-                'placement': placements.get(t.id),
-                'tournament_id': t.id,
-                'slug': t.slug or '',
-            })
-
+        payload = _journey_payload(self.request, player)
+        journey = payload.pop('journey')
+        context.update(payload)
+        context['pr_data'] = _json_for_script(payload['pr_seasons'])
         context['journey_data'] = _json_for_script(journey)
-        context['journey_count'] = len(journey)
         return context
 
 
