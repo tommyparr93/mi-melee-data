@@ -146,6 +146,17 @@ def build_journey_api_payload(request, player):
     elo_on = feature_enabled('elo_journey', request.user)
     replays_on = feature_enabled('replays_public', request.user)
 
+    # Pictures: the tournament's own image, else its confirmed series' logo (one query).
+    from .models import Tournament
+    from .tournament_images import tournament_image_url
+    pictures = {
+        t.id: tournament_image_url(t)
+        for t in Tournament.objects.filter(id__in=[e['tournament_id'] for e in journey])
+        .select_related('series').only('id', 'image', 'series_id', 'series__status', 'series__logo')
+    }
+    for event in journey:
+        event['image'] = pictures.get(event['tournament_id'])
+
     # Replays: one query for every set on the map.
     published = set()
     if replays_on:
