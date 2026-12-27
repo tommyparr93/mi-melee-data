@@ -9,4 +9,5 @@ urlpatterns = [
     path('elo/', views_elo.elo_leaderboard, name='elo_leaderboard'),
     path('elo/player/<int:pk>/chart/', views_elo.elo_player_chart, name='elo_player_chart'),
     path('analytics/tab/elo/', views_elo.analytics_elo, name='analytics_elo'),
+    path('elo/chart-styles/', views_elo.elo_chart_styles, name='elo_chart_styles'),
 ]

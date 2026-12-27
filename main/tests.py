@@ -5059,3 +5059,18 @@ class HomeThisWeekTests(TestCase):
         self.assertEqual(strip['count'], 2)
         self.assertEqual([g['series'] for g in strip['groups']], [None, weekly])
         self.assertIn('date_from=2026-12-20', strip['link'])
+
+
+class EloChartStylesPageTests(TestCase):
+    def test_staff_only_and_renders(self):
+        User = get_user_model()
+        url = '/elo/chart-styles/'
+        self.assertEqual(self.client.get(url).status_code, 302)
+        User.objects.create_user('viewer', password='x')
+        self.client.login(username='viewer', password='x')
+        self.assertEqual(self.client.get(url).status_code, 403)
+        User.objects.create_user('staff', password='x', is_staff=True)
+        self.client.login(username='staff', password='x')
+        r = self.client.get(url)
+        self.assertEqual(r.status_code, 200)
+        self.assertContains(r, 'Elo chart styles')

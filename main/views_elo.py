@@ -213,3 +213,53 @@ def analytics_elo(request):
         'gains': eq.biggest_event_gains(limit=15, region=board.region, season_id=season_id),
         'provisional_sets': elo.PROVISIONAL_SETS,
     })
+
+
+# --- Chart style comparison (design preview, staff only) -------------------------
+
+def _placements(player_id):
+    """{tournament_id: placement} from tournament_results (raw SQL; the table is unmanaged)."""
+    from django.db import connection
+    try:
+        with connection.cursor() as cur:
+            cur.execute('SELECT tournament_id, placement FROM tournament_results WHERE player_id = %s', [player_id])
+            return {t: p for t, p in cur.fetchall()}
+    except Exception:  # no table in the test database
+        return {}
+
+
+def elo_chart_styles(request):
+    """Same player's Elo history drawn in several chart styles, side by side, so
+    Tom can pick one for the player tab, tile and leaderboard rows."""
+    from django.contrib.auth.views import redirect_to_login
+    from django.http import HttpResponseForbidden
+    from django.shortcuts import get_object_or_404
+    from .elo_queries import player_elo_by_tournament, player_elo_series
+    from .models import Player, PlayerRating
+
+    if not request.user.is_authenticated:
+        return redirect_to_login(request.get_full_path())
+    if not request.user.is_staff:
+        return HttpResponseForbidden('Staff only.')
+
+    pid = request.GET.get('player')
+    if pid and pid.isdigit():
+        player = get_object_or_404(Player, pk=int(pid))
+    else:
+        top = (PlayerRating.objects.filter(player__region_code_id=7, sets_played__gte=40)
+               .order_by('-rating').select_related('player').first())
+        player = top.player if top else None
+    events = []
+    if player:
+        series = player_elo_series(player.id)
+        places = _placements(player.id)
+        for tid, t in player_elo_by_tournament(player.id, series).items():
+            events.append({'tid': tid, 'name': t['tournament_name'], 'date': t['date'], 'before': t['before'],
+                           'after': t['after'], 'delta': t['delta'], 'sets': t['sets'], 'place': places.get(tid)})
+    choices = (PlayerRating.objects.filter(player__region_code_id=7, sets_played__gte=10)
+               .order_by('-rating').select_related('player')[:60])
+    return render(request, 'main/elo/chart_styles.html', {
+        'player': player, 'events': events, 'event_count': len(events),
+        'choices': [(r.player_id, r.player.name, round(r.rating)) for r in choices],
+        'player_in_choices': bool(player) and any(r.player_id == player.id for r in choices),
+    })

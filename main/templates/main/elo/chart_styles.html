@@ -1,0 +1,162 @@
+{% extends 'base.html' %}
+{% load static %}
+{% block title %}Elo chart styles{% endblock %}
+{% block extra_head %}
+<style>
+  .cs-card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; box-shadow: 0 1px 2px rgba(15,23,42,.04); }
+  .cs-eyebrow { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: #64748b; font-weight: 700; }
+  .cs-option { font-size: .72rem; font-weight: 700; color: #fff; background: #2563eb; border-radius: 6px; padding: 2px 8px; }
+  .cs-option.base { background: #64748b; }
+  .cs-main { position: relative; height: 280px; }
+  .cs-strip { position: relative; height: 70px; margin-top: 2px; }
+  .cs-mini-row { display: grid; grid-template-columns: 28px 1fr 52px 120px; align-items: center; gap: 10px;
+                 border-bottom: 1px solid #eef2f7; padding: 6px 0; font-size: .9rem; }
+  .cs-mini { position: relative; height: 36px; }
+  .cs-mini-strip { position: relative; height: 12px; }
+  .cs-tile { border: 1px solid #e2e8f0; border-radius: 12px; padding: 10px 12px; display: flex; gap: 12px; align-items: center; }
+  .cs-tile .cs-mini { width: 140px; height: 40px; }
+  .cs-key span { display: inline-flex; align-items: center; gap: 5px; margin-right: 14px; font-size: .82rem; color: #334155; }
+  .cs-good { font-size: .86rem; color: #334155; }
+  .cs-good li { margin-bottom: 2px; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="py-3">
+  <div class="d-flex flex-wrap align-items-end justify-content-between gap-3 mb-3">
+    <div>
+      <div class="cs-eyebrow">Design preview · staff only</div>
+      <h1 class="h3 fw-bold mb-1">Elo chart styles</h1>
+      <div class="text-muted small">The same player's rating history drawn three ways in the journey page's style, plus today's chart for comparison.
+        Each option is shown full size (player Elo tab) and small (leaderboard row and header tile).</div>
+    </div>
+    <form method="get" class="d-flex gap-2 align-items-center">
+      <label for="cs-player" class="small text-muted mb-0">Player</label>
+      <select id="cs-player" name="player" class="form-select form-select-sm" style="min-width: 220px" onchange="this.form.submit()">
+        {% for pid, name, rating in choices %}
+        <option value="{{ pid }}" {% if player and player.id == pid %}selected{% endif %}>{{ name }} ({{ rating }})</option>
+        {% endfor %}
+        {% if player and not player_in_choices %}<option value="{{ player.id }}" selected>{{ player.name }}</option>{% endif %}
+      </select>
+    </form>
+  </div>
+
+  {% if not player or not event_count %}
+    <div class="alert alert-secondary">No rated events for this player. Pick another.</div>
+  {% else %}
+  <div class="cs-card p-3 mb-3 d-flex flex-wrap align-items-center justify-content-between gap-2">
+    <div><strong>{{ player.name }}</strong> <span class="text-muted small">· {{ event_count }} rated events</span></div>
+    <div class="cs-key" aria-label="Point key">
+      <span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 1 L11 10 L1 10 Z" fill="#16a34a"/></svg>Rating went up</span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 11 L11 2 L1 2 Z" fill="#dc2626"/></svg>Went down</span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12"><path d="M6 0.5 L11.5 6 L6 11.5 L0.5 6 Z" fill="#d99a00" stroke="#7c5800"/></svg>Won the event</span>
+      <span><svg width="12" height="12" viewBox="0 0 12 12"><circle cx="6" cy="6" r="3.5" fill="#94a3b8"/></svg>No change</span>
+    </div>
+  </div>
+
+  {% for opt in "ABC" %}
+  <div class="cs-card p-3 mb-3">
+    <div class="row g-4">
+      <div class="col-lg-8">
+        <div class="d-flex align-items-center gap-2 mb-2">
+          <span class="cs-option">Option {{ opt }}</span>
+          <strong>
+            {% if opt == "A" %}Journey style, one step per event
+            {% elif opt == "B" %}Journey style on real dates
+            {% else %}Journey style with a change strip{% endif %}
+          </strong>
+        </div>
+        <div class="cs-main"><canvas data-kind="{{ opt }}" data-size="full" aria-label="Elo over time, option {{ opt }}"></canvas></div>
+        {% if opt == "C" %}<div class="cs-strip"><canvas data-strip-for="{{ opt }}-full" aria-label="Elo change at each event"></canvas></div>{% endif %}
+      </div>
+      <div class="col-lg-4">
+        <div class="cs-eyebrow mb-2">Good for</div>
+        <ul class="cs-good ps-3 mb-3">
+          {% if opt == "A" %}
+            <li>Matches the journey page exactly: every event gets equal room.</li>
+            <li>Busy stretches (weekly grinders) are easy to read.</li>
+            <li>Hides how long a player was away between events.</li>
+          {% elif opt == "B" %}
+            <li>Shows time honestly: a year off is a long flat stretch.</li>
+            <li>Best for comparing players on the leaderboard (same calendar).</li>
+            <li>Dense weekly stretches get squeezed together.</li>
+          {% else %}
+            <li>Shows the size of every event's swing, not just the total.</li>
+            <li>Good for spotting big upsets and bad weekends at a glance.</li>
+            <li>Takes the most space; the strip has its own small scale.</li>
+          {% endif %}
+        </ul>
+        <div class="cs-eyebrow mb-1">Leaderboard row</div>
+        <div class="cs-mini-row">
+          <span class="text-muted">3</span><strong class="text-truncate">{{ player.name }}</strong>
+          <span class="fw-bold" data-last></span>
+          <div><div class="cs-mini"><canvas data-kind="{{ opt }}" data-size="mini"></canvas></div>
+            {% if opt == "C" %}<div class="cs-mini-strip"><canvas data-strip-for="{{ opt }}-mini"></canvas></div>{% endif %}</div>
+        </div>
+        <div class="cs-eyebrow mt-3 mb-1">Header tile</div>
+        <div class="cs-tile">
+          <div><div class="cs-eyebrow" style="font-size:.62rem">Elo</div><div class="h4 fw-bold mb-0 text-primary" data-last></div></div>
+          <div class="cs-mini"><canvas data-kind="{{ opt }}" data-size="tile"></canvas></div>
+        </div>
+      </div>
+    </div>
+  </div>
+  {% endfor %}
+
+  <div class="cs-card p-3 mb-3">
+    <div class="d-flex align-items-center gap-2 mb-2">
+      <span class="cs-option base">Today</span><strong>Current player-tab chart (for comparison)</strong>
+    </div>
+    <div class="cs-main"><canvas data-kind="current" data-size="full" aria-label="Elo over time, current style"></canvas></div>
+  </div>
+
+  <details class="cs-card p-3 mb-4">
+    <summary class="fw-bold">Table view of the data</summary>
+    <div class="table-responsive mt-2" style="max-height: 360px">
+      <table class="table table-sm mb-0" id="cs-table"><thead><tr><th>Date</th><th>Event</th><th class="text-end">Before</th><th class="text-end">After</th><th class="text-end">Change</th><th class="text-end">Place</th></tr></thead><tbody></tbody></table>
+    </div>
+  </details>
+  {% endif %}
+</div>
+
+{{ events|json_script:"cs-events" }}
+<script src="{% static 'vendor/chart/chart-4.4.0.umd.min.js' %}"></script>
+<script src="{% static 'js/elo/elo-charts.js' %}"></script>
+<script src="{% static 'js/elo/elo-chart-styles.js' %}"></script>
+<script>
+(function () {
+  var raw = document.getElementById('cs-events');
+  if (!raw) return;
+  var events = JSON.parse(raw.textContent);
+  if (!events.length) return;
+  var last = Math.round(events[events.length - 1].after);
+  document.querySelectorAll('[data-last]').forEach(function (el) { el.textContent = last; });
+
+  document.querySelectorAll('canvas[data-kind]').forEach(function (canvas) {
+    var kind = canvas.dataset.kind, size = canvas.dataset.size;
+    var compact = size !== 'full';
+    var strip = document.querySelector('canvas[data-strip-for="' + kind + '-' + size + '"]');
+    // The header tile shows the last 12 months only, like the real tile.
+    var data = events;
+    if (size === 'tile') {
+      var cutoff = Date.parse(events[events.length - 1].date) - 365 * 86400000;
+      data = events.filter(function (e) { return Date.parse(e.date) >= cutoff; });
+      if (data.length < 2) data = events.slice(-2);
+    }
+    window.EloChartStyles.render(kind, canvas, data, {compact: compact, strip: strip});
+  });
+
+  var body = document.querySelector('#cs-table tbody');
+  events.slice().reverse().forEach(function (e) {
+    var tr = document.createElement('tr');
+    var d = Math.round(e.delta);
+    [e.date, e.name, Math.round(e.before), Math.round(e.after), (d > 0 ? '▲ +' : d < 0 ? '▼ −' : '') + Math.abs(d), e.place || ''].forEach(function (v, i) {
+      var td = document.createElement('td');
+      td.textContent = v;
+      if (i >= 2) td.className = 'text-end';
+      tr.appendChild(td);
+    });
+    body.appendChild(tr);
+  });
+})();
+</script>
+{% endblock %}
