@@ -121,6 +121,9 @@ class DjangoSession(models.Model):
 class Character(models.Model):
     name = models.CharField(max_length=50, unique=True)
     icon_path = models.CharField(max_length=255, blank=True, null=True)
+    melee_id = models.SmallIntegerField(null=True, blank=True, unique=True,
+                                        help_text="Melee's external character id, as in .slp files.")
+    startgg_id = models.IntegerField(null=True, blank=True, unique=True)
 
     def __str__(self):
         return self.name
@@ -456,22 +459,40 @@ class SetRating(models.Model):
 # main.site_settings.get_site_settings(), which caches it for a few seconds.
 # Every switch defaults to off so a deploy never exposes a feature by itself.
 
+SiteSettings_ACCESS = [('off', 'Off'), ('login', 'Logged-in users'), ('public', 'Everyone')]
+
+
 class SiteSettings(models.Model):
     JOURNEY_LAYOUTS = [
         ('timeline', 'Map with Elo timeline underneath'),
         ('split', 'Map left, panel right'),
         ('cinematic', 'Full-screen map with overlays'),
     ]
+    # Who can see a feature. Read through main.site_settings, which turns these
+    # into a yes/no for the current user.
+    OFF, LOGIN, PUBLIC = 'off', 'login', 'public'
+    ACCESS = [(OFF, 'Off'), (LOGIN, 'Logged-in users'), (PUBLIC, 'Everyone')]
 
-    elo_player_tile = models.BooleanField(default=False, help_text='Elo tile in the player page header.')
-    elo_player_tab = models.BooleanField(default=False, help_text='Elo tab on the player page.')
-    elo_page = models.BooleanField(default=False, help_text='The /elo/ leaderboard page and its nav link.')
-    elo_journey = models.BooleanField(default=False, help_text='Elo card and chart on the journey page.')
-    elo_analytics = models.BooleanField(default=False, help_text='Elo tab on analytics and Elo in head-to-heads.')
+    def _access(default, help_text):
+        return models.CharField(max_length=10, choices=SiteSettings_ACCESS, default=default, help_text=help_text)
+
+    elo_player_tile = _access('off', 'Elo tile in the player page header.')
+    elo_player_tab = _access('off', 'Elo tab on the player page.')
+    elo_page = _access('off', 'The /elo/ leaderboard page and its nav link.')
+    elo_journey = _access('off', 'Elo card and chart on the journey page.')
+    elo_analytics = _access('off', 'Elo tab on analytics and Elo in head-to-heads.')
+    stage_analytics = _access('off', 'Stage and character stats on analytics and player pages.')
+    replays_public = _access('off', 'Replay pages, replay links and replay stats.')
+    replay_downloads = _access('off', 'Downloading .slp files: one game, a set, or a whole tournament as a zip.')
+    journey_access = _access('public', 'The journey page.')
+    analytics_access = _access('public', 'The analytics page.')
     journey_v2 = models.BooleanField(default=False, help_text='Use the new MapLibre journey page instead of the Leaflet one.')
     journey_default_layout = models.CharField(max_length=20, choices=JOURNEY_LAYOUTS, default='timeline')
-    replays_public = models.BooleanField(default=False, help_text='Replay pages, replay links and replay stats for everyone.')
     replay_upload = models.BooleanField(default=False, help_text='Replay upload page for staff and tournament organizers.')
+    replay_daily_game_limit = models.PositiveIntegerField(
+        default=200, help_text='Replay games one account can watch per day (staff are not limited). 0 means no limit.')
+    replay_daily_download_limit = models.PositiveIntegerField(
+        default=20, help_text='Replay downloads (a game, set or tournament zip each count as one) per account per day. 0 means no limit.')
     updated_at = models.DateTimeField(auto_now=True)
 
     def save(self, *args, **kwargs):
@@ -627,3 +648,78 @@ class ReplayPlayerGame(models.Model):
     class Meta:
         db_table = 'replay_player_game'
         constraints = [models.UniqueConstraint(fields=['game', 'port'], name='uniq_replay_game_port')]
+
+
+# --- Viewer accounts --------------------------------------------------------------
+# Sign-up and login are django-allauth. A profile is created on first need.
+
+class UserProfile(models.Model):
+    user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='profile')
+    # "This is me": the Player this account belongs to. Set by staff for now;
+    # a request/approve flow comes later.
+    player = models.ForeignKey(Player, on_delete=models.SET_NULL, null=True, blank=True, related_name='accounts')
+    player_verified = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'Profile of {self.user}'
+
+    class Meta:
+        db_table = 'user_profile'
+
+
+class DailyUsage(models.Model):
+    """Per-account counters for rate-limited features (replay loads)."""
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='daily_usage')
+    day = models.DateField()
+    replay_games = models.PositiveIntegerField(default=0)
+    replay_downloads = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        db_table = 'daily_usage'
+        constraints = [models.UniqueConstraint(fields=['user', 'day'], name='uniq_daily_usage_user_day')]
+
+
+# --- Per-game data: stages and characters ----------------------------------------
+# One Game row per game of a Set, filled from start.gg (reported characters and
+# stages) and from replays (exact). Player 1/2 follow Set.player1/player2.
+
+class Stage(models.Model):
+    id = models.IntegerField(primary_key=True, help_text="Melee's stage id, as in .slp files.")
+    name = models.CharField(max_length=100)
+    short_name = models.CharField(max_length=20, blank=True)
+    is_legal = models.BooleanField(default=False, help_text='On the usual tournament stage list.')
+    startgg_id = models.IntegerField(null=True, blank=True, unique=True)
+    icon_path = models.CharField(max_length=255, blank=True)
+
+    def __str__(self):
+        return self.name
+
+    class Meta:
+        db_table = 'stage'
+        ordering = ('-is_legal', 'name')
+
+
+class Game(models.Model):
+    SOURCES = [('startgg', 'start.gg'), ('replay', 'Replay'), ('manual', 'Manual')]
+    set = models.ForeignKey(Set, on_delete=models.CASCADE, related_name='games')
+    game_number = models.PositiveSmallIntegerField()
+    stage = models.ForeignKey(Stage, on_delete=models.SET_NULL, null=True, blank=True, related_name='games')
+    winner = models.ForeignKey(Player, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    player1_character = models.ForeignKey(Character, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    player2_character = models.ForeignKey(Character, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    player1_stocks = models.SmallIntegerField(null=True, blank=True, help_text='Stocks left at the end.')
+    player2_stocks = models.SmallIntegerField(null=True, blank=True)
+    source = models.CharField(max_length=10, choices=SOURCES, default='startgg')
+    startgg_game_id = models.BigIntegerField(null=True, blank=True, unique=True)
+    replay_game = models.OneToOneField(ReplayGame, on_delete=models.SET_NULL, null=True, blank=True, related_name='game')
+
+    def __str__(self):
+        return f'{self.set} game {self.game_number}'
+
+    class Meta:
+        db_table = 'game'
+        ordering = ('set', 'game_number')
+        constraints = [models.UniqueConstraint(fields=['set', 'game_number'], name='uniq_game_set_number')]
+        indexes = [models.Index(fields=['stage']), models.Index(fields=['player1_character']),
+                   models.Index(fields=['player2_character'])]

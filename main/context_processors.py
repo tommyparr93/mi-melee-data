@@ -20,6 +20,7 @@ def active_pr_instance(request):
 
 
 def site_features(request):
-    """`features`: the SiteSettings switches, for nav links and page sections."""
-    from .site_settings import get_site_settings
-    return {'features': get_site_settings()}
+    """`features` (may this user see each feature) and `feature_locks` (exists but needs login)."""
+    from .site_settings import FeatureView, feature_locks, get_site_settings
+    user = getattr(request, 'user', None)
+    return {'features': FeatureView(get_site_settings(), user), 'feature_locks': feature_locks(user)}

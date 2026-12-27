@@ -380,16 +380,20 @@ class PlayerRatingAdmin(admin.ModelAdmin):
 # --- Site feature switches -----------------------------------------------------
 from django.shortcuts import redirect  # noqa: E402
 from .models import (SiteSettings, PlayerTagAlias, ReplayUpload, ReplaySet, ReplayGame,  # noqa: E402
-                     ReplayPlayerGame)
+                     ReplayPlayerGame, UserProfile, DailyUsage, Stage, Game)
 
 
 @admin.register(SiteSettings)
 class SiteSettingsAdmin(admin.ModelAdmin):
     """One row of on/off switches. The list page goes straight to it."""
     fieldsets = (
-        ('Elo', {'fields': ('elo_player_tile', 'elo_player_tab', 'elo_page', 'elo_journey', 'elo_analytics')}),
+        ('Who can see each feature', {
+            'description': 'Off hides it (its pages return Not Found). Logged-in users asks visitors to sign in.',
+            'fields': ('elo_player_tile', 'elo_player_tab', 'elo_page', 'elo_journey', 'elo_analytics',
+                       'stage_analytics', 'replays_public', 'replay_downloads', 'journey_access',
+                       'analytics_access')}),
         ('Journey', {'fields': ('journey_v2', 'journey_default_layout')}),
-        ('Replays', {'fields': ('replays_public', 'replay_upload')}),
+        ('Replays', {'fields': ('replay_upload', 'replay_daily_game_limit', 'replay_daily_download_limit')}),
     )
 
     def changelist_view(self, request, extra_context=None):
@@ -444,3 +448,33 @@ class ReplayPlayerGameAdmin(admin.ModelAdmin):
     list_display = ('game', 'port', 'player', 'tag', 'character_id', 'won', 'kills', 'openings_per_kill')
     search_fields = ('tag', 'player__name')
     raw_id_fields = ('game', 'player')
+
+
+@admin.register(UserProfile)
+class UserProfileAdmin(admin.ModelAdmin):
+    list_display = ('user', 'player', 'player_verified', 'created_at')
+    list_filter = ('player_verified',)
+    search_fields = ('user__username', 'user__email', 'player__name')
+    raw_id_fields = ('user', 'player')
+
+
+@admin.register(DailyUsage)
+class DailyUsageAdmin(admin.ModelAdmin):
+    list_display = ('day', 'user', 'replay_games', 'replay_downloads')
+    list_filter = ('day',)
+    search_fields = ('user__username',)
+    raw_id_fields = ('user',)
+
+
+@admin.register(Stage)
+class StageAdmin(admin.ModelAdmin):
+    list_display = ('id', 'name', 'short_name', 'is_legal', 'startgg_id')
+    list_filter = ('is_legal',)
+    list_editable = ('is_legal',)
+
+
+@admin.register(Game)
+class GameAdmin(admin.ModelAdmin):
+    list_display = ('set', 'game_number', 'stage', 'player1_character', 'player2_character', 'winner', 'source')
+    list_filter = ('source', 'stage')
+    raw_id_fields = ('set', 'winner', 'replay_game')
