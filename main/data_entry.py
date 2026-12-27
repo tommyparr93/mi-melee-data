@@ -328,6 +328,19 @@ def enter_tournament(tournament_url: str, is_pr_eligible: bool = True, player_li
                 query_parameters = (event_id, player_id, placement)
                 cur.execute(sql_query, query_parameters)
 
+    # Per-game stages and characters. Best effort: a miss is picked up by backfill_games.
+    # settings.STARTGG_IMPORT_GAMES = False turns it off.
+    from django.conf import settings
+    if getattr(settings, 'STARTGG_IMPORT_GAMES', True):
+        try:
+            from .games_import import import_event_games
+            time.sleep(1)  # API rate limit
+            import_event_games(event_id, smashggToken)
+        except Exception as e:
+            from .models import SyncErrorLog
+            SyncErrorLog.objects.create(tournament_name=t_name[:255], tournament_slug=tournament_slug,
+                                        error_message=f'Game import for event {event_id}: {e}')
+
     # Best effort, after the import has saved: a miss is picked up by backfill_player_slugs.
     new_player_ids = [player.id for player in players_to_create]
     for start in range(0, len(new_player_ids), 50):
