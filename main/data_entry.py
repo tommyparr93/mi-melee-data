@@ -341,6 +341,13 @@ def enter_tournament(tournament_url: str, is_pr_eligible: bool = True, player_li
             SyncErrorLog.objects.create(tournament_name=t_name[:255], tournament_slug=tournament_slug,
                                         error_message=f'Game import for event {event_id}: {e}')
 
+    # Best effort: join a confirmed series (weeklies). A miss is picked up by group_tournament_series.
+    try:
+        from .series import assign_series_for_tournament
+        assign_series_for_tournament(Tournament.objects.get(id=event_id))
+    except Exception as exc:
+        print(f"Series assignment skipped for {tournament_slug}: {exc}")
+
     # Best effort, after the import has saved: a miss is picked up by backfill_player_slugs.
     new_player_ids = [player.id for player in players_to_create]
     for start in range(0, len(new_player_ids), 50):

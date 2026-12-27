@@ -1,0 +1,27 @@
+{% if rows %}
+<div class="card shadow-sm border-0 mb-4" style="border-radius: 12px;">
+    <div class="card-body p-3">
+        <div class="d-flex flex-wrap align-items-baseline mb-2" style="gap: 8px;">
+            <div class="text-muted small fw-bold font-weight-bold text-uppercase" style="font-size: 0.7rem; letter-spacing: 1px;">Series</div>
+            {% if home %}<div class="small">Home weekly: <a href="{% url 'series_detail' home.series.slug %}" class="fw-bold font-weight-bold">{{ home.series.name }}</a>{% if home.recent %} <span class="text-muted">({{ home.recent }} in the last year)</span>{% endif %}</div>{% endif %}
+        </div>
+        <div class="table-responsive">
+            <table class="table table-sm mb-0 small">
+                <thead><tr><th>Series</th><th class="text-right text-end">Attended</th><th class="text-right text-end">Best streak</th><th class="text-right text-end">Current streak</th><th class="d-none d-md-table-cell">Last went</th></tr></thead>
+                <tbody>
+                {% for r in rows %}
+                <tr>
+                    <td><a href="{% url 'series_detail' r.series.slug %}">{{ r.series.name }}</a> <span class="text-muted">{{ r.series.get_kind_display|lower }}</span></td>
+                    <td class="text-right text-end">{{ r.went }} <span class="text-muted">of {{ r.total }}</span></td>
+                    <td class="text-right text-end" title="Consecutive events of this series attended">{{ r.best_streak }}</td>
+                    <td class="text-right text-end">{% if r.current_streak %}{{ r.current_streak }}{% else %}<span class="text-muted">0</span>{% endif %}</td>
+                    <td class="d-none d-md-table-cell">{{ r.last_date|date:"M j, Y" }}</td>
+                </tr>
+                {% endfor %}
+                </tbody>
+            </table>
+        </div>
+        {% if more %}<div class="small text-muted mt-1">and {{ more }} more series.</div>{% endif %}
+    </div>
+</div>
+{% endif %}

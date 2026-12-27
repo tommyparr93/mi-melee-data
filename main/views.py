@@ -58,6 +58,8 @@ class HomeView(generic.TemplateView):
         context['total_tournaments'] = Tournament.objects.count()
         context['total_sets'] = Set.objects.count()
         context['recent_tournaments'] = Tournament.objects.order_by('-date')[:5]
+        from .views_series import this_week_strip
+        context['this_week'] = this_week_strip()
         return context
 
 
@@ -512,10 +514,24 @@ def _round_sort_key(round_name):
 
 
 class TournamentListView(generic.ListView):
+    """Tournaments with filters (series, kind, tier, dates, season, place, size,
+    region, online, replays) and two layouts, ?view=table or ?view=cards.
+    Filter changes swap #tournament-results through HTMX and push the URL, so
+    every filtered view is a shareable link. Filter logic is in views_series."""
     model = Tournament
     template_name = 'main/tournaments.html'
     context_object_name = 'tournaments'
-    paginate_by = 25
+
+    def get_paginate_by(self, queryset):
+        return 24 if self._view_mode() == 'cards' else 25
+
+    def get_template_names(self):
+        if self.request.headers.get('HX-Request') and self.request.headers.get('HX-Target') == 'tournament-results':
+            return ['main/series/_tournament_results.html']
+        return [self.template_name]
+
+    def _view_mode(self):
+        return 'cards' if self.request.GET.get('view') == 'cards' else 'table'
 
     def _current_sort(self):
         requested = self.request.GET.get('sort', '')
@@ -525,13 +541,21 @@ class TournamentListView(generic.ListView):
         return key, 'desc' if requested.startswith('-') else 'asc'
 
     def _query_string(self, **overrides):
-        """The active search, season and sort as a URL query, without the page number."""
-        params = {name: self.request.GET.get(name) for name in ('q', 'pr_season', 'sort')}
+        """The active search, filters, sort and layout as a URL query, without the page number."""
+        from .views_series import TOURNAMENT_FILTER_PARAMS
+        params = {name: self.request.GET.get(name) for name in TOURNAMENT_FILTER_PARAMS}
         params.update(overrides)
         return urlencode({name: value for name, value in params.items() if value})
 
+    def _tiers(self):
+        if not hasattr(self, '_tier_list'):
+            from .models import EloTier
+            self._tier_list = list(EloTier.objects.all())
+        return self._tier_list
+
     def get_queryset(self):
-        queryset = Tournament.objects.all()
+        from .views_series import filter_tournaments
+        queryset = Tournament.objects.select_related('series')
 
         query = self.request.GET.get('q', '').strip()
         if query:
@@ -541,6 +565,8 @@ class TournamentListView(generic.ListView):
         if pr_season_id is not None:
             queryset = queryset.filter(pr_season_id=pr_season_id)
 
+        queryset = filter_tournaments(self.request, queryset, self._tiers())
+
         key, direction = self._current_sort()
         field = F(TOURNAMENT_SORTS[key][0])
         if key in ('name', 'city'):
@@ -549,8 +575,14 @@ class TournamentListView(generic.ListView):
         return queryset.order_by(order, '-date', '-id')
 
     def get_context_data(self, **kwargs):
+        import datetime
+        from .models import TournamentSeries
+        from .site_settings import feature_enabled
+        from .views_series import effective_tier_name, has_active_filters
         context = super().get_context_data(**kwargs)
         page = context['page_obj']
+        tiers = self._tiers()
+        tiers_by_id = {t.id: t for t in tiers}
 
         # One query for the page's winners. Some events have several first places.
         tournaments = list(page.object_list)
@@ -563,6 +595,9 @@ class TournamentListView(generic.ListView):
         for tournament in tournaments:
             tournament.winners = winners[tournament.id]
             tournament.extra_winner_count = max(len(tournament.winners) - 1, 0)
+            tournament.tier_name = effective_tier_name(tournament, tiers_by_id, tiers)
+            tournament.public_series = (tournament.series if tournament.series_id
+                                        and tournament.series.status == 'confirmed' else None)
         page.object_list = tournaments
 
         current_key, current_direction = self._current_sort()
@@ -578,15 +613,24 @@ class TournamentListView(generic.ListView):
                 'arrow': ('▼' if current_direction == 'desc' else '▲') if is_current else '',
             }
 
+        this_year = datetime.date.today().year
         context.update({
             'pr_seasons': PRSeason.objects.filter(
                 id__in=Tournament.objects.exclude(pr_season=None).values('pr_season'),
                 region_code_id=MICHIGAN_REGION_CODE,
             ).order_by('-end_date'),
+            'series_options': TournamentSeries.objects.filter(status='confirmed').order_by('name').only('name', 'slug'),
+            'kind_options': TournamentSeries.KINDS,
+            'tier_options': sorted(tiers, key=lambda t: (t.k_multiplier, t.name)),
+            'year_options': range(this_year, 2017, -1),
+            'show_replay_filter': feature_enabled('replays_public', self.request.user),
+            'view_mode': self._view_mode(),
+            'view_links': {'table': '?' + self._query_string(view=None),
+                           'cards': '?' + self._query_string(view='cards')},
             'sort_links': sort_links,
             'page_query': self._query_string(),
             'page_range': page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1),
-            'has_filters': bool(self.request.GET.get('q') or self.request.GET.get('pr_season')),
+            'has_filters': has_active_filters(self.request),
         })
         return context
 
@@ -796,7 +840,7 @@ def _season_graphic(request, season):
 
 
 class TournamentDetailView(DetailView):
-    queryset = Tournament.objects.select_related('pr_season')
+    queryset = Tournament.objects.select_related('pr_season', 'series')
     template_name = 'main/tournament_detail.html'
     standings_per_page = 128
 
@@ -823,7 +867,22 @@ class TournamentDetailView(DetailView):
         if feature_enabled('replays_public'):
             from .models import ReplaySet
             context['replay_count'] = ReplaySet.objects.filter(tournament=self.object, is_published=True).count()
+        context.update(self._series_nav())
         return context
+
+    def _series_nav(self):
+        """Series badge plus previous/next event in the series (confirmed series, or any for staff)."""
+        series = self.object.series if self.object.series_id else None
+        user = self.request.user
+        if series is None or (series.status != 'confirmed' and not user.is_staff):
+            return {'series': None}
+        siblings = Tournament.objects.filter(series=series).exclude(id=self.object.id).only('id', 'name', 'date')
+        date = self.object.date
+        previous = next_ = None
+        if date:
+            previous = siblings.filter(Q(date__lt=date) | Q(date=date, id__lt=self.object.id)).order_by('-date', '-id').first()
+            next_ = siblings.filter(Q(date__gt=date) | Q(date=date, id__gt=self.object.id)).order_by('date', 'id').first()
+        return {'series': series, 'series_previous': previous, 'series_next': next_}
 
 
 def _tournament_standings(tournament_id):

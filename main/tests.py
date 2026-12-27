@@ -1393,8 +1393,9 @@ class TournamentListPageTests(TournamentPagesTestBase):
     def test_query_count_does_not_grow_with_winners(self):
         for i in range(10, 31):
             self.add_result(i, self.ana.id, 1)
-        # Count, page, winners, badges, season dropdown, and two from the site-wide context processor.
-        with self.assertNumQueries(7):
+        # Count, page, winners, badges, season dropdown, series dropdown, Elo tiers,
+        # and two from the site-wide context processor.
+        with self.assertNumQueries(9):
             self.client.get(reverse('tournaments'))
 
 
@@ -4549,3 +4550,512 @@ class JourneyMapFilesTests(TestCase):
     def test_only_when_debug(self):
         with self.settings(DEBUG=False):
             self.assertEqual(self.client.get('/maps/us.pmtiles').status_code, 404)
+
+
+# --- Tournament series (main/series.py, main/views_series.py) --------------------
+
+from main import series as _series
+from main.models import (TournamentSeries as _TournamentSeries, EloTier as _SeriesEloTier,
+                         SiteSettings as _SeriesSiteSettings)
+
+_ANN_ARBOR = (42.2808, -83.7430)
+_GRAND_RAPIDS = (42.9634, -85.6681)
+
+
+def _ns_tournament(tid, name, date, point=_ANN_ARBOR, city='Ann Arbor', entrants=12):
+    return _NS(id=tid, name=name, date=date, lat=point[0] if point else None, lng=point[1] if point else None,
+               city=city, venue_name=None, entrant_count=entrants)
+
+
+def _weekly_dates(start, count, step=7):
+    return [start + _dt.timedelta(days=step * i) for i in range(count)]
+
+
+class SeriesNameStemTests(SimpleTestCase):
+    def test_numbering_seasons_years_and_subtitles_go(self):
+        stem = _series.name_stem
+        self.assertEqual(stem('Victory Road Spring 2023 #7'), 'victory road')
+        self.assertEqual(stem('Victory Road Fall 24 #11'), 'victory road')
+        self.assertEqual(stem('Victory Road #218'), 'victory road')
+        self.assertEqual(stem('MEAT#161 - A Hint of Timer Destruction'), 'meat')
+        self.assertEqual(stem('MEAT #150 - The Big One ($300 POT BONUS)'), 'meat')
+        self.assertEqual(stem('EMUSC 92'), 'emusc')
+        self.assertEqual(stem('EMUSC 131: Oops i did it again'), 'emusc')
+        self.assertEqual(stem('Smash Valley XXVI: Charging into the valley'), 'smash valley')
+        self.assertEqual(stem("Falcon's Nest S2E10"), 'falcons nest')
+        self.assertEqual(stem('Kill Roy: Volume 7'), 'kill roy')
+        self.assertEqual(stem('Harby Fights $55'), 'harby fights')
+
+    def test_distinct_series_stay_distinct(self):
+        stem = _series.name_stem
+        self.assertEqual(stem('Galactic Moonwalkers #1: Beta Test'), 'galactic moonwalkers')
+        self.assertNotEqual(stem('Galactic Moonwalkers #3'), stem('Moonwalkers #151'))
+        self.assertNotEqual(stem('Fairlane Fight Night #2'), stem('Fairlane #28'))
+        self.assertNotEqual(stem('Meat Ball 2'), stem('MEAT #12'))
+
+    def test_punctuation_case_and_leading_the(self):
+        stem = _series.name_stem
+        self.assertEqual(stem("The Zoctor's Office 3"), stem('Zoctor’s Office #2'))
+        self.assertEqual(stem("CAMs Nyteclub #14"), stem("CAM's Nyteclub #13"))
+        self.assertEqual(stem('starlight road #22'), stem('Starlight Road #2'))
+        self.assertEqual(stem('2GG Championship'), '2gg championship')
+        self.assertEqual(_series.display_stem('Recovery @ TDHOR #115 - Christmas Melee'), 'Recovery @ TDHOR')
+
+
+class SeriesClusteringTests(SimpleTestCase):
+    def test_weekly_cluster_with_weekday_and_venue(self):
+        start = _dt.date(2025, 1, 7)  # a Tuesday
+        members = [_ns_tournament(i, f'MEAT #{i}', d) for i, d in enumerate(_weekly_dates(start, 10), 1)]
+        clusters = _series.build_clusters(members)
+        self.assertEqual(len(clusters), 1)
+        c = clusters[0]
+        self.assertEqual((c.name, c.cadence.kind, c.cadence.weekday, c.city), ('MEAT', 'weekly', 1, 'Ann Arbor'))
+        self.assertEqual(c.label, 'high')
+
+    def test_same_name_in_two_areas_is_two_series(self):
+        aa = [_ns_tournament(i, f'Smash Cafe #{i}', d) for i, d in
+              enumerate(_weekly_dates(_dt.date(2025, 1, 6), 4), 1)]
+        gr = [_ns_tournament(10 + i, f'Smash Cafe #{i}', d, point=_GRAND_RAPIDS, city='Grand Rapids') for i, d in
+              enumerate(_weekly_dates(_dt.date(2025, 1, 9), 4), 1)]
+        clusters = _series.build_clusters(aa + gr)
+        self.assertEqual(sorted(c.name for c in clusters), ['Smash Cafe (Ann Arbor)', 'Smash Cafe (Grand Rapids)'])
+
+    def test_one_stray_event_elsewhere_stays_in_the_series(self):
+        members = [_ns_tournament(i, f'Shield Break #{i}', d) for i, d in
+                   enumerate(_weekly_dates(_dt.date(2025, 1, 2), 5), 1)]
+        members.append(_ns_tournament(99, 'Shield Break #6', _dt.date(2025, 2, 6), point=_GRAND_RAPIDS))
+        clusters = _series.build_clusters(members)
+        self.assertEqual(len(clusters), 1)
+        self.assertEqual(len(clusters[0].members), 6)
+
+    def test_small_groups_and_cadence_kinds(self):
+        two = [_ns_tournament(i, f'Tiny #{i}', d) for i, d in enumerate(_weekly_dates(_dt.date(2025, 1, 1), 2), 1)]
+        self.assertEqual(_series.build_clusters(two), [])
+        self.assertEqual(_series.infer_cadence(_weekly_dates(_dt.date(2025, 1, 1), 6, 14)).kind, 'biweekly')
+        self.assertEqual(_series.infer_cadence(_weekly_dates(_dt.date(2025, 1, 1), 6, 30)).kind, 'monthly')
+        self.assertEqual(_series.infer_cadence(_weekly_dates(_dt.date(2020, 1, 1), 4, 365), [150] * 4).kind, 'major')
+
+    def test_related_names_at_one_venue_are_flagged_not_merged(self):
+        a = [_ns_tournament(i, f'Fairlane #{i}', d) for i, d in enumerate(_weekly_dates(_dt.date(2024, 1, 4), 5), 1)]
+        b = [_ns_tournament(10 + i, f'Fairlane Fight Night #{i}', d) for i, d in
+             enumerate(_weekly_dates(_dt.date(2023, 1, 5), 5), 1)]
+        clusters = _series.build_clusters(a + b)
+        self.assertEqual(len(clusters), 2)
+        merges = _series.possible_merges(clusters)
+        self.assertEqual(len(merges), 1)
+
+
+class SeriesGapTests(SimpleTestCase):
+    def test_missed_week_and_long_break(self):
+        dates = _weekly_dates(_dt.date(2025, 1, 6), 4)            # Jan 6..27
+        dates += [_dt.date(2025, 2, 10)]                            # Feb 3 missed
+        dates += [_dt.date(2025, 4, 21)]                            # 9 weeks off: a break
+        gaps = _series.find_gaps(dates, 'weekly')
+        self.assertEqual(gaps[0]['missed'], [_dt.date(2025, 2, 3)])
+        self.assertFalse(gaps[0]['is_break'])
+        self.assertTrue(gaps[1]['is_break'])
+
+    def test_a_day_late_is_not_a_gap_and_trailing_gap_needs_today(self):
+        dates = [_dt.date(2025, 1, 6), _dt.date(2025, 1, 14), _dt.date(2025, 1, 20)]
+        self.assertEqual(_series.find_gaps(dates, 'weekly'), [])
+        trailing = _series.find_gaps(dates, 'weekly', today=_dt.date(2025, 2, 10))
+        self.assertEqual(trailing[0]['before'], None)
+        self.assertEqual(trailing[0]['missed'][0], _dt.date(2025, 1, 27))
+        self.assertEqual(_series.find_gaps(dates, 'monthly'), [])
+
+
+class SeriesDbTestBase(TestCase):
+    @classmethod
+    def setUpTestData(cls):
+        cls.michigan = _Region.objects.create(id=7, name='Michigan')
+
+    @classmethod
+    def make(cls, tid, name, date, point=_ANN_ARBOR, city='Ann Arbor', entrants=12, **extra):
+        return Tournament.objects.create(
+            id=tid, name=name, date=date, lat=point[0] if point else None, lng=point[1] if point else None,
+            city=city, entrant_count=entrants, region_code_id=extra.pop('region', 7), **extra)
+
+    @classmethod
+    def make_weekly(cls, first_id, stem, start, count, **kwargs):
+        return [cls.make(first_id + i, f'{stem} #{i + 1}', d, **kwargs)
+                for i, d in enumerate(_weekly_dates(start, count))]
+
+    def group(self, **kwargs):
+        clusters = _series.build_clusters(_series.scoped_tournaments(7))
+        return _series.apply_clusters(clusters, **kwargs)
+
+
+class SeriesGroupingCommandTests(SeriesDbTestBase):
+    def setUp(self):
+        self.meat = self.make_weekly(100, 'MEAT', _dt.date(2025, 1, 7), 6)
+        self.moon = self.make_weekly(200, 'Moonwalkers', _dt.date(2025, 1, 6), 5, point=_GRAND_RAPIDS, city='Walker')
+
+    def test_creates_suggestions_and_is_idempotent(self):
+        report = self.group()
+        self.assertEqual(len(report.created), 2)
+        self.assertEqual(_TournamentSeries.objects.filter(status='suggested').count(), 2)
+        meat = _TournamentSeries.objects.get(name='MEAT')
+        self.assertEqual((meat.kind, meat.usual_weekday, meat.city), ('weekly', 1, 'Ann Arbor'))
+        self.assertEqual(meat.tournaments.filter(series_source='auto').count(), 6)
+        again = self.group()
+        self.assertEqual((len(again.created), again.assigned, again.cleared, len(again.deleted)), (0, 0, 0, 0))
+        self.assertEqual(_TournamentSeries.objects.count(), 2)
+
+    def test_dry_run_writes_nothing(self):
+        out = _StringIO()
+        _call_command('group_tournament_series', '--dry-run', stdout=out)
+        self.assertIn('Would create 2 series', out.getvalue())
+        self.assertEqual(_TournamentSeries.objects.count(), 0)
+        self.assertFalse(Tournament.objects.exclude(series_source='').exists())
+
+    def test_manual_tournaments_are_never_touched(self):
+        other = _TournamentSeries.objects.create(name='Other', slug='other', status='confirmed')
+        Tournament.objects.filter(id=100).update(series=other, series_source='manual')
+        Tournament.objects.filter(id=101).update(series=None, series_source='manual')  # staff removed it
+        self.group()
+        self.group(region=7)
+        t100, t101 = Tournament.objects.get(id=100), Tournament.objects.get(id=101)
+        self.assertEqual((t100.series_id, t100.series_source), (other.id, 'manual'))
+        self.assertEqual((t101.series_id, t101.series_source), (None, 'manual'))
+        _call_command('group_tournament_series', '--rebuild-suggestions', stdout=_StringIO())
+        self.assertEqual(Tournament.objects.get(id=100).series_id, other.id)
+        self.assertIsNone(Tournament.objects.get(id=101).series_id)
+
+    def test_confirmed_series_only_gain_new_members(self):
+        self.group()
+        meat = _TournamentSeries.objects.get(name='MEAT')
+        _TournamentSeries.objects.filter(id=meat.id).update(status='confirmed', name='MEAT Weekly', kind='other',
+                                                            usual_weekday=None)
+        self.make(106, 'MEAT #7', _dt.date(2025, 2, 18))
+        report = self.group()
+        meat.refresh_from_db()
+        self.assertEqual((meat.name, meat.kind, meat.usual_weekday), ('MEAT Weekly', 'other', None))
+        self.assertEqual(Tournament.objects.get(id=106).series_id, meat.id)
+        self.assertEqual(len(report.extended), 1)
+
+    def test_hidden_series_is_not_resuggested(self):
+        self.group()
+        _TournamentSeries.objects.filter(name='MEAT').update(status='hidden')
+        self.group()
+        self.assertEqual(_TournamentSeries.objects.filter(name='MEAT').count(), 1)
+        self.assertFalse(_TournamentSeries.objects.filter(name='MEAT', status='suggested').exists())
+
+    def test_online_and_other_regions_are_left_out(self):
+        self.make_weekly(300, 'Netplay Night', _dt.date(2025, 1, 1), 4, online=True)
+        _Region.objects.create(id=10, name='Out of state')
+        self.make_weekly(400, 'Harby Fights', _dt.date(2025, 1, 1), 4, region=10)
+        self.group()
+        self.assertFalse(_TournamentSeries.objects.filter(name__in=['Netplay Night', 'Harby Fights']).exists())
+
+
+class SeriesNewImportTests(SeriesDbTestBase):
+    def setUp(self):
+        self.make_weekly(100, 'Moonwalkers', _dt.date(2025, 1, 6), 4)
+        self.series = _TournamentSeries.objects.create(name='Moonwalkers', slug='moonwalkers', status='confirmed')
+        Tournament.objects.filter(id__range=(100, 103)).update(series=self.series, series_source='auto')
+
+    def test_same_stem_at_same_venue_joins(self):
+        new = self.make(500, 'Moonwalkers #99 - Holiday', _dt.date(2025, 3, 3))
+        self.assertEqual(_series.assign_series_for_tournament(new), self.series)
+        new.refresh_from_db()
+        self.assertEqual((new.series_id, new.series_source), (self.series.id, 'auto'))
+
+    def test_different_stem_or_far_venue_or_suggested_series_does_not_join(self):
+        galactic = self.make(501, 'Galactic Moonwalkers #4', _dt.date(2025, 3, 3))
+        far = self.make(502, 'Moonwalkers #100', _dt.date(2025, 3, 10), point=_GRAND_RAPIDS, city='Walker')
+        self.assertIsNone(_series.assign_series_for_tournament(galactic))
+        self.assertIsNone(_series.assign_series_for_tournament(far))
+        _TournamentSeries.objects.filter(id=self.series.id).update(status='suggested')
+        near = self.make(503, 'Moonwalkers #101', _dt.date(2025, 3, 17))
+        self.assertIsNone(_series.assign_series_for_tournament(near))
+
+    def test_match_pattern_wins_and_no_coordinates_uses_city(self):
+        fnn = _TournamentSeries.objects.create(name='Fairlane', slug='fairlane', status='confirmed',
+                                               match_pattern=r'^fairlane( fight night)?\b')
+        t = self.make(504, 'Fairlane Fight Night #12', _dt.date(2025, 3, 3), point=None, city='Dearborn')
+        self.assertEqual(_series.assign_series_for_tournament(t), fnn)
+        no_coords = self.make(505, 'Moonwalkers #102', _dt.date(2025, 3, 24), point=None, city='Ann Arbor')
+        self.assertEqual(_series.assign_series_for_tournament(no_coords), self.series)
+
+    def test_manual_none_is_respected(self):
+        t = self.make(506, 'Moonwalkers #103', _dt.date(2025, 3, 31), series_source='manual')
+        self.assertIsNone(_series.assign_series_for_tournament(t))
+        self.assertIsNone(Tournament.objects.get(id=506).series_id)
+
+
+class SeriesReviewPageTests(SeriesDbTestBase):
+    def setUp(self):
+        User = _get_user_model()
+        self.staff = User.objects.create_user('staffer', 's@x.com', 'pw', is_staff=True)
+        self.plain = User.objects.create_user('viewer', 'v@x.com', 'pw')
+        self.make_weekly(100, 'MEAT', _dt.date(2025, 1, 7), 5)
+        self.make_weekly(200, 'SWEET MEAT', _dt.date(2025, 1, 11), 4)
+        self.group()
+        self.meat = _TournamentSeries.objects.get(name='MEAT')
+        self.sweet = _TournamentSeries.objects.get(name='SWEET MEAT')
+
+    def act(self, series, action, data=None, htmx=True):
+        headers = {'HTTP_HX_REQUEST': 'true'} if htmx else {}
+        return self.client.post(reverse('series_action', args=[series.id, action]), data or {}, **headers)
+
+    def test_staff_only(self):
+        url = reverse('series_review')
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.assertEqual(self.act(self.meat, 'confirm').status_code, 302)
+        self.client.force_login(self.plain)
+        self.assertEqual(self.client.get(url).status_code, 302)
+        self.assertEqual(self.act(self.meat, 'confirm').status_code, 302)
+        self.meat.refresh_from_db()
+        self.assertEqual(self.meat.status, 'suggested')
+        self.client.force_login(self.staff)
+        resp = self.client.get(url)
+        self.assertContains(resp, 'MEAT')
+        self.assertContains(resp, 'Possible merges')
+
+    def test_confirm_hide_and_back(self):
+        self.client.force_login(self.staff)
+        resp = self.act(self.meat, 'confirm')
+        self.assertContains(resp, f'id="series-card-{self.meat.id}"')
+        self.meat.refresh_from_db()
+        self.assertEqual(self.meat.status, 'confirmed')
+        self.act(self.meat, 'hide')
+        self.meat.refresh_from_db()
+        self.assertEqual(self.meat.status, 'hidden')
+        self.act(self.meat, 'suggest')
+        self.meat.refresh_from_db()
+        self.assertEqual(self.meat.status, 'suggested')
+        self.assertEqual(self.act(self.meat, 'confirm', htmx=False).status_code, 302)
+
+    def test_edit_and_rename(self):
+        self.client.force_login(self.staff)
+        data = {'name': 'MEAT (Michigan Esports Arena)', 'slug': 'meat-weekly', 'kind': 'weekly', 'organizer': 'Tom',
+                'venue_name': 'Union', 'city': 'Ann Arbor', 'usual_weekday': '4', 'is_active': 'on',
+                'startgg_url': '', 'match_pattern': r'^meat\s*#', 'description': ''}
+        self.act(self.meat, 'edit', data)
+        self.meat.refresh_from_db()
+        self.assertEqual((self.meat.slug, self.meat.organizer, self.meat.usual_weekday, self.meat.match_pattern),
+                         ('meat-weekly', 'Tom', 4, r'^meat\s*#'))
+        bad = self.act(self.meat, 'edit', dict(data, match_pattern='(unclosed'))
+        self.assertContains(bad, 'Not a valid regular expression')
+        self.act(self.meat, 'rename', {'name': 'Meat Weekly'})
+        self.meat.refresh_from_db()
+        self.assertEqual(self.meat.name, 'Meat Weekly')
+
+    def test_merge(self):
+        self.client.force_login(self.staff)
+        resp = self.act(self.meat, 'merge', {'other': self.sweet.id})
+        self.assertContains(resp, 'was merged into')
+        self.assertFalse(_TournamentSeries.objects.filter(id=self.sweet.id).exists())
+        self.assertEqual(self.meat.tournaments.count(), 9)
+        # Regrouping must not pull the merged tournaments back out.
+        self.group()
+        self.assertEqual(Tournament.objects.get(id=200).series_id, self.meat.id)
+
+    def test_split_and_remove(self):
+        self.client.force_login(self.staff)
+        resp = self.act(self.meat, 'split', {'tournament_ids': ['100', '101'], 'new_name': 'MEAT Summer'})
+        self.assertContains(resp, 'MEAT Summer')
+        new = _TournamentSeries.objects.get(name='MEAT Summer')
+        self.assertEqual(sorted(new.tournaments.values_list('id', flat=True)), [100, 101])
+        self.assertEqual(set(new.tournaments.values_list('series_source', flat=True)), {'manual'})
+        self.act(self.meat, 'remove', {'tournament': '102'})
+        t = Tournament.objects.get(id=102)
+        self.assertEqual((t.series_id, t.series_source), (None, 'manual'))
+        self.group()
+        self.assertIsNone(Tournament.objects.get(id=102).series_id)
+        self.assertEqual(Tournament.objects.get(id=100).series_id, new.id)
+
+    def test_admin_lists_series(self):
+        admin = _get_user_model().objects.create_superuser('sadmin', 'sa@x.com', 'pw')
+        self.client.force_login(admin)
+        self.assertContains(self.client.get('/admin/main/tournamentseries/'), 'SWEET MEAT')
+        self.assertContains(self.client.get(f'/admin/main/tournamentseries/{self.meat.id}/change/'), 'MEAT #1')
+
+
+class SeriesPublicPageTests(TournamentPagesTestBase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        cls.confirmed = _TournamentSeries.objects.create(name='Moonwalkers', slug='moonwalkers', status='confirmed',
+                                                         kind='weekly', usual_weekday=0)
+        cls.suggested = _TournamentSeries.objects.create(name='Secret Weekly', slug='secret', status='suggested')
+        start = _dt.date(2025, 1, 6)
+        for i in range(12):
+            Tournament.objects.create(id=100 + i, name=f'Moonwalkers #{i + 1}', date=start + _dt.timedelta(days=7 * i),
+                                      entrant_count=10 + i, series=cls.confirmed, series_source='auto',
+                                      region_code=cls.michigan, slug=f'moonwalkers-{i + 1}')
+            Set.objects.create(id=1000 + i, player1=cls.ana, player2=cls.bo, player1_score=2, player2_score=0,
+                               winner_id=cls.ana.id, tournament_id=100 + i)
+        Tournament.objects.create(id=300, name='Secret Weekly #1', date=start, series=cls.suggested,
+                                  series_source='auto', region_code=cls.michigan)
+        cls.add_result(111, cls.ana.id, 1)
+        cls.add_result(110, cls.ana.id, 1)
+        cls.add_result(111, cls.bo.id, 2)
+
+    def test_list_shows_confirmed_only(self):
+        resp = self.client.get(reverse('series_list'))
+        self.assertContains(resp, 'Moonwalkers')
+        self.assertNotContains(resp, 'Secret Weekly')
+
+    def test_detail_stats_and_suggested_is_404_for_public(self):
+        resp = self.client.get(reverse('series_detail', args=['moonwalkers']))
+        self.assertEqual(resp.status_code, 200)
+        data = resp.context['data']
+        self.assertEqual(data['event_count'], 12)
+        self.assertEqual(data['wins'][0][:3], (self.ana.id, 'Ana', 2))
+        self.assertEqual(data['records'][0]['wins'], 12)
+        self.assertContains(resp, 'start.gg/tournament/moonwalkers-12')
+        self.assertIsNone(resp.context['replay_count'])
+        self.assertEqual(self.client.get(reverse('series_detail', args=['secret'])).status_code, 404)
+        staff = _get_user_model().objects.create_user('s2', 's2@x.com', 'pw', is_staff=True)
+        self.client.force_login(staff)
+        self.assertContains(self.client.get(reverse('series_detail', args=['secret'])), 'Staff preview')
+
+    def test_detail_elo_and_replays_follow_switches(self):
+        from main.models import PlayerRating
+        from django.utils import timezone
+        PlayerRating.objects.create(player=self.ana, rating=1800, peak_rating=1800, sets_played=12, wins=12,
+                                    losses=0, updated_at=timezone.now())
+        _SeriesSiteSettings(elo_page='public', replays_public='public').save()
+        resp = self.client.get(reverse('series_detail', args=['moonwalkers']))
+        self.assertEqual(resp.context['regulars_elo'][0]['rating'], 1800)
+        self.assertEqual(resp.context['replay_count'], 0)
+        _SeriesSiteSettings(elo_page='login', replays_public='off').save()
+        resp = self.client.get(reverse('series_detail', args=['moonwalkers']))
+        self.assertEqual(resp.context['regulars_elo'], [])
+
+    def test_tournament_detail_badge_and_neighbours(self):
+        resp = self.client.get(reverse('tournament_details', args=[105]))
+        self.assertEqual(resp.context['series_previous'].id, 104)
+        self.assertEqual(resp.context['series_next'].id, 106)
+        self.assertContains(resp, reverse('series_detail', args=['moonwalkers']))
+        resp = self.client.get(reverse('tournament_details', args=[300]))
+        self.assertIsNone(resp.context['series'])
+
+    def test_player_fragment(self):
+        resp = self.client.get(reverse('player_series_fragment', args=[self.ana.id]))
+        self.assertContains(resp, 'Home weekly')
+        row = resp.context['rows'][0]
+        self.assertEqual((row['went'], row['best_streak'], row['current_streak']), (12, 12, 12))
+        self.assertNotContains(self.client.get(reverse('player_series_fragment', args=[self.cy.id])), 'Series')
+
+    def test_player_page_loads_fragment(self):
+        with _mock.patch('main.views.TournamentResults'):
+            self.assertContains(self.client.get(reverse('player_detail', args=[self.ana.id])),
+                                reverse('player_series_fragment', args=[self.ana.id]))
+
+
+class TournamentFilterTests(TournamentPagesTestBase):
+    @classmethod
+    def setUpTestData(cls):
+        super().setUpTestData()
+        _Region.objects.create(id=10, name='Out of state')
+        cls.weekly = _TournamentSeries.objects.create(name='MEAT', slug='meat', status='confirmed', kind='weekly')
+        cls.monthly = _TournamentSeries.objects.create(name='SWEET MEAT', slug='sweet-meat', status='confirmed',
+                                                       kind='monthly')
+        cls.hidden = _TournamentSeries.objects.create(name='Hidden', slug='hidden', status='suggested', kind='weekly')
+        cls.small = _SeriesEloTier.objects.create(name='Small weekly', min_entrants=0, k_multiplier=1.0)
+        cls.large = _SeriesEloTier.objects.create(name='Large weekly', min_entrants=16, k_multiplier=1.1)
+        cls.invite = _SeriesEloTier.objects.create(name='Invitational', min_entrants=None, k_multiplier=1.4)
+        cls.season = PRSeason.objects.create(name='S1')
+        make = Tournament.objects.create
+        make(id=1, name='MEAT #1', date=_dt.date(2024, 3, 5), entrant_count=10, city='Ann Arbor', region_code_id=7,
+             series=cls.weekly, pr_season=cls.season)
+        make(id=2, name='MEAT #2', date=_dt.date(2025, 3, 12), entrant_count=20, city='Ann Arbor', region_code_id=7,
+             series=cls.weekly, venue_name='Michigan Union')
+        make(id=3, name='SWEET MEAT 1', date=_dt.date(2025, 6, 1), entrant_count=40, city='Ann Arbor', region_code_id=7,
+             series=cls.monthly)
+        make(id=4, name='Invite', date=_dt.date(2025, 7, 1), entrant_count=8, city='Detroit', region_code_id=7,
+             elo_tier=cls.invite, series=cls.hidden)
+        make(id=5, name='Big Ohio', date=_dt.date(2025, 8, 1), entrant_count=300, city='Columbus', region_code_id=10)
+        make(id=6, name='No region', date=_dt.date(2025, 8, 2), entrant_count=None, city='Toronto')
+        make(id=7, name='Netplay', date=_dt.date(2025, 9, 1), entrant_count=30, online=True, region_code_id=7)
+
+    def ids(self, **params):
+        resp = self.client.get(reverse('tournaments'), params)
+        self.assertEqual(resp.status_code, 200)
+        return sorted(t.id for t in resp.context['page_obj'])
+
+    def test_online_hidden_by_default(self):
+        self.assertEqual(self.ids(), [1, 2, 3, 4, 5, 6])
+        self.assertIn(7, self.ids(online='1'))
+
+    def test_series_and_kind_show_confirmed_only(self):
+        self.assertEqual(self.ids(series='meat'), [1, 2])
+        self.assertEqual(self.ids(series='hidden'), [])
+        self.assertEqual(self.ids(series='none'), [4, 5, 6])
+        self.assertEqual(self.ids(kind='weekly'), [1, 2])
+        self.assertEqual(self.ids(kind='monthly'), [3])
+        self.assertEqual(self.ids(kind='nonsense'), [1, 2, 3, 4, 5, 6])
+
+    def test_effective_tier(self):
+        self.assertEqual(self.ids(tier=self.small.id), [1, 6])
+        self.assertEqual(self.ids(tier=self.large.id), [2, 3, 5])
+        self.assertEqual(self.ids(tier=self.invite.id), [4])
+
+    def test_dates_year_and_season(self):
+        self.assertEqual(self.ids(year='2024'), [1])
+        self.assertEqual(self.ids(date_from='2025-06-01', date_to='2025-07-31'), [3, 4])
+        self.assertEqual(self.ids(date_from='not-a-date'), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(self.ids(pr_season=self.season.id), [1])
+
+    def test_place_size_and_region(self):
+        self.assertEqual(self.ids(place='union'), [2])
+        self.assertEqual(self.ids(place='detroit'), [4])
+        self.assertEqual(self.ids(min_entrants='20', max_entrants='40'), [2, 3])
+        self.assertEqual(self.ids(min_entrants='x'), [1, 2, 3, 4, 5, 6])
+        self.assertEqual(self.ids(region='mi'), [1, 2, 3, 4])
+        self.assertEqual(self.ids(region='out'), [5, 6])
+
+    def test_combinations_and_links_keep_filters(self):
+        self.assertEqual(self.ids(series='meat', year='2025', min_entrants='15'), [2])
+        self.assertEqual(self.ids(region='mi', kind='weekly', tier=self.small.id), [1])
+        resp = self.client.get(reverse('tournaments'), {'series': 'meat', 'view': 'cards', 'sort': 'name'})
+        self.assertIn('series=meat', resp.context['sort_links']['date']['url'])
+        self.assertIn('view=cards', resp.context['sort_links']['date']['url'])
+        self.assertEqual(resp.context['view_links']['table'], '?sort=name&series=meat')
+        self.assertTrue(resp.context['has_filters'])
+
+    def test_replays_filter_only_when_visible(self):
+        from main.models import ReplaySet
+        ReplaySet.objects.create(tournament_id=2, is_published=True)
+        ReplaySet.objects.create(tournament_id=3, is_published=False)
+        self.assertEqual(self.ids(replays='1'), [1, 2, 3, 4, 5, 6])
+        self.assertNotContains(self.client.get(reverse('tournaments')), 'Has replays')
+        _SeriesSiteSettings(replays_public='public').save()
+        self.assertEqual(self.ids(replays='1'), [2])
+        self.assertContains(self.client.get(reverse('tournaments')), 'Has replays')
+
+    def test_layouts_badges_and_htmx_partial(self):
+        table = self.client.get(reverse('tournaments'))
+        self.assertContains(table, 'class="series-badge"')
+        self.assertNotContains(table, '>Hidden</a>')
+        cards = self.client.get(reverse('tournaments'), {'view': 'cards'})
+        self.assertContains(cards, 't-card')
+        self.assertEqual(cards.context['paginator'].per_page, 24)
+        partial = self.client.get(reverse('tournaments'), {'series': 'meat'},
+                                  HTTP_HX_REQUEST='true', HTTP_HX_TARGET='tournament-results')
+        self.assertNotContains(partial, '<form method="get"')
+        self.assertContains(partial, 'MEAT #2')
+
+
+class HomeThisWeekTests(TestCase):
+    def test_strip_renders_with_no_tournaments(self):
+        resp = self.client.get('/')
+        self.assertEqual(resp.status_code, 200)
+        self.assertContains(resp, 'This week in Michigan')
+        self.assertContains(resp, 'No Michigan events')
+
+    def test_strip_groups_by_confirmed_series(self):
+        from main.views_series import this_week_strip
+        _Region.objects.create(id=7, name='Michigan')
+        today = _dt.date(2026, 12, 26)
+        weekly = _TournamentSeries.objects.create(name='MEAT', slug='meat', status='confirmed')
+        Tournament.objects.create(id=1, name='MEAT #1', date=today - _dt.timedelta(days=2), region_code_id=7,
+                                  series=weekly, entrant_count=20)
+        Tournament.objects.create(id=2, name='One-off', date=today - _dt.timedelta(days=1), region_code_id=7)
+        Tournament.objects.create(id=3, name='Old', date=today - _dt.timedelta(days=9), region_code_id=7)
+        strip = this_week_strip(today)
+        self.assertEqual(strip['count'], 2)
+        self.assertEqual([g['series'] for g in strip['groups']], [None, weekly])
+        self.assertIn('date_from=2026-12-20', strip['link'])

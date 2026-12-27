@@ -56,6 +56,9 @@
     </div>
 </div>
 
+<!-- Series (views_series.player_series_fragment); renders nothing when the player has no series events -->
+<div id="player-series" hx-get="{% url 'player_series_fragment' player.id %}" hx-trigger="load" hx-swap="innerHTML"></div>
+
 <!-- Navigation Tabs (HTMX) -->
 <div class="d-flex gap-2 mb-3">
     <button hx-get="{% url 'player_detail' player.id %}?tab=h2h&pr_season={{ request.GET.pr_season }}&pr_view={{ request.GET.pr_view }}" 
