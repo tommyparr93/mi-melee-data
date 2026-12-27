@@ -1,0 +1,96 @@
+{% extends 'base.html' %}
+{% block title %}Replays{% endblock %}
+{% block extra_head %}
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{% include 'main/replays/_styles.html' %}
+<style>
+    .filters label.form-label { font-size: .8rem; font-weight: 600; color: #495057; margin-bottom: .15rem; }
+    .filters .form-control, .filters .form-select { font-size: .9rem; }
+    #replay-results.htmx-request { opacity: .55; transition: opacity .15s; }
+</style>
+{% endblock %}
+{% block content %}
+<div class="container mt-4 mb-5">
+    <div class="d-flex flex-wrap justify-content-between align-items-end mb-3" style="gap:.5rem;">
+        <div>
+            <h2 class="mb-0">Replays</h2>
+            <p class="text-muted mb-0">Slippi replays of Michigan sets. Pick a set to watch it in the browser.</p>
+        </div>
+    </div>
+
+    <form class="filters card card-body shadow-sm mb-3" method="get" action="{% url 'replay_browser' %}"
+          hx-get="{% url 'replay_browser' %}" hx-target="#replay-results" hx-push-url="true"
+          hx-trigger="change, input changed delay:400ms from:#f-q, submit" id="replay-filters">
+        <div class="row g-2">
+            <div class="col-md-4">
+                <label class="form-label" for="f-q">Player</label>
+                <input type="search" class="form-control" id="f-q" name="q" value="{{ f.q }}" placeholder="Tag" autocomplete="off">
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="f-tournament">Tournament</label>
+                <select class="form-select form-control" id="f-tournament" name="tournament">
+                    <option value="">Any tournament</option>
+                    {% for t in tournaments %}<option value="{{ t.id }}" {% if t.id == f.tournament %}selected{% endif %}>{{ t.name }}{% if t.date %} ({{ t.date|date:"M Y" }}){% endif %}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-4">
+                <label class="form-label" for="f-stage">Stage</label>
+                <select class="form-select form-control" id="f-stage" name="stage">
+                    <option value="">Any stage</option>
+                    {% for s in stages %}<option value="{{ s.id }}" {% if s.id == f.stage %}selected{% endif %}>{{ s.name }}</option>{% endfor %}
+                </select>
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="f-from">From</label>
+                <input type="date" class="form-control" id="f-from" name="date_from" value="{{ f.date_from }}">
+            </div>
+            <div class="col-md-3">
+                <label class="form-label" for="f-to">To</label>
+                <input type="date" class="form-control" id="f-to" name="date_to" value="{{ f.date_to }}">
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="f-dmg">Big combos</label>
+                <select class="form-select form-control" id="f-dmg" name="min_damage" title="Sets with a highlight dealing at least this much damage">
+                    <option value="">Any</option>
+                    <option value="40" {% if f.min_damage == 40 %}selected{% endif %}>40%+</option>
+                    <option value="60" {% if f.min_damage == 60 %}selected{% endif %}>60%+</option>
+                    <option value="80" {% if f.min_damage == 80 %}selected{% endif %}>80%+</option>
+                    <option value="100" {% if f.min_damage == 100 %}selected{% endif %}>100%+</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="f-region">Events</label>
+                <select class="form-select form-control" id="f-region" name="region">
+                    <option value="mi" {% if f.region == 'mi' %}selected{% endif %}>Michigan</option>
+                    <option value="all" {% if f.region == 'all' %}selected{% endif %}>Everywhere</option>
+                </select>
+            </div>
+            <div class="col-md-2">
+                <label class="form-label" for="f-sort">Sort</label>
+                <select class="form-select form-control" id="f-sort" name="sort">
+                    <option value="recent" {% if f.sort == 'recent' %}selected{% endif %}>Newest first</option>
+                    <option value="oldest" {% if f.sort == 'oldest' %}selected{% endif %}>Oldest first</option>
+                    <option value="games" {% if f.sort == 'games' %}selected{% endif %}>Most games</option>
+                </select>
+            </div>
+            {% if characters %}
+            <div class="col-12">
+                <span class="form-label d-block" style="font-size:.8rem;font-weight:600;color:#495057;">Character</span>
+                <div class="char-filter" role="radiogroup" aria-label="Character">
+                    <label><input type="radio" name="character" value="" {% if f.character is None %}checked{% endif %}><span class="any">Any</span></label>
+                    {% for c in characters %}
+                    <label title="{{ c.name }}"><input type="radio" name="character" value="{{ c.id }}" {% if c.id == f.character %}checked{% endif %} aria-label="{{ c.name }}"><span>{% include 'main/replays/_char_icon.html' with c=c size=24 %}</span></label>
+                    {% endfor %}
+                </div>
+            </div>
+            {% endif %}
+        </div>
+        <noscript><button type="submit" class="btn btn-primary btn-sm mt-2">Filter</button></noscript>
+        <div class="mt-2"><a href="{% url 'replay_browser' %}" class="small">Clear filters</a></div>
+    </form>
+
+    <div id="replay-results">
+        {% include 'main/replays/_browser_results.html' %}
+    </div>
+</div>
+{% endblock %}
