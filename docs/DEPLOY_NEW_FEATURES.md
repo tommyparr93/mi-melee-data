@@ -38,6 +38,8 @@ MAP_PMTILES_FILE=us.pmtiles                  # blank = built-in outline map
 SESSION_COOKIE_SECURE=true
 CSRF_COOKIE_SECURE=true
 ACCOUNT_EMAIL_VERIFICATION=none              # 'mandatory' once email works
+# Required behind nginx with a unix socket, or every login gives 403
+ALLAUTH_TRUSTED_CLIENT_IP_HEADER=X-Real-IP
 # EMAIL_URL=smtp+tls://user:password@host:587   (or EMAIL_HOST / EMAIL_PORT / ...)
 # DEFAULT_FROM_EMAIL=MI Melee Stats <noreply@mimeleestats.com>
 ```
@@ -59,6 +61,8 @@ client_body_timeout 600s;
 proxy_read_timeout 120s;
 
 location /media/ { alias /path/to/melee/media/; }
+# Replay files must go through Django, which checks the login and daily limits.
+location ^~ /media/replays/ { return 404; }
 
 # Map tiles: PMTiles needs HTTP Range requests (nginx supports them for static files).
 location /maps/ {
@@ -74,6 +78,8 @@ location /maps/ {
 # Slippi Lab character animations
 location /replay-assets/zips/ { alias /path/to/SLIPPILAB_ZIPS_ROOT/; add_header Cache-Control "public, max-age=2592000"; }
 ```
+
+The site's `location /` block must set `proxy_set_header X-Real-IP $remote_addr;`, which `ALLAUTH_TRUSTED_CLIENT_IP_HEADER` relies on. Behind a proxy such as the Cloudflare Tunnel, `$remote_addr` is the proxy, so nginx also needs `real_ip_header` set up.
 
 Optional: let nginx send replay files instead of Django by setting `REPLAY_X_ACCEL_PREFIX`. The `location` block is in the docstring of `main.views_replays.replay_file`; it must re-add `Content-Encoding: gzip`.
 

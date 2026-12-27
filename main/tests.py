@@ -2686,6 +2686,17 @@ class AccountSignupLoginTests(AccountTestBase):
         self.assertIn(resp.status_code, (200, 302))
         self.assertFalse(self.User.objects.filter(username='newbie').exists())
 
+    @_override_settings(ALLAUTH_TRUSTED_CLIENT_IP_HEADER='X-Real-IP')
+    def test_login_works_behind_nginx_unix_socket(self):
+        # gunicorn on a unix socket has no REMOTE_ADDR; nginx sends X-Real-IP instead.
+        self._make_user()
+        behind_nginx = {'REMOTE_ADDR': '', 'HTTP_X_REAL_IP': '203.0.113.9'}
+        url = reverse('account_login')
+        wrong = self.client.post(url, {'login': 'viewer', 'password': 'nope'}, **behind_nginx)
+        self.assertContains(wrong, 'not correct')
+        right = self.client.post(url, {'login': 'viewer', 'password': self.password}, **behind_nginx)
+        self.assertEqual(right.status_code, 302)
+
     def test_login_by_username_and_by_email(self):
         self._make_user()
         for login in ('viewer', 'viewer@example.com'):

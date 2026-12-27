@@ -304,6 +304,10 @@ ACCOUNT_RATE_LIMITS = {
     'change_password': '5/m/user',
     'manage_email': '10/m/user',
 }
+# Header holding the visitor's address, needed when nginx reaches gunicorn over a
+# unix socket: REMOTE_ADDR is then empty and allauth answers every login with 403.
+# Only set it if nginx overwrites the header on each request, e.g. X-Real-IP.
+ALLAUTH_TRUSTED_CLIENT_IP_HEADER = env('ALLAUTH_TRUSTED_CLIENT_IP_HEADER', default='') or None
 ACCOUNT_EMAIL_SUBJECT_PREFIX = '[MI Melee Stats] '
 
 # Email. EMAIL_URL wins (django-environ syntax), for example
