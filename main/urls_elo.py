@@ -6,4 +6,7 @@ from . import views_elo
 urlpatterns = [
     path('player/<int:pk>/elo/tile/', views_elo.player_elo_tile, name='player_elo_tile'),
     path('player/<int:pk>/elo/', views_elo.player_elo_tab, name='player_elo_tab'),
+    path('elo/', views_elo.elo_leaderboard, name='elo_leaderboard'),
+    path('elo/player/<int:pk>/chart/', views_elo.elo_player_chart, name='elo_player_chart'),
+    path('analytics/tab/elo/', views_elo.analytics_elo, name='analytics_elo'),
 ]

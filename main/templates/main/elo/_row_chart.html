@@ -1,0 +1,16 @@
+{% if n_events %}
+<div style="position: relative; height: 200px;">
+    <canvas id="elo-row-chart-{{ player.id }}" aria-label="Elo rating of {{ player.name }} after each event"></canvas>
+</div>
+<script id="elo-row-data-{{ player.id }}" type="application/json">{{ chart_json|safe }}</script>
+{% include 'main/elo/_chart_loader.html' %}
+<script>
+window.eloWhenReady(function () {
+    var c = document.getElementById('elo-row-chart-{{ player.id }}');
+    if (c) window.EloCharts.ratingLine(c, JSON.parse(document.getElementById('elo-row-data-{{ player.id }}').textContent), {compact: true});
+});
+</script>
+<div class="text-end small"><a href="{% url 'player_detail' player.id %}?tab=elo" class="text-decoration-none">Full Elo history &rarr;</a></div>
+{% else %}
+<div class="text-muted small py-3 text-center">No rated events.</div>
+{% endif %}

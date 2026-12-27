@@ -1,0 +1,88 @@
+{% load pr_badges %}
+<div class="card-header bg-white d-flex flex-wrap justify-content-between align-items-center gap-2">
+    <div class="small text-muted">
+        {% if data.as_of %}Ratings as of the <strong>{{ data.as_of_label }}</strong> ({{ data.as_of|date:"M j, Y" }}).{% else %}Current ratings.{% endif %}
+        {{ data.ranked }} player{{ data.ranked|pluralize }} ranked
+        {% if board.min_sets %}· {{ board.min_sets }}+ sets{% endif %}
+        {% if board.active_days %}· active in the last {{ board.active_days }} days{% endif %}
+        {% if board.search %}· showing {{ page.paginator.count }} matching "{{ board.search }}"{% endif %}
+    </div>
+    <div class="small text-muted">Click a row for its chart</div>
+</div>
+<div class="table-responsive">
+    <table class="table table-sm align-middle mb-0" data-sort="{{ sort }}" data-dir="{{ dir }}">
+        <thead class="table-light">
+            <tr>
+                {% for col in columns %}
+                <th class="{% if col.key == 'name' %}{% elif col.key == 'rank' %}text-center{% else %}text-end{% endif %}"
+                    {% if col.active %}aria-sort="{% if col.dir == 'asc' %}ascending{% else %}descending{% endif %}"{% endif %}>
+                    <a href="{% url 'elo_leaderboard' %}?{{ col.qs }}" class="{% if col.active %}active{% endif %}"
+                       hx-get="{% url 'elo_leaderboard' %}?{{ col.qs }}" hx-target="#elo-board" hx-push-url="true">
+                        {{ col.label }}{% if col.active %} {% if col.dir == 'asc' %}&#9650;{% else %}&#9660;{% endif %}{% endif %}
+                    </a>
+                </th>
+                {% endfor %}
+            </tr>
+        </thead>
+        <tbody>
+        {% for r in page.object_list %}
+            <tr class="elo-row" tabindex="0" aria-expanded="false">
+                <td class="text-center fw-bold text-muted">{{ r.rank }}</td>
+                <td>
+                    <div class="d-flex align-items-center gap-2">
+                        {% if r.char_icon %}<img src="{{ r.char_icon }}" alt="{{ r.char_name }}" title="{{ r.char_name }}" class="elo-char">{% else %}<span class="elo-char d-inline-block"></span>{% endif %}
+                        <a href="{% url 'player_detail' r.player_id %}" class="fw-semibold text-decoration-none">{{ r.name|clean_tag }}</a>
+                        {% if r.provisional %}<span class="badge bg-light text-muted border" title="Fewer than {{ provisional_sets }} rated sets">provisional</span>{% endif %}
+                    </div>
+                </td>
+                <td class="text-end fw-bold">{{ r.rating|floatformat:0 }}</td>
+                <td class="text-end text-muted">{{ r.peak|floatformat:0 }}</td>
+                <td class="text-end text-nowrap">{{ r.wins }}-{{ r.losses }} <span class="text-muted small">({{ r.win_pct }}%)</span></td>
+                <td class="text-end text-nowrap {% if r.trend > 0 %}elo-up{% elif r.trend < 0 %}elo-down{% else %}text-muted{% endif %}">
+                    {% if r.trend > 0 %}&#9650; +{{ r.trend|floatformat:0 }}{% elif r.trend < 0 %}&#9660; {{ r.trend|floatformat:0 }}{% else %}–{% endif %}
+                </td>
+                <td class="text-end text-muted text-nowrap small">{{ r.last_active|date:"M j, Y" }}</td>
+            </tr>
+            <tr class="elo-exp d-none">
+                <td colspan="{{ columns|length }}">
+                    <div hx-get="{% url 'elo_player_chart' r.player_id %}" hx-trigger="elo-open once" hx-swap="innerHTML">
+                        <div class="text-center py-4"><div class="spinner-border spinner-border-sm text-secondary" role="status"></div></div>
+                    </div>
+                </td>
+            </tr>
+        {% empty %}
+            <tr><td colspan="{{ columns|length }}" class="text-center text-muted py-5">
+                No players match these filters. Try a lower minimum, a longer active window, or all regions.
+            </td></tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% if page.paginator.num_pages > 1 %}
+<div class="card-footer bg-white d-flex justify-content-between align-items-center">
+    <small class="text-muted">Page {{ page.number }} of {{ page.paginator.num_pages }}</small>
+    <nav aria-label="Leaderboard pages">
+        <ul class="pagination pagination-sm mb-0">
+            {% if page.has_previous %}
+            <li class="page-item"><a class="page-link" href="?{{ page_qs }}{% if page_qs %}&{% endif %}page={{ page.previous_page_number }}"
+                hx-get="{% url 'elo_leaderboard' %}?{{ page_qs }}{% if page_qs %}&{% endif %}page={{ page.previous_page_number }}" hx-target="#elo-board" hx-push-url="true">&laquo; Prev</a></li>
+            {% endif %}
+            {% for n in page.paginator.page_range %}
+                {% if n == page.number %}
+                <li class="page-item active"><span class="page-link">{{ n }}</span></li>
+                {% elif n == 1 or n == page.paginator.num_pages or n|add:"-2" <= page.number and n|add:"2" >= page.number %}
+                <li class="page-item"><a class="page-link" href="?{{ page_qs }}{% if page_qs %}&{% endif %}page={{ n }}"
+                    hx-get="{% url 'elo_leaderboard' %}?{{ page_qs }}{% if page_qs %}&{% endif %}page={{ n }}" hx-target="#elo-board" hx-push-url="true">{{ n }}</a></li>
+                {% elif n == 2 or n == page.paginator.num_pages|add:"-1" %}
+                <li class="page-item disabled"><span class="page-link">&hellip;</span></li>
+                {% endif %}
+            {% endfor %}
+            {% if page.has_next %}
+            <li class="page-item"><a class="page-link" href="?{{ page_qs }}{% if page_qs %}&{% endif %}page={{ page.next_page_number }}"
+                hx-get="{% url 'elo_leaderboard' %}?{{ page_qs }}{% if page_qs %}&{% endif %}page={{ page.next_page_number }}" hx-target="#elo-board" hx-push-url="true">Next &raquo;</a></li>
+            {% endif %}
+        </ul>
+    </nav>
+</div>
+{% endif %}
+{% if oob %}{% include 'main/elo/_movers.html' %}{% endif %}

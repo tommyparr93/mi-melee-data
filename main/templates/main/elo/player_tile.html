@@ -1,0 +1,32 @@
+{% if elo %}
+<div class="d-flex flex-wrap gap-2 mt-3">
+    <div class="border rounded px-3 py-2 bg-white h-100 d-flex align-items-center gap-3" style="min-width: 150px; border-left: 3px solid #0d6efd !important;">
+        <div>
+            <div class="text-muted text-uppercase fw-bold" style="font-size: 0.68rem; letter-spacing: 0.4px;">
+                Elo{% if elo.rank %} · MI #{{ elo.rank }}{% endif %}
+            </div>
+            <div class="d-flex align-items-baseline gap-2">
+                <span class="fw-bold" style="font-size: 1.15rem; color: #0d6efd;">{{ elo.rating }}</span>
+                <span class="small fw-bold {% if elo.trend > 0 %}text-success{% elif elo.trend < 0 %}text-danger{% else %}text-muted{% endif %}"
+                      title="Change over the last {{ trend_days }} days">
+                    {% if elo.trend > 0 %}&#9650; +{{ elo.trend|floatformat:0 }}{% elif elo.trend < 0 %}&#9660; {{ elo.trend|floatformat:0 }}{% else %}&#9654; 0{% endif %}
+                </span>
+            </div>
+            <div class="text-muted" style="font-size: 0.75rem;">
+                Peak {{ elo.peak }} · {{ elo.wins }}-{{ elo.losses }}
+                {% if features.elo_page %}· <a href="{% url 'elo_leaderboard' %}" class="text-decoration-none">Leaderboard</a>{% endif %}
+            </div>
+        </div>
+        {% if elo.spark_points %}
+        <svg width="90" height="24" viewBox="0 0 90 24" role="img" aria-label="Rating after each of the last {{ elo.spark|length }} events">
+            <polyline points="{{ elo.spark_points }}" fill="none" stroke="#0d6efd" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        {% endif %}
+    </div>
+    {% if elo.provisional %}
+    <div class="border rounded px-3 py-2 bg-light h-100 small text-muted d-flex align-items-center" style="max-width: 260px;">
+        Provisional: {{ elo.sets }} of {{ provisional_sets }} rated sets so far, so this rating still moves quickly.
+    </div>
+    {% endif %}
+</div>
+{% endif %}
