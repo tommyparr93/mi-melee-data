@@ -757,11 +757,34 @@ class TournamentSeries(models.Model):
     startgg_url = models.URLField(blank=True)
     match_pattern = models.CharField(max_length=255, blank=True,
                                      help_text='Optional regex on tournament names; new imports that match join this series.')
+
+    # --- Details a person has confirmed -------------------------------------------
+    # kind, usual_weekday, venue_name, city and is_active start as guesses from the
+    # grouping command. Public pages only show schedule and venue details once an
+    # admin or one of the series' managers has saved them (details_confirmed).
+    schedule_day = models.SmallIntegerField(null=True, blank=True, help_text='0 = Monday ... 6 = Sunday.')
+    start_time = models.TimeField(null=True, blank=True, help_text='When bracket (or registration) starts.')
+    venue_address = models.CharField(max_length=255, blank=True)
+    schedule_notes = models.TextField(blank=True, help_text='e.g. "Doors 6:30, bracket 7:30. $5 venue, $5 bracket."')
+    discord_url = models.URLField(blank=True)
+    managers = models.ManyToManyField(settings.AUTH_USER_MODEL, blank=True, related_name='managed_series',
+                                      help_text='Tournament organizers who may edit this series\' public details.')
+    details_confirmed = models.BooleanField(default=False,
+                                            help_text='Set when a person saves the details; until then they are guesses.')
+    details_updated_at = models.DateTimeField(null=True, blank=True)
+    details_updated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                                           related_name='+')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     def __str__(self):
         return self.name
+
+    def can_edit(self, user):
+        """Admins (staff) edit every series; organizers edit the series they manage."""
+        if not (user and user.is_authenticated):
+            return False
+        return user.is_staff or self.managers.filter(pk=user.pk).exists()
 
     class Meta:
         db_table = 'tournament_series'
