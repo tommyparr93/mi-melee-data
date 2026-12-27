@@ -9,6 +9,7 @@
         <div class="jv-split-map">
             <div class="jv-map" data-j="map" role="region" aria-label="Map of the journey"></div>
             <div class="jv-loading" data-j="loading" hidden><span class="jv-spinner" aria-hidden="true"></span> Loading the journey…</div>
+            {% include 'main/journey/_map_overlays.html' %}
         </div>
         <div class="jv-split-side">
             <section class="jv-panel" data-j="info" aria-label="Current tournament" aria-live="polite">

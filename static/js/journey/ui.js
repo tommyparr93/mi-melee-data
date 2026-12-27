@@ -3,7 +3,7 @@
 // layout may show the same value twice (e.g. the counter in cinematic mode).
 import {
     bestPrBefore, escapeHtml, fillUrl, fmtDate, fmtDelta, fmtElo, fmtMiles, fmtMonth, fmtShort,
-    locKey, ordinal, placeOf, prSeasonFor, prTier,
+    locKey, ordinal, pct, placeOf, prSeasonFor, prTier,
 } from './core.js';
 
 export const $all = (name, root = document) => Array.from(root.querySelectorAll(`[data-j="${name}"]`));
@@ -157,9 +157,7 @@ export class InfoPanel {
         // Heavier lists on the next frame so the first animation frame isn't delayed.
         requestAnimationFrame(() => {
             if (this.current !== i) return;
-            setHtml('info-notable', d.notable_wins && d.notable_wins.length
-                ? d.notable_wins.map((n) => `<span class="jv-chip win">${escapeHtml(n)}</span>`).join('')
-                : '<span class="text-muted small">None</span>');
+            this.renderNotable(d);
             const g = this.groups.get(locKey(d));
             const many = g && g.events.length > 1;
             show('venue', many);
@@ -173,6 +171,33 @@ export class InfoPanel {
             }
             this.renderSets(d);
         });
+    }
+
+    // "Beat the odds" (Elo on): sets won with a pre-set chance of 35% or less,
+    // hardest first, plus a line when the player won at least one set more than
+    // Elo expected at the event. Without Elo: wins over players who held a
+    // numbered Michigan PR rank at the time. Hidden when there's nothing to show.
+    renderNotable(d) {
+        const link = (id, name) => (id && this.cfg.player_url
+            ? `<a href="${escapeHtml(fillUrl(this.cfg.player_url, id))}">${escapeHtml(name)}</a>` : escapeHtml(name));
+        let title;
+        let html = '';
+        if (this.payload.elo_enabled) {
+            title = 'Beat the odds';
+            const ups = d.upsets || [];
+            html = ups.map((u) => `<div class="jv-upset"><span class="who">beat ${link(u.opp_id, u.opp)}</span>
+                <span class="odds" title="Chance of winning this set before it was played">${pct(u.chance)} chance</span>
+                <span class="jv-delta ${u.delta > 0 ? 'up' : 'even'}">${fmtDelta(u.delta)}</span></div>`).join('');
+            if (d.elo_outperformed) {
+                html += `<div class="jv-outperf">Won <b>${d.elo_rated_wins}</b> of ${d.elo_rated_sets} sets; Elo expected ${d.elo_expected_wins.toFixed(1)}</div>`;
+            }
+        } else {
+            title = 'Wins over ranked players';
+            html = (d.pr_wins || []).map((w) => `<div class="jv-upset"><span class="who">beat ${link(w.opp_id, w.opp)}</span>
+                <span class="odds">#${w.rank} MI PR</span><span class="season">${escapeHtml(w.season)}</span></div>`).join('');
+        }
+        setText('info-notable-title', title);
+        setHtml('info-notable', html || '<span class="text-muted small">None at this event</span>');
     }
 
     toggleSets() {
@@ -207,7 +232,7 @@ InfoPanel.setsOpen = false;
 // --- "Jump to a tournament" list ---------------------------------------------------
 
 export class EventList {
-    constructor(payload, { onJump, signal }) {
+    constructor(payload, { onJump, onHover, signal }) {
         this.payload = payload;
         this.list = $one('events-list');
         this.items = [];
@@ -237,6 +262,16 @@ export class EventList {
         this.list.innerHTML = html;
         this.list.querySelectorAll('.jv-item').forEach((el) => { this.items[+el.dataset.idx] = el; });
         this.list.addEventListener('click', (e) => { const it = e.target.closest('.jv-item'); if (it) onJump(+it.dataset.idx); }, { signal });
+        // Hovering a row lights up its venue and trips on the map.
+        if (onHover) {
+            let over = null;
+            this.list.addEventListener('mouseover', (e) => {
+                const it = e.target.closest('.jv-item');
+                const idx = it ? +it.dataset.idx : null;
+                if (idx !== over) { over = idx; onHover(idx); }
+            }, { signal });
+            this.list.addEventListener('mouseleave', () => { over = null; onHover(null); }, { signal });
+        }
         setText('events-count', data.length);
         const filter = $one('events-filter');
         if (filter) {
@@ -262,5 +297,69 @@ export class EventList {
         // keep the active row in view inside the list without scrolling the page
         const top = this.active.offsetTop - this.list.clientHeight / 2 + this.active.clientHeight / 2;
         if (this.list.offsetParent) this.list.scrollTo({ top: Math.max(0, top), behavior: 'smooth' });
+    }
+
+    // Venue hovered on the map: mark every event there.
+    highlightMany(indices) {
+        if (!this.list) return;
+        const on = new Set(indices);
+        this.list.classList.toggle('has-hl', on.size > 0);
+        this.items.forEach((el, k) => el.classList.toggle('hl', on.has(k)));
+    }
+}
+
+// --- Story chapters: the chapter bar and the toast on the map ----------------------
+
+const CHAPTER_ICON = { start: '●', trip: '➜', win: '★', big: '▦', upset: '⚡', peak: '▲', gain: '⬆' };
+
+export class ChapterBar {
+    constructor(chapters, { onPick, signal }) {
+        this.chapters = chapters;
+        this.hosts = $all('chapters');
+        this.toastTimer = null;
+        this.shown = null;
+        this.hosts.forEach((host) => {
+            host.hidden = chapters.length < 2;
+            host.innerHTML = '<span class="jv-ch-label">Chapters</span>' + chapters.map((c, k) => `
+                <button type="button" class="jv-ch" data-k="${k}" data-kind="${c.kinds[0]}" title="${escapeHtml(c.detail)}">
+                    <span class="ic" aria-hidden="true">${CHAPTER_ICON[c.kinds[0]] || '●'}</span>
+                    <span class="t">${escapeHtml(c.title)}</span></button>`).join('');
+            host.addEventListener('click', (e) => { const b = e.target.closest('.jv-ch'); if (b) onPick(+b.dataset.k); }, { signal });
+        });
+    }
+
+    // Mark passed/current chapters; show the toast when arriving at one.
+    update(i, { announce, total }) {
+        let current = -1;
+        this.hosts.forEach((host) => host.querySelectorAll('.jv-ch').forEach((b) => {
+            const c = this.chapters[+b.dataset.k];
+            b.classList.toggle('passed', c.i < i);
+            b.classList.toggle('active', c.i === i);
+            if (c.i === i) current = +b.dataset.k;
+        }));
+        if (current >= 0) {
+            this.hosts.forEach((host) => {
+                const b = host.querySelector(`.jv-ch[data-k="${current}"]`);
+                if (b && host.scrollWidth > host.clientWidth) host.scrollTo({ left: b.offsetLeft - 60, behavior: 'smooth' });
+            });
+        }
+        if (!announce || current < 0 || current === this.shown) { if (current < 0) this.shown = null; return; }
+        this.shown = current;
+        const c = this.chapters[current];
+        $all('toast').forEach((el) => {
+            el.innerHTML = `<div class="k">Chapter ${current + 1} of ${total}</div>
+                <div class="t"><span class="ic" aria-hidden="true">${CHAPTER_ICON[c.kinds[0]] || '●'}</span>${escapeHtml(c.title)}</div>
+                <div class="d">${escapeHtml(c.detail)}</div>`;
+            el.classList.remove('show');
+            void el.offsetWidth;
+            el.classList.add('show');
+        });
+        clearTimeout(this.toastTimer);
+        this.toastTimer = setTimeout(() => $all('toast').forEach((el) => el.classList.remove('show')), 3800);
+    }
+
+    destroy() {
+        clearTimeout(this.toastTimer);
+        $all('toast').forEach((el) => el.classList.remove('show'));
     }
 }

@@ -1,12 +1,17 @@
 // Journey map: MapLibre GL with either the self-hosted Protomaps basemap or the
 // built-in fallback (US states, counties, lakes and world land from static/geo/).
 //
-// Everything the journey draws is a GeoJSON source plus data-driven layers:
-//   j-route   faint dashed route (every leg, great-circle arcs)
-//   j-done    legs already travelled (updated once per leg)
-//   j-active  the leg in progress: the whole arc is loaded once, and a
-//             line-gradient reveals it frame by frame (no per-frame setData)
-//   j-venues  one dot per venue: size = events, colour = W/L balance, gold ring = won there
+// Everything the journey draws is a GeoJSON source plus data-driven layers, and
+// all per-event changes go through feature-state (no setData while playing):
+//   j-legs     one feature per leg (great-circle arc). Two layers: every leg, faint,
+//              width by how often that trip was made; and travelled legs (feature
+//              state `done`) coloured by the Elo change at the event they lead to.
+//              Hovering a venue sets `hl` on every trip to or from it.
+//   j-active   the leg in progress: loaded once per leg, then a comet (line-gradient
+//              on line-progress, plus a blurred glow) is revealed frame by frame.
+//   j-venues   one disc per venue, flat on the ground: size = events, colour = W/L
+//              balance, gold ring = won an event there; plus a heatmap at low zoom.
+//   j-columns  the same venues as 3D columns (fill-extrusion), height = events.
 // The player marker and home pin are HTML markers (CSS pulse, no re-render cost).
 import { LOCAL_ZOOM, escapeHtml, fmtDate, mercatorProgress, pointAlong, placeOf } from './core.js';
 
@@ -100,23 +105,54 @@ function fallbackStyle(cfg, theme) {
     };
 }
 
+// Colour ramp for travelled legs: the Elo change at the event the leg arrives at.
+const DELTA_RAMP = (c) => ['interpolate', ['linear'], ['coalesce', ['get', 'delta'], 0],
+    -40, c.loss, -4, c.route, 4, c.route, 40, c.win];
+const RGB = { light: [13, 110, 253], dark: [96, 165, 250] };
+
+// A ground-level disc as a polygon (for the 3D venue columns).
+function disc(lng, lat, meters, steps = 28) {
+    const ring = [];
+    const dLat = meters / 111320;
+    const dLng = meters / (111320 * Math.cos(lat * Math.PI / 180));
+    for (let k = 0; k <= steps; k++) {
+        const a = (k / steps) * Math.PI * 2;
+        ring.push([lng + Math.cos(a) * dLng, lat + Math.sin(a) * dLat]);
+    }
+    return [ring];
+}
+
+const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
+// Map bearing that leans the view toward the direction of travel without
+// spinning the whole map around (a full "course up" view is disorienting).
+function leanBearing(course) {
+    const c = ((course + 540) % 360) - 180;          // -180..180, 0 = north
+    return clamp(c * 0.3, -30, 30);
+}
+
 export class JourneyMap {
-    constructor(container, cfg, { onVenueClick } = {}) {
+    constructor(container, cfg, { onVenueClick, onVenueHover } = {}) {
         this.container = container;
         this.cfg = cfg;
         this.onVenueClick = onVenueClick;
+        this.onVenueHover = onVenueHover;
         this.theme = 'light';
         this.mode = null;               // 'protomaps' | 'fallback'
         this.globe = false;
+        this.threeD = true;             // pitch + venue columns
         this.map = null;
         this.header = null;
-        this.data = { route: null, done: null, venues: null };
+        this.data = { legs: null, venues: null, columns: null };
         this.htmlMarkers = [];          // venue count labels + state labels (fallback / no glyphs)
         this.currentVenue = null;
+        this.hoverVenue = null;
+        this.doneUpTo = 0;              // legs 1..doneUpTo are drawn as travelled
+        this.legsByVenue = new Map();   // venue key -> [leg ids], for hover highlighting
         this.leg = null;
         this.playerMarker = null;
         this.homeMarker = null;
         this.popup = null;
+        this._camToken = 0;
         this._reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     }
 
@@ -164,17 +200,18 @@ export class JourneyMap {
                 style: this._style(),
                 center: [-84.5, 43.5], zoom: 5,
                 maxZoom: lim.maxZoom, maxBounds: lim.maxBounds || undefined,
-                minZoom: 1,
+                minZoom: 1, maxPitch: 70,
                 keyboard: false,                 // arrow keys step through events instead
-                scrollZoom: true, cooperativeGestures: false,
                 attributionControl: false,
                 fadeDuration: 150,
                 canvasContextAttributes: { antialias: true },
             });
-            this.map.addControl(new maplibre.NavigationControl({ showCompass: false }), 'top-left');
+            this.map.addControl(new maplibre.NavigationControl({ showCompass: true, visualizePitch: true }), 'top-left');
             this.map.addControl(new maplibre.AttributionControl({ compact: true }), 'bottom-left');
             this.map.on('style.load', () => this._onStyleLoad());
             this.map.on('zoom', () => this._onZoom());
+            // A drag or wheel by the user cancels the scripted camera (orbit, flights).
+            this.map.on('movestart', (e) => { if (e.originalEvent) this._camToken++; });
             await new Promise((resolve) => this.map.once('load', resolve));
         } else {
             await this._restyle();
@@ -205,37 +242,81 @@ export class JourneyMap {
         this.map.setProjection({ type: this.globe ? 'globe' : 'mercator' });
     }
 
-    // Layers are re-added after every style change (theme, basemap switch).
+    set3D(on) {
+        this.threeD = !!on;
+        if (!this.map) return;
+        const vis = this.threeD ? 'visible' : 'none';
+        if (this.map.getLayer('j-columns')) this.map.setLayoutProperty('j-columns', 'visibility', vis);
+        this._camToken++;
+        this.map.easeTo({ pitch: this.threeD ? 50 : 0, bearing: this.threeD ? this.map.getBearing() : 0, duration: this._dur(700) });
+    }
+
+    // --- Layers (re-added after every style change) ------------------------------
+
     _onStyleLoad() {
         const map = this.map;
         if (this.globe) map.setProjection({ type: 'globe' });
         const c = COLORS[this.theme];
         const empty = { type: 'FeatureCollection', features: [] };
-        map.addSource('j-route', { type: 'geojson', data: this.data.route || empty });
-        map.addSource('j-done', { type: 'geojson', data: this.data.done || empty });
+        map.addSource('j-legs', { type: 'geojson', data: this.data.legs || empty });
         map.addSource('j-active', { type: 'geojson', data: this.leg ? this.leg.feature : empty, lineMetrics: true });
-        map.addSource('j-venues', { type: 'geojson', data: this.data.venues || empty });
+        map.addSource('j-venues', { type: 'geojson', data: this.data.venues || empty, promoteId: 'key' });
+        map.addSource('j-columns', { type: 'geojson', data: this.data.columns || empty, promoteId: 'key' });
+        const fs = (k) => ['boolean', ['feature-state', k], false];
 
-        map.addLayer({ id: 'j-route', type: 'line', source: 'j-route', layout: { 'line-cap': 'round' },
-            paint: { 'line-color': c.faint, 'line-width': 1.6, 'line-opacity': 0.55, 'line-dasharray': [2, 3] } });
-        map.addLayer({ id: 'j-done-casing', type: 'line', source: 'j-done', layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': '#ffffff', 'line-width': 6, 'line-opacity': this.theme === 'dark' ? 0.12 : 0.6 } });
-        map.addLayer({ id: 'j-done', type: 'line', source: 'j-done', layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-color': c.route, 'line-width': 3.5, 'line-opacity': 0.85 } });
+        // "Where they play": a soft heat layer that fades out as you zoom in.
+        map.addLayer({ id: 'j-heat', type: 'heatmap', source: 'j-venues', maxzoom: 8,
+            paint: {
+                'heatmap-weight': ['interpolate', ['linear'], ['get', 'count'], 1, 0.25, 30, 1],
+                'heatmap-radius': ['interpolate', ['linear'], ['zoom'], 2, 14, 7, 40],
+                'heatmap-intensity': ['interpolate', ['linear'], ['zoom'], 2, 0.6, 7, 1.2],
+                'heatmap-opacity': ['interpolate', ['linear'], ['zoom'], 3, 0.55, 7.5, 0],
+                'heatmap-color': ['interpolate', ['linear'], ['heatmap-density'],
+                    0, 'rgba(37,99,235,0)', 0.25, 'rgba(96,165,250,0.35)', 0.6, 'rgba(245,158,11,0.5)', 1, 'rgba(239,68,68,0.6)'],
+            } });
+
+        // Every leg, faint; width grows with how often that trip was made.
+        map.addLayer({ id: 'j-legs-all', type: 'line', source: 'j-legs', layout: { 'line-cap': 'round' },
+            paint: {
+                'line-color': ['case', fs('hl'), c.gold, c.faint],
+                'line-width': ['interpolate', ['linear'], ['get', 'freq'], 1, 1.2, 6, 3, 20, 5],
+                'line-opacity': ['case', fs('hl'), 0.95, 0.35],
+                'line-dasharray': [2, 2.5],
+            } });
+        // Travelled legs, coloured by the Elo change at the event they lead to.
+        map.addLayer({ id: 'j-legs-done', type: 'line', source: 'j-legs', layout: { 'line-cap': 'round', 'line-join': 'round' },
+            paint: {
+                'line-color': ['case', ['get', 'toHome'], c.faint, DELTA_RAMP(c)],
+                'line-width': ['interpolate', ['linear'], ['zoom'], 3, ['case', fs('hl'), 4.5, 2.2], 10, ['case', fs('hl'), 6.5, 4]],
+                'line-opacity': ['case', fs('done'), 0.85, 0],
+            } });
+        // The leg in progress: a comet (glow + gradient) revealed by line-progress.
+        map.addLayer({ id: 'j-active-glow', type: 'line', source: 'j-active', layout: { 'line-cap': 'round' },
+            paint: { 'line-width': 12, 'line-blur': 8, 'line-gradient': this._glow(this.leg ? this.leg.t : 0) } });
         map.addLayer({ id: 'j-active', type: 'line', source: 'j-active', layout: { 'line-cap': 'round', 'line-join': 'round' },
-            paint: { 'line-width': 4, 'line-gradient': this._gradient(this.leg ? this.leg.t : 0) } });
+            paint: { 'line-width': 4.5, 'line-gradient': this._gradient(this.leg ? this.leg.t : 0) } });
 
-        const radius = (extra) => ['interpolate', ['linear'], ['zoom'],
-            3, ['+', ['*', ['get', 'r'], 0.55], extra], 8, ['+', ['get', 'r'], extra]];
-        map.addLayer({ id: 'j-venue-current', type: 'circle', source: 'j-venues', filter: ['==', ['get', 'key'], this.currentVenue || ''],
-            paint: { 'circle-radius': radius(6), 'circle-color': c.current, 'circle-opacity': 0.18, 'circle-stroke-color': c.current, 'circle-stroke-width': 2 } });
+        // Venue discs lie flat on the ground when the map is pitched.
+        const base = ['interpolate', ['linear'], ['zoom'], 3, ['*', ['get', 'r'], 0.5], 8, ['get', 'r'], 12, ['*', ['get', 'r'], 1.3]];
         map.addLayer({ id: 'j-venue-dots', type: 'circle', source: 'j-venues',
             paint: {
-                'circle-radius': radius(0),
+                'circle-pitch-alignment': 'map',
+                'circle-radius': base,
                 'circle-color': ['match', ['get', 'wl'], 'w', c.win, 'l', c.loss, c.even],
-                'circle-opacity': 0.88,
-                'circle-stroke-color': ['case', ['get', 'won'], c.gold, c.stroke],
-                'circle-stroke-width': ['case', ['get', 'won'], 3, 1.5],
+                'circle-opacity': ['case', fs('current'), 0.95, fs('hover'), 0.95, 0.82],
+                'circle-stroke-color': ['case', fs('current'), c.current, fs('hover'), c.gold, ['get', 'won'], c.gold, c.stroke],
+                'circle-stroke-width': ['case', fs('current'), 4, fs('hover'), 4, ['get', 'won'], 3, 1.5],
+            } });
+        // 3D columns: height = events attended there. They grow in as you zoom into a region.
+        map.addLayer({ id: 'j-columns', type: 'fill-extrusion', source: 'j-columns', minzoom: 6,
+            layout: { visibility: this.threeD ? 'visible' : 'none' },
+            paint: {
+                'fill-extrusion-color': ['case', fs('current'), c.current, fs('hover'), c.gold,
+                    ['match', ['get', 'wl'], 'w', c.win, 'l', c.loss, c.even]],
+                'fill-extrusion-height': ['interpolate', ['linear'], ['zoom'], 6, 0, 8, ['get', 'h']],
+                'fill-extrusion-base': 0,
+                'fill-extrusion-opacity': ['interpolate', ['linear'], ['zoom'], 6, 0, 7.5, 0.88],
+                'fill-extrusion-vertical-gradient': true,
             } });
         if (this.hasGlyphs) {
             map.addLayer({ id: 'j-venue-count', type: 'symbol', source: 'j-venues', filter: ['>', ['get', 'count'], 1],
@@ -247,6 +328,13 @@ export class JourneyMap {
         this._onZoom();
         this._syncHtmlLabels();
         this._bindVenueEvents();
+        // Feature state lives with the source, so re-apply it after a restyle.
+        const upTo = this.doneUpTo;
+        this.doneUpTo = 0;
+        this.setDone(upTo);
+        const cur = this.currentVenue;
+        this.currentVenue = null;
+        this.setCurrentVenue(cur);
     }
 
     _onZoom() {
@@ -267,24 +355,57 @@ export class JourneyMap {
         if (this._venueBound) return;
         this._venueBound = true;
         const map = this.map;
-        map.on('click', 'j-venue-dots', (e) => {
-            const f = e.features && e.features[0];
-            if (f && this.onVenueClick) this.onVenueClick(f.properties.key);
-        });
-        map.on('mouseenter', 'j-venue-dots', (e) => {
-            map.getCanvas().style.cursor = 'pointer';
-            const f = e.features && e.features[0];
-            if (!f) return;
-            const p = f.properties;
-            if (!this.popup) this.popup = new ml.Popup({ closeButton: false, closeOnClick: false, offset: 14, className: 'jv-pop' });
-            this.popup.setLngLat(f.geometry.coordinates)
-                .setHTML(`<b>${escapeHtml(p.place || 'Venue')}</b><br>${p.count} event${p.count > 1 ? 's' : ''} · <span class="text-success">${p.wins}</span>–<span class="text-danger">${p.losses}</span>${p.won ? ' · <span class="jv-gold">won here</span>' : ''}<br><small>${escapeHtml(p.last)}</small>`)
-                .addTo(map);
-        });
-        map.on('mouseleave', 'j-venue-dots', () => {
-            map.getCanvas().style.cursor = '';
-            if (this.popup) this.popup.remove();
-        });
+        for (const layer of ['j-venue-dots', 'j-columns']) {
+            map.on('click', layer, (e) => {
+                const f = e.features && e.features[0];
+                if (f && this.onVenueClick) this.onVenueClick(f.properties.key);
+            });
+            map.on('mousemove', layer, (e) => {
+                const f = e.features && e.features[0];
+                if (!f) return;
+                map.getCanvas().style.cursor = 'pointer';
+                this.setHover(f.properties.key, true);
+                this._popup(f.properties.key);
+            });
+            map.on('mouseleave', layer, () => {
+                map.getCanvas().style.cursor = '';
+                this.setHover(null, true);
+            });
+        }
+    }
+
+    _popup(key) {
+        const v = this.venueInfo && this.venueInfo.get(key);
+        if (!v) return;
+        if (!this.popup) this.popup = new ml.Popup({ closeButton: false, closeOnClick: false, offset: 16, className: 'jv-pop' });
+        if (this._popupKey === key && this.popup.isOpen()) return;
+        this._popupKey = key;
+        this.popup.setLngLat([v.lng, v.lat])
+            .setHTML(`<b>${escapeHtml(v.place || 'Venue')}</b><br>${v.count} event${v.count > 1 ? 's' : ''} · <span class="text-success">${v.wins}</span>–<span class="text-danger">${v.losses}</span>${v.won ? ' · <span class="jv-gold">won here</span>' : ''}<br><small>${escapeHtml(v.last)}</small>`)
+            .addTo(this.map);
+    }
+
+    // Hover (from the map or from the event list): the venue, and every trip to or
+    // from it, light up. `fromMap` tells the page to highlight the list as well.
+    setHover(key, fromMap) {
+        if (key === this.hoverVenue) return;
+        const map = this.map;
+        const prev = this.hoverVenue;
+        this.hoverVenue = key;
+        if (map && map.getSource('j-venues')) {
+            if (prev) {
+                map.setFeatureState({ source: 'j-venues', id: prev }, { hover: false });
+                map.setFeatureState({ source: 'j-columns', id: prev }, { hover: false });
+                (this.legsByVenue.get(prev) || []).forEach((id) => map.setFeatureState({ source: 'j-legs', id }, { hl: false }));
+            }
+            if (key) {
+                map.setFeatureState({ source: 'j-venues', id: key }, { hover: true });
+                map.setFeatureState({ source: 'j-columns', id: key }, { hover: true });
+                (this.legsByVenue.get(key) || []).forEach((id) => map.setFeatureState({ source: 'j-legs', id }, { hl: true }));
+            }
+        }
+        if (!key && this.popup) { this.popup.remove(); this._popupKey = null; }
+        if (fromMap && this.onVenueHover) this.onVenueHover(key);
     }
 
     // HTML labels stand in for symbol layers when there are no glyphs: venue
@@ -299,7 +420,7 @@ export class JourneyMap {
                 const el = document.createElement('div');
                 el.className = 'jv-vcount';
                 el.textContent = f.properties.count;
-                this.htmlMarkers.push(new ml.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(this.map));
+                this.htmlMarkers.push(new ml.Marker({ element: el, pitchAlignment: 'map' }).setLngLat(f.geometry.coordinates).addTo(this.map));
             }
         }
         if (this.mode === 'fallback') {
@@ -325,47 +446,81 @@ export class JourneyMap {
     // --- Journey data -------------------------------------------------------------
 
     setJourney(data, groups) {
-        const features = [];
+        const venues = [];
+        const columns = [];
+        this.venueInfo = new Map();
         for (const g of groups.values()) {
             const count = g.events.length;
             const last = data[g.events[count - 1]];
-            features.push({
-                type: 'Feature',
-                geometry: { type: 'Point', coordinates: [g.lng, g.lat] },
-                properties: {
-                    key: g.key, count, wins: g.wins, losses: g.losses, won: g.hasWin,
-                    wl: g.wins > g.losses ? 'w' : (g.wins < g.losses ? 'l' : 'e'),
-                    r: Math.min(6 + Math.sqrt(count) * 4, 22),
-                    place: placeOf(g), last: count > 1 ? `Last: ${last.name}` : `${last.name} · ${fmtDate(last.date)}`,
-                },
-            });
+            const props = {
+                key: g.key, count, wins: g.wins, losses: g.losses, won: g.hasWin,
+                wl: g.wins > g.losses ? 'w' : (g.wins < g.losses ? 'l' : 'e'),
+                r: Math.min(6 + Math.sqrt(count) * 4, 22),
+                h: Math.round(900 + 1400 * Math.sqrt(count)),
+            };
+            venues.push({ type: 'Feature', geometry: { type: 'Point', coordinates: [g.lng, g.lat] }, properties: props });
+            columns.push({ type: 'Feature', geometry: { type: 'Polygon', coordinates: disc(g.lng, g.lat, Math.min(1900, 550 + 260 * Math.sqrt(count))) }, properties: props });
+            this.venueInfo.set(g.key, { ...props, lng: g.lng, lat: g.lat, place: placeOf(g),
+                last: count > 1 ? `Last: ${last.name}` : `${last.name} · ${fmtDate(last.date)}` });
         }
         // Big venues underneath small ones so every dot stays clickable.
-        features.sort((a, b) => b.properties.count - a.properties.count);
-        this.data.venues = { type: 'FeatureCollection', features };
+        venues.sort((a, b) => b.properties.count - a.properties.count);
+        this.data.venues = { type: 'FeatureCollection', features: venues };
+        this.data.columns = { type: 'FeatureCollection', features: columns };
         this._set('j-venues', this.data.venues);
+        this._set('j-columns', this.data.columns);
         this._syncHtmlLabels();
     }
 
-    setRoute(route) {
+    // One feature per leg (id = route index). `freq` counts how often the same pair of
+    // places was travelled; `delta` is the Elo change at the arrival event.
+    setRoute(route, data) {
         this.route = route;
-        this.data.route = { type: 'Feature', geometry: { type: 'MultiLineString', coordinates: route.legs.slice(1) }, properties: {} };
-        this._set('j-route', this.data.route);
-        this.setDone(0);
+        const keyOf = (n) => (n.kind === 'home' ? 'home' : `${n.lat.toFixed(4)},${n.lng.toFixed(4)}`);
+        const pairCount = new Map();
+        const pairOf = (i) => [keyOf(route.nodes[i - 1]), keyOf(route.nodes[i])].sort().join('|');
+        for (let i = 1; i < route.nodes.length; i++) pairCount.set(pairOf(i), (pairCount.get(pairOf(i)) || 0) + 1);
+        this.legsByVenue = new Map();
+        const features = [];
+        for (let i = 1; i < route.nodes.length; i++) {
+            const to = route.nodes[i];
+            const a = keyOf(route.nodes[i - 1]);
+            const b = keyOf(to);
+            [a, b].forEach((k) => { if (!this.legsByVenue.has(k)) this.legsByVenue.set(k, []); this.legsByVenue.get(k).push(i); });
+            features.push({ type: 'Feature', id: i, geometry: { type: 'LineString', coordinates: route.legs[i] },
+                properties: { freq: pairCount.get(pairOf(i)), toHome: to.kind === 'home',
+                    delta: to.kind === 'stop' ? data[to.stopIdx].elo_delta : null } });
+        }
+        this.data.legs = { type: 'FeatureCollection', features };
+        this.doneUpTo = 0;
+        this._set('j-legs', this.data.legs);
         this.endLeg();
         this.setHome(route.home);
     }
 
-    // Solid line through route node `ri` (called once per leg, not per frame).
+    // Legs 1..ri are travelled. Only the legs that changed get a feature-state update.
     setDone(ri) {
-        const legs = this.route ? this.route.legs.slice(1, ri + 1) : [];
-        this.data.done = { type: 'Feature', geometry: { type: 'MultiLineString', coordinates: legs }, properties: {} };
-        this._set('j-done', this.data.done);
+        const map = this.map;
+        const from = Math.min(ri, this.doneUpTo);
+        const to = Math.max(ri, this.doneUpTo);
+        this.doneUpTo = ri;
+        if (!map || !map.getSource('j-legs') || !this.data.legs) return;
+        for (let i = Math.max(1, from + 1); i <= to; i++) map.setFeatureState({ source: 'j-legs', id: i }, { done: i <= ri });
     }
 
     setCurrentVenue(key) {
+        const map = this.map;
+        if (map && map.getSource('j-venues')) {
+            if (this.currentVenue) {
+                map.setFeatureState({ source: 'j-venues', id: this.currentVenue }, { current: false });
+                map.setFeatureState({ source: 'j-columns', id: this.currentVenue }, { current: false });
+            }
+            if (key) {
+                map.setFeatureState({ source: 'j-venues', id: key }, { current: true });
+                map.setFeatureState({ source: 'j-columns', id: key }, { current: true });
+            }
+        }
         this.currentVenue = key;
-        if (this.map && this.map.getLayer('j-venue-current')) this.map.setFilter('j-venue-current', ['==', ['get', 'key'], key || '']);
     }
 
     _set(id, data) {
@@ -396,12 +551,28 @@ export class JourneyMap {
         this.homeMarker = new ml.Marker({ element: el, anchor: 'bottom' }).setLngLat([home.lng, home.lat]).addTo(this.map);
     }
 
-    // --- Active leg animation ---------------------------------------------------
+    // --- Active leg: a comet drawn along the arc by line-progress ----------------
 
     _gradient(t) {
-        const c = COLORS[this.theme].route;
-        const stop = Math.max(0.0001, Math.min(0.9999, t));
-        return ['step', ['line-progress'], c, stop, 'rgba(0,0,0,0)'];
+        const [r, g, b] = RGB[this.theme];
+        const col = (a) => `rgba(${r},${g},${b},${a})`;
+        if (t <= 0.002) return ['step', ['line-progress'], 'rgba(0,0,0,0)', 0.5, 'rgba(0,0,0,0)'];
+        const s1 = Math.max(0.0005, t - 0.3);
+        const s2 = Math.max(s1 + 0.0005, t - 0.04);
+        const s3 = Math.max(s2 + 0.0005, t);
+        const stops = [0, col(0.35), s1, col(0.7), s2, col(1), s3, '#ffffff'];
+        if (s3 + 0.0005 < 1) stops.push(s3 + 0.0005, 'rgba(255,255,255,0)');
+        return ['interpolate', ['linear'], ['line-progress'], ...stops];
+    }
+
+    _glow(t) {
+        const [r, g, b] = RGB[this.theme];
+        if (t <= 0.002) return ['step', ['line-progress'], 'rgba(0,0,0,0)', 0.5, 'rgba(0,0,0,0)'];
+        const s1 = Math.max(0.0005, t - 0.12);
+        const s2 = Math.max(s1 + 0.0005, t);
+        const stops = [0, 'rgba(0,0,0,0)', s1, `rgba(${r},${g},${b},0)`, s2, `rgba(${r},${g},${b},0.75)`];
+        if (s2 + 0.0005 < 1) stops.push(s2 + 0.0005, 'rgba(0,0,0,0)');
+        return ['interpolate', ['linear'], ['line-progress'], ...stops];
     }
 
     startLeg(ri) {
@@ -409,15 +580,21 @@ export class JourneyMap {
         this.leg = { ri, coords, progress: mercatorProgress(coords), t: 0,
             feature: { type: 'Feature', geometry: { type: 'LineString', coordinates: coords }, properties: {} } };
         this._set('j-active', this.leg.feature);
-        if (this.map.getLayer('j-active')) this.map.setPaintProperty('j-active', 'line-gradient', this._gradient(0));
+        this._paintLeg(0);
     }
 
-    // t: eased 0..1 along the current leg. Moves the marker and reveals the line.
+    // t: eased 0..1 along the current leg. Moves the marker and the comet head.
     updateLeg(t) {
         if (!this.leg) return;
         this.leg.t = t;
         this.placeMarker(pointAlong(this.leg.coords, this.leg.progress, t));
-        if (this.map.getLayer('j-active')) this.map.setPaintProperty('j-active', 'line-gradient', this._gradient(t));
+        this._paintLeg(t);
+    }
+
+    _paintLeg(t) {
+        if (!this.map.getLayer('j-active')) return;
+        this.map.setPaintProperty('j-active', 'line-gradient', this._gradient(t));
+        this.map.setPaintProperty('j-active-glow', 'line-gradient', this._glow(t));
     }
 
     endLeg() {
@@ -425,52 +602,95 @@ export class JourneyMap {
         this._set('j-active', { type: 'FeatureCollection', features: [] });
     }
 
-    // --- Camera: "travel wide, arrive tight" ------------------------------------
-    // While a long leg is travelled the camera frames both ends; once the marker
-    // lands on an event it eases in to city level, so you only see the wide view
-    // in transit, never while reading a stop.
+    // --- Camera: 3D storytelling -------------------------------------------------
+    // Local hops (same city) stay at street level and drift; trips inside the home
+    // region are framed at regional zoom with a pitched, travel-facing view; long
+    // trips pull right out, then the camera dives back in on arrival. At each event
+    // the camera settles pitched over the venue and slowly orbits while you read.
+    // Reduced-motion users get cuts instead of flights.
 
     _dur(ms) { return this._reduced ? 0 : ms; }
+    _pitch(p) { return this.threeD ? p : 0; }
 
-    fitAll(points) {
+    fitAll(points, { animate = false } = {}) {
         if (!this.map || !points.length) return;
         const b = new ml.LngLatBounds();
         points.forEach((p) => b.extend([p.lng, p.lat]));
-        this.map.fitBounds(b, { padding: 60, maxZoom: LOCAL_ZOOM, duration: 0 });
+        this._camToken++;
+        this.map.fitBounds(b, { padding: 70, maxZoom: 8, pitch: this._pitch(animate ? 20 : 0), bearing: 0,
+            duration: animate ? this._dur(2200) : 0 });
     }
 
-    // Start of a leg. Returns true when the camera went wide (so arrive() zooms back in).
-    travel(coords, b, ms) {
+    // Start of a leg. Returns 'local' | 'region' | 'wide'.
+    travel(coords, from, to, ms, { miles, course, regionMiles, localMiles }) {
         const map = this.map;
+        this._camToken++;
+        if (this._reduced) { map.jumpTo({ center: [to.lng, to.lat], zoom: LOCAL_ZOOM, pitch: this._pitch(45) }); return 'local'; }
+        if (miles < localMiles) {
+            map.easeTo({ center: coords[coords.length - 1], zoom: LOCAL_ZOOM, pitch: this._pitch(55),
+                bearing: map.getBearing() + 8, duration: ms });
+            return 'local';
+        }
         const bounds = new ml.LngLatBounds();
         coords.forEach((c) => bounds.extend(c));
-        const cam = map.cameraForBounds(bounds, { padding: { top: 90, bottom: 70, left: 70, right: 70 }, maxZoom: LOCAL_ZOOM });
-        const wide = !!cam && cam.zoom < LOCAL_ZOOM - 0.5;
-        if (wide) {
-            map.flyTo({ center: cam.center, zoom: cam.zoom, duration: this._dur(ms), curve: 1.3, essential: true });
-        } else if (Math.abs(map.getZoom() - LOCAL_ZOOM) > 0.5) {
-            map.flyTo({ center: [b.lng, b.lat], zoom: LOCAL_ZOOM, duration: this._dur(ms), essential: true });
-        } else {
-            map.easeTo({ center: coords[coords.length - 1], duration: this._dur(ms), easing: (t) => t });
-        }
-        return wide;
+        const regional = miles < regionMiles;
+        const bearing = this.threeD ? leanBearing(course) : 0;
+        const cam = map.cameraForBounds(bounds, { padding: { top: 110, bottom: 90, left: 90, right: 90 }, bearing, maxZoom: LOCAL_ZOOM - 1 });
+        if (!cam) return 'local';
+        map.flyTo({
+            center: cam.center, zoom: regional ? Math.min(cam.zoom, 8.3) : cam.zoom,
+            pitch: this._pitch(regional ? 45 : 28), bearing,
+            duration: ms, curve: regional ? 1.15 : 1.6, essential: true,
+        });
+        return regional ? 'region' : 'wide';
     }
 
-    arrive(lngLat, ms) {
-        this.map.flyTo({ center: lngLat, zoom: LOCAL_ZOOM, duration: this._dur(ms), essential: true });
-    }
-
-    // Snap (jump, slider, list click): short pan when close, a flight otherwise.
-    focus(node) {
+    // End of a leg: dive in if the camera went out, then orbit for the rest of the dwell.
+    settle(lngLat, dwellMs, wentOut) {
         const map = this.map;
+        const token = ++this._camToken;
+        if (this._reduced) { map.jumpTo({ center: lngLat, zoom: LOCAL_ZOOM, pitch: this._pitch(45) }); return; }
+        const orbit = (ms) => {
+            if (token !== this._camToken || !this.threeD || ms < 300) return;
+            map.easeTo({ bearing: map.getBearing() + Math.min(30, ms / 1000 * 9), duration: ms, easing: (t) => t });
+        };
+        if (!wentOut) { orbit(dwellMs); return; }
+        const dive = clamp(dwellMs * 0.45, 350, 900);
+        const start = performance.now();
+        map.flyTo({ center: lngLat, zoom: LOCAL_ZOOM, pitch: this._pitch(55), duration: dive, curve: 1, essential: true });
+        map.once('moveend', () => orbit(dwellMs - (performance.now() - start)));
+    }
+
+    // Snap to an event (jump, list, chapter). With `from`, frame the trip there first.
+    focus(node, { from, dwellMs = 4000 } = {}) {
+        const map = this.map;
+        const token = ++this._camToken;
+        const target = { center: [node.lng, node.lat], zoom: LOCAL_ZOOM, pitch: this._pitch(55), essential: true };
+        if (this._reduced) { map.jumpTo(target); return; }
+        const landed = () => {
+            if (token !== this._camToken || !this.threeD) return;
+            map.easeTo({ bearing: map.getBearing() + 12, duration: dwellMs, easing: (t) => t });
+        };
+        if (from && (Math.abs(from.lng - node.lng) + Math.abs(from.lat - node.lat)) > 0.6) {
+            const b = new ml.LngLatBounds([from.lng, from.lat], [from.lng, from.lat]).extend([node.lng, node.lat]);
+            map.fitBounds(b, { padding: 120, maxZoom: 9, pitch: this._pitch(35), bearing: 0, duration: 1400 });
+            map.once('moveend', () => {
+                if (token !== this._camToken) return;
+                map.flyTo({ ...target, duration: 1200 });
+                map.once('moveend', landed);
+            });
+            return;
+        }
         const c = map.getCenter();
         const far = Math.abs(c.lng - node.lng) + Math.abs(c.lat - node.lat) > 1.2;
-        const offZoom = Math.abs(map.getZoom() - LOCAL_ZOOM) > 0.5;
-        if (!far && !offZoom) map.easeTo({ center: [node.lng, node.lat], duration: this._dur(450) });
-        else map.flyTo({ center: [node.lng, node.lat], zoom: LOCAL_ZOOM, duration: this._dur(far ? 1300 : 700), essential: true });
+        map.flyTo({ ...target, duration: far ? 1400 : 700 });
+        map.once('moveend', landed);
     }
 
-    stopCamera() { if (this.map) this.map.stop(); }
+    // Back out to see the whole journey, flat and north-up.
+    overview(points) { this.fitAll(points, { animate: true }); }
+
+    stopCamera() { this._camToken++; if (this.map) this.map.stop(); }
 
     resize() { if (this.map) this.map.resize(); }
 

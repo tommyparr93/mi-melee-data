@@ -4297,7 +4297,7 @@ class JourneyApiTests(_JourneyV2Base):
         self.assertFalse(data['elo_enabled'])
         self.assertNotIn('elo_series', data)
         event = data['journey'][0]
-        for key in ('name', 'date', 'city', 'state', 'lat', 'lng', 'wins', 'losses', 'notable_wins',
+        for key in ('name', 'date', 'city', 'state', 'lat', 'lng', 'wins', 'losses',
                     'opponent_ids', 'sets', 'entrant_count', 'placement', 'tournament_id', 'slug'):
             self.assertIn(key, event)
         self.assertNotIn('elo_after', event)
@@ -5257,3 +5257,69 @@ class RankedElsewhereTests(TestCase):
         self.assertNotIn(faded.id, ids)
         self.assertNotIn(stale.id, ids)
         self.assertNotIn(mi.id, ids)
+
+
+class JourneyNotableWinsTests(_JourneyV2Base):
+    """v2 'notable wins': Elo upsets when Elo is visible, else wins over players
+    ranked on the Michigan PR in effect at the event. Never Player.pr_notable."""
+
+    def setUp(self):
+        super().setUp()
+        self._switch(journey_v2=True)
+        self.opp.pr_notable = True
+        self.opp.save()
+        # T1 gets three more sets: a 20% win, a 30% win, a 60% win and a loss at 10%.
+        self.others = [Player.objects.create(name=n) for n in ('Long', 'Shot', 'Fav', 'Beast')]
+        for sid, opp, winner in ((11, self.others[0], self.me), (12, self.others[1], self.me),
+                                 (13, self.others[2], self.me), (14, self.others[3], self.others[3])):
+            make_set(sid, self.me, opp, winner, self.t[1])
+
+    def _rate_t1(self):
+        from main.models import SetRating
+        for sid, expected in ((1, 0.5), (11, 0.2), (12, 0.3), (13, 0.6), (14, 0.1)):
+            s = Set.objects.get(id=sid)
+            after = 1520 if s.winner_id == self.me.id else 1490
+            SetRating.objects.create(set=s, date=s.tournament.date, player1_before=1500, player1_after=after,
+                                     player2_before=1500, player2_after=1500, player1_expected=expected,
+                                     tournament_k=1, margin_k=1)
+
+    def test_upsets_are_won_sets_at_or_below_35_percent_hardest_first(self):
+        self._rate_t1()
+        self._switch(elo_journey='public')
+        _, data = self._api()
+        t1 = data['journey'][0]
+        self.assertEqual([(u['opp'], u['chance']) for u in t1['upsets']], [('Long', 0.2), ('Shot', 0.3)])
+        self.assertEqual(t1['upsets'][0]['delta'], 20)
+        self.assertNotIn('notable_wins', t1)                     # pr_notable is no longer used
+        # 4 wins from 5 rated sets against 1.7 expected: outperformed
+        self.assertEqual((t1['elo_rated_sets'], t1['elo_rated_wins'], t1['elo_expected_wins']), (5, 4, 1.7))
+        self.assertTrue(t1['elo_outperformed'])
+        self.assertEqual(data['journey'][1]['upsets'], [])
+        self.assertFalse(data['journey'][1]['elo_outperformed'])   # no rated sets there
+
+    def test_without_elo_wins_over_players_ranked_on_the_pr_in_effect(self):
+        old = PRSeason.objects.create(name='2023 Power Rankings', start_date=_dt.date(2023, 1, 1),
+                                      end_date=_dt.date(2023, 12, 31), region_code_id=7)
+        cur = PRSeason.objects.create(name='2024 Winter Power Rankings', start_date=_dt.date(2024, 1, 1),
+                                      end_date=_dt.date(2024, 6, 30), region_code_id=7)
+        PRSeasonResult.objects.create(pr_season=old, player=self.others[0], rank='1')   # an old rank: ignored
+        PRSeasonResult.objects.create(pr_season=cur, player=self.others[1], rank='4')
+        PRSeasonResult.objects.create(pr_season=cur, player=self.others[2], rank='2')
+        PRSeasonResult.objects.create(pr_season=cur, player=self.opp, rank='HM')         # not numbered: ignored
+        _, data = self._api()
+        t1 = data['journey'][0]
+        self.assertFalse(data['elo_enabled'])
+        self.assertNotIn('upsets', t1)
+        self.assertNotIn('notable_wins', t1)
+        self.assertEqual([(w['opp'], w['rank'], w['season']) for w in t1['pr_wins']],
+                         [('Fav', 2, '2024 Winter'), ('Shot', 4, '2024 Winter')])
+        # 2025 events fall after the covering season ended: the latest started season still applies
+        self.assertEqual(data['journey'][1]['pr_wins'], [])
+
+    def test_page_has_the_chapter_bar_and_map_tools_in_the_lead_layout(self):
+        resp = self.client.get('/journey/')
+        self.assertContains(resp, 'data-j="chapters"')
+        self.assertContains(resp, 'data-j="threed"')
+        self.assertContains(resp, 'data-j="info-notable-title"')
+        resp = self.client.get('/journey/?layout=cinematic')
+        self.assertNotContains(resp, 'data-j="chapters"')
