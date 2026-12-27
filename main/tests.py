@@ -4231,3 +4231,321 @@ class StagePagesTests(StageDataBase):
         self.assertContains(self.client.get(url), 'Based on <strong class="text-dark">1</strong> of')
         Game.objects.create(set_id=7202, game_number=1, stage=self.bf, winner=self.a)
         self.assertContains(self.client.get(url), 'Based on <strong class="text-dark">2</strong> of')
+
+
+
+
+# --- Journey v2 (MapLibre page, JSON API, map files) --------------------------------
+
+from django.http import Http404 as _Http404  # noqa: E402
+
+
+class _JourneyV2Base(TestCase):
+    """Three mapped events for `me` (2024, 2025, 2025) plus one without coordinates."""
+
+    def setUp(self):
+        cache.clear()
+        _Region.objects.create(id=7, name='Michigan')
+        self.me = Player.objects.create(name='Me')
+        self.opp = Player.objects.create(name='Opp')
+        self.t = {}
+        for tid, date in ((1, _dt.date(2024, 3, 1)), (2, _dt.date(2025, 4, 1)), (3, _dt.date(2025, 9, 1))):
+            self.t[tid] = Tournament.objects.create(
+                id=tid, name=f'T{tid}', date=date, lat=42.0 + tid, lng=-83.0, online=False)
+            make_set(tid, self.me, self.opp, self.me, self.t[tid])
+        Tournament.objects.create(id=9, name='NoCoords', date=_dt.date(2025, 5, 1))
+        make_set(9, self.me, self.opp, self.me, Tournament.objects.get(id=9))
+
+    def tearDown(self):
+        cache.clear()
+
+    def _switch(self, **kw):
+        from main.models import SiteSettings
+        s, _ = SiteSettings.objects.get_or_create(pk=1)
+        for k, v in kw.items():
+            setattr(s, k, v)
+        s.save()
+
+    def _api(self, qs=''):
+        import json as _json
+        with _mock.patch('main.views.TournamentResults') as tr:
+            tr.objects.filter.return_value = [_NS(tournament_id=3, placement=1)]
+            resp = self.client.get(f'/journey/api/?player={self.me.id}{qs}')
+        return resp, (_json.loads(resp.content) if resp['Content-Type'].startswith('application/json') else None)
+
+    def _rate(self):
+        from main.models import SetRating
+        for sid, (before, after) in {1: (1500, 1520), 2: (1520, 1510), 3: (1510, 1540), 9: (1540, 1550)}.items():
+            s = Set.objects.get(id=sid)
+            SetRating.objects.create(set=s, date=s.tournament.date, player1_before=before, player1_after=after,
+                                     player2_before=1500, player2_after=1500, player1_expected=0.5,
+                                     tournament_k=1, margin_k=1)
+
+
+class JourneyApiTests(_JourneyV2Base):
+    def setUp(self):
+        super().setUp()
+        self._switch(journey_v2=True)
+
+    def test_payload_shape_without_elo(self):
+        resp, data = self._api()
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(data['player'], {'id': self.me.id, 'name': 'Me', 'char_name': None, 'char_icon': None})
+        self.assertEqual(data['journey_count'], 3)
+        self.assertEqual(data['years'], [{'year': 2024, 'count': 1}, {'year': 2025, 'count': 2}])
+        self.assertFalse(data['elo_enabled'])
+        self.assertNotIn('elo_series', data)
+        event = data['journey'][0]
+        for key in ('name', 'date', 'city', 'state', 'lat', 'lng', 'wins', 'losses', 'notable_wins',
+                    'opponent_ids', 'sets', 'entrant_count', 'placement', 'tournament_id', 'slug'):
+            self.assertIn(key, event)
+        self.assertNotIn('elo_after', event)
+        self.assertEqual(event['sets'][0]['set_id'], 1)
+        self.assertFalse(event['sets'][0]['has_replay'])
+        self.assertNotIn('replay_url', event['sets'][0])
+        self.assertEqual([e['placement'] for e in data['journey']], [None, None, 1])
+
+    def test_year_filter(self):
+        _, data = self._api('&year=2025')
+        self.assertEqual(data['selected_year'], 2025)
+        self.assertEqual([e['name'] for e in data['journey']], ['T2', 'T3'])
+        self.assertEqual(data['total_journey_count'], 3)
+
+    def test_elo_fields_when_public(self):
+        self._rate()
+        self._switch(elo_journey='public')
+        _, data = self._api()
+        self.assertTrue(data['elo_enabled'])
+        first = data['journey'][0]
+        self.assertEqual((first['elo_before'], first['elo_after'], first['elo_delta']), (1500, 1520, 20))
+        self.assertEqual(data['journey'][1]['elo_delta'], -10)
+        # the series covers every rated set, including the event that isn't on the map
+        self.assertEqual([x['set_id'] for x in data['elo_series']], [1, 2, 9, 3])
+        self.assertEqual(set(data['elo_series'][0]),
+                         {'set_id', 'date', 'tournament_id', 'before', 'after', 'delta', 'won'})
+        _, data = self._api('&year=2024')
+        self.assertEqual([x['set_id'] for x in data['elo_series']], [1])
+
+    def test_event_without_rated_sets_has_null_elo(self):
+        self._switch(elo_journey='public')
+        _, data = self._api()
+        self.assertIsNone(data['journey'][0]['elo_after'])
+        self.assertEqual(data['elo_series'], [])
+
+    def test_login_level_elo_is_per_user_and_not_shared_through_the_cache(self):
+        self._rate()
+        self._switch(elo_journey='login')
+        _, anon = self._api()
+        self.assertFalse(anon['elo_enabled'])
+        self.assertNotIn('elo_after', anon['journey'][0])
+        user = get_user_model().objects.create_user('viewer', password='x')
+        self.client.force_login(user)
+        _, logged_in = self._api()
+        self.assertTrue(logged_in['elo_enabled'])
+        self.assertEqual(logged_in['journey'][0]['elo_after'], 1520)
+        self.client.logout()
+        _, anon_again = self._api()
+        self.assertFalse(anon_again['elo_enabled'])
+
+    def test_has_replay_and_link_only_for_published_replays_when_public(self):
+        from main.models import ReplaySet
+        ReplaySet.objects.create(tournament=self.t[1], set=Set.objects.get(id=1), is_published=True)
+        ReplaySet.objects.create(tournament=self.t[2], set=Set.objects.get(id=2), is_published=False)
+        _, data = self._api()
+        self.assertFalse(data['journey'][0]['sets'][0]['has_replay'])      # replays_public is off
+        self._switch(replays_public='public')
+        _, data = self._api()
+        first, second = data['journey'][0]['sets'][0], data['journey'][1]['sets'][0]
+        self.assertTrue(first['has_replay'])
+        self.assertEqual(first['replay_url'], reverse('replay_set_watch', args=[1]))
+        self.assertFalse(second['has_replay'])
+
+    def test_errors(self):
+        self.assertEqual(self.client.get('/journey/api/').status_code, 400)
+        self.assertEqual(self.client.get('/journey/api/?player=424242').status_code, 404)
+
+    def test_off_when_journey_v2_is_off(self):
+        self._switch(journey_v2=False)
+        self.assertEqual(self._api()[0].status_code, 404)
+
+    def test_journey_access_off_hides_api_and_both_pages(self):
+        self._switch(journey_access='off')
+        self.assertEqual(self._api()[0].status_code, 404)
+        self.assertEqual(self.client.get('/journey/').status_code, 404)
+        self.assertEqual(self.client.get(f'/journey/data/?player={self.me.id}').status_code, 404)
+        self._switch(journey_v2=False)
+        self.assertEqual(self.client.get('/journey/').status_code, 404)
+
+    def test_journey_access_login_sends_anonymous_users_to_log_in(self):
+        self._switch(journey_access='login')
+        resp = self.client.get('/journey/')
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn('next=', resp['Location'])
+
+
+class JourneyV2PageTests(_JourneyV2Base):
+    def _config(self, resp):
+        import json as _json
+        import re as _re
+        m = _re.search(r'<script id="journey-config" type="application/json">(.*?)</script>',
+                       resp.content.decode(), _re.S)
+        return _json.loads(m.group(1))
+
+    def test_switch_off_keeps_the_leaflet_page(self):
+        resp = self.client.get('/journey/')
+        self.assertTemplateUsed(resp, 'main/player_journey.html')
+        self.assertTemplateNotUsed(resp, 'main/journey/_page.html')
+        self.assertContains(resp, 'leaflet')
+
+    def test_switch_on_renders_the_maplibre_page_with_the_default_layout(self):
+        self._switch(journey_v2=True)
+        resp = self.client.get('/journey/')
+        self.assertTemplateUsed(resp, 'main/journey/timeline.html')
+        self.assertContains(resp, 'class="jv-hero is-landing"')
+        self.assertNotContains(resp, 'leaflet')
+        cfg = self._config(resp)
+        self.assertEqual(cfg['layout'], 'timeline')
+        self.assertFalse(cfg['layout_explicit'])
+        self.assertEqual(cfg['api_url'], '/journey/api/')
+        self.assertIsNone(cfg['initial_player'])
+
+    def test_deep_link(self):
+        self._switch(journey_v2=True)
+        resp = self.client.get(f'/journey/?player={self.me.id}&year=2025')
+        cfg = self._config(resp)
+        self.assertEqual((cfg['initial_player'], cfg['initial_year']), (self.me.id, 2025))
+        self.assertEqual(cfg['player_url'], '/player/{id}/')
+        self.assertContains(resp, 'class="jv-hero"')
+
+    def test_layout_parameter_and_default(self):
+        self._switch(journey_v2=True)
+        for layout in ('timeline', 'split', 'cinematic'):
+            resp = self.client.get(f'/journey/?layout={layout}')
+            self.assertTemplateUsed(resp, f'main/journey/{layout}.html')
+            self.assertTrue(self._config(resp)['layout_explicit'])
+        self._switch(journey_default_layout='cinematic')
+        self.assertTemplateUsed(self.client.get('/journey/'), 'main/journey/cinematic.html')
+        resp = self.client.get('/journey/?layout=bogus')           # unknown: the admin default
+        self.assertTemplateUsed(resp, 'main/journey/cinematic.html')
+        self.assertFalse(self._config(resp)['layout_explicit'])
+
+    def test_elo_and_replay_flags_follow_access_levels(self):
+        self._switch(journey_v2=True)
+        cfg = self._config(self.client.get('/journey/'))
+        self.assertEqual((cfg['elo'], cfg['replays']), (False, False))
+        self._switch(elo_journey='public', replays_public='login')
+        resp = self.client.get('/journey/')
+        cfg = self._config(resp)
+        self.assertEqual((cfg['elo'], cfg['replays']), (True, False))
+        self.assertContains(resp, 'data-j="card-elo"')
+        self.assertContains(resp, 'chart-4.4.0.umd.min.js')
+
+    def test_basemap_config(self):
+        import tempfile
+        self._switch(journey_v2=True)
+        with tempfile.TemporaryDirectory() as root:
+            with self.settings(MAP_FILES_ROOT=root, MAP_FILES_URL='/maps/', MAP_PMTILES_FILE=''):
+                self.assertEqual(self._config(self.client.get('/journey/'))['map']['mode'], 'fallback')
+            with self.settings(MAP_FILES_ROOT=root, MAP_FILES_URL='/maps/', MAP_PMTILES_FILE='us.pmtiles'):
+                # named but missing: still the fallback
+                self.assertEqual(self._config(self.client.get('/journey/'))['map']['mode'], 'fallback')
+                open(_os.path.join(root, 'us.pmtiles'), 'wb').close()
+                cfg = self._config(self.client.get('/journey/'))['map']
+                self.assertEqual((cfg['mode'], cfg['pmtiles_url'], cfg['glyphs'], cfg['sprite']),
+                                 ('protomaps', '/maps/us.pmtiles', None, None))
+                _os.makedirs(_os.path.join(root, 'fonts'))
+                _os.makedirs(_os.path.join(root, 'sprites', 'v4'))
+                open(_os.path.join(root, 'sprites', 'v4', 'light.json'), 'w').close()
+                cfg = self._config(self.client.get('/journey/'))['map']
+                self.assertEqual(cfg['glyphs'], '/maps/fonts/{fontstack}/{range}.pbf')
+                self.assertEqual(cfg['sprite'], '/maps/sprites/v4/')
+
+
+class JourneyMapFilesTests(TestCase):
+    """The DEBUG-only view that serves MAP_FILES_ROOT with HTTP Range support."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = _os.path.join(self.tmp.name, 'maps')
+        _os.makedirs(_os.path.join(self.root, 'fonts', 'Noto Sans Regular'))
+        self.body = bytes(range(100))
+        with open(_os.path.join(self.root, 'us.pmtiles'), 'wb') as fh:
+            fh.write(self.body)
+        with open(_os.path.join(self.root, 'fonts', 'Noto Sans Regular', '0-255.pbf'), 'wb') as fh:
+            fh.write(b'glyphs')
+        with open(_os.path.join(self.tmp.name, 'secret.txt'), 'w') as fh:
+            fh.write('secret')
+        self.override = self.settings(DEBUG=True, MAP_FILES_ROOT=self.root)
+        self.override.enable()
+
+    def tearDown(self):
+        self.override.disable()
+        self.tmp.cleanup()
+
+    def _get(self, path, rng=None, method='get'):
+        headers = {'HTTP_RANGE': rng} if rng else {}
+        resp = getattr(self.client, method)(path, **headers)
+        body = b''.join(resp.streaming_content) if getattr(resp, 'streaming', False) else resp.content
+        if hasattr(resp, 'close'):
+            resp.close()
+        return resp, body
+
+    def test_whole_file(self):
+        resp, body = self._get('/maps/us.pmtiles')
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(body, self.body)
+        self.assertEqual(resp['Accept-Ranges'], 'bytes')
+        self.assertEqual(resp['Content-Length'], '100')
+
+    def test_range_is_206_with_exact_bounds(self):
+        resp, body = self._get('/maps/us.pmtiles', 'bytes=10-19')
+        self.assertEqual(resp.status_code, 206)
+        self.assertEqual(body, self.body[10:20])
+        self.assertEqual(resp['Content-Range'], 'bytes 10-19/100')
+        self.assertEqual(resp['Content-Length'], '10')
+        self.assertEqual(resp['Content-Type'], 'application/octet-stream')
+
+    def test_open_ended_suffix_and_clamped_ranges(self):
+        self.assertEqual(self._get('/maps/us.pmtiles', 'bytes=95-')[1], self.body[95:])
+        self.assertEqual(self._get('/maps/us.pmtiles', 'bytes=-3')[1], self.body[-3:])
+        resp, body = self._get('/maps/us.pmtiles', 'bytes=90-5000')
+        self.assertEqual((resp.status_code, body, resp['Content-Range']), (206, self.body[90:], 'bytes 90-99/100'))
+
+    def test_unsatisfiable_and_ignored_ranges(self):
+        resp, _ = self._get('/maps/us.pmtiles', 'bytes=100-200')
+        self.assertEqual(resp.status_code, 416)
+        self.assertEqual(resp['Content-Range'], 'bytes */100')
+        # multi-range and unknown units: ignore the header and send the whole file
+        self.assertEqual(self._get('/maps/us.pmtiles', 'bytes=0-1,5-6')[0].status_code, 200)
+        self.assertEqual(self._get('/maps/us.pmtiles', 'items=0-5')[0].status_code, 200)
+
+    def test_head_request(self):
+        resp, body = self._get('/maps/us.pmtiles', 'bytes=0-9', method='head')
+        self.assertEqual((resp.status_code, body, resp['Content-Length']), (206, b'', '10'))
+
+    def test_glyph_path_with_spaces(self):
+        resp, body = self._get('/maps/fonts/Noto%20Sans%20Regular/0-255.pbf')
+        self.assertEqual((resp.status_code, body), (200, b'glyphs'))
+        self.assertEqual(resp['Content-Type'], 'application/x-protobuf')
+
+    def test_path_traversal_is_blocked(self):
+        from main.views_journey import map_files
+        rf = RequestFactory()
+        for bad in ('../secret.txt', 'fonts/../../secret.txt', _os.path.join(self.tmp.name, 'secret.txt'),
+                    'missing.pmtiles', 'fonts'):
+            with self.assertRaises(_Http404, msg=bad):
+                map_files(rf.get('/maps/x'), bad)
+        self.assertEqual(self.client.get('/maps/..%2fsecret.txt').status_code, 404)
+        self.assertEqual(self.client.get('/maps/%2e%2e/secret.txt').status_code, 404)
+
+    def test_symlinks_inside_the_root_are_followed(self):
+        target = _os.path.join(self.tmp.name, 'big.pmtiles')
+        with open(target, 'wb') as fh:
+            fh.write(b'abc')
+        _os.symlink(target, _os.path.join(self.root, 'linked.pmtiles'))
+        self.assertEqual(self._get('/maps/linked.pmtiles', 'bytes=1-1')[1], b'b')
+
+    def test_only_when_debug(self):
+        with self.settings(DEBUG=False):
+            self.assertEqual(self.client.get('/maps/us.pmtiles').status_code, 404)
