@@ -956,7 +956,16 @@ def _data_version():
     max_set = Set.objects.aggregate(m=Max('id'))['m'] or 0
     max_tourn = Tournament.objects.aggregate(m=Max('id'))['m'] or 0
     elig = Player.objects.filter(pr_eligible=True).count()
-    return f"{max_set}-{max_tourn}-{elig}"
+    # Elo rebuilds and replay publishing change page content without moving the
+    # ids above, so they are part of the token too.
+    from .models import PlayerRating, ReplaySet
+    elo = PlayerRating.objects.aggregate(m=Max('updated_at'))['m']
+    elo = int(elo.timestamp()) if elo else 0
+    replays = ReplaySet.objects.filter(is_published=True).count()
+    from .site_settings import get_site_settings
+    switches = get_site_settings().updated_at
+    switches = int(switches.timestamp()) if switches else 0
+    return f"{max_set}-{max_tourn}-{elig}-{elo}-{replays}-{switches}"
 
 
 def cached_partial(timeout=900):

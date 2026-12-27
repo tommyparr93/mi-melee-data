@@ -1,4 +1,4 @@
-from django.urls import path
+from django.urls import include, path
 from . import views, views_agent
 from .views import PrEligiblePlayerListView, PRSeasonListView, PRSeasonCreateView, PRSeasonAdminDetailView, PRSeasonUpdateView, HomeView
 
@@ -36,5 +36,8 @@ urlpatterns = [
     path('ask-tom/message/', views_agent.ask_tom_message, name='ask_tom_message'),
     path('ask-tom/report/', views_agent.ask_tom_report, name='ask_tom_report'),
     path('journey/geocode-zip/', views.JourneyZipGeocodeView.as_view(), name='journey_geocode_zip'),
-
+    path('', include('main.urls_elo')),
+    path('', include('main.urls_journey')),
+    path('', include('main.urls_replays')),
+    path('', include('main.urls_replay_upload')),
 ]

@@ -17,3 +17,9 @@ def active_pr_instance(request):
         'current_pr': active_instance,
         'current_mi_pr_season': current_mi_pr_season,
     }
+
+
+def site_features(request):
+    """`features`: the SiteSettings switches, for nav links and page sections."""
+    from .site_settings import get_site_settings
+    return {'features': get_site_settings()}

@@ -376,3 +376,71 @@ class PlayerRatingAdmin(admin.ModelAdmin):
     @admin.display(description='W-L')
     def record(self, obj):
         return f'{obj.wins}-{obj.losses}'
+
+# --- Site feature switches -----------------------------------------------------
+from django.shortcuts import redirect  # noqa: E402
+from .models import (SiteSettings, PlayerTagAlias, ReplayUpload, ReplaySet, ReplayGame,  # noqa: E402
+                     ReplayPlayerGame)
+
+
+@admin.register(SiteSettings)
+class SiteSettingsAdmin(admin.ModelAdmin):
+    """One row of on/off switches. The list page goes straight to it."""
+    fieldsets = (
+        ('Elo', {'fields': ('elo_player_tile', 'elo_player_tab', 'elo_page', 'elo_journey', 'elo_analytics')}),
+        ('Journey', {'fields': ('journey_v2', 'journey_default_layout')}),
+        ('Replays', {'fields': ('replays_public', 'replay_upload')}),
+    )
+
+    def changelist_view(self, request, extra_context=None):
+        obj, _ = SiteSettings.objects.get_or_create(pk=1)
+        return redirect('admin:main_sitesettings_change', obj.pk)
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
+
+
+# --- Replays ---------------------------------------------------------------------
+
+@admin.register(PlayerTagAlias)
+class PlayerTagAliasAdmin(admin.ModelAdmin):
+    list_display = ('alias', 'display', 'player', 'source', 'created_at')
+    search_fields = ('alias', 'display', 'player__name')
+    raw_id_fields = ('player',)
+
+
+@admin.register(ReplayUpload)
+class ReplayUploadAdmin(admin.ModelAdmin):
+    list_display = ('created_at', 'original_name', 'tournament', 'uploaded_by', 'status', 'set_count', 'game_count',
+                    'matched_count')
+    list_filter = ('status',)
+    search_fields = ('original_name', 'tournament__name')
+    raw_id_fields = ('tournament',)
+    readonly_fields = ('sha256', 'log', 'created_at', 'finished_at')
+
+
+class ReplayGameInline(admin.TabularInline):
+    model = ReplayGame
+    fields = ('game_number', 'stage_id', 'duration_frames', 'winner_port', 'file_path', 'stats_version')
+    readonly_fields = fields
+    extra = 0
+    can_delete = False
+
+
+@admin.register(ReplaySet)
+class ReplaySetAdmin(admin.ModelAdmin):
+    list_display = ('tournament', 'bracket', 'round_code', 'p1_tag', 'p2_tag', 'match_status', 'is_published')
+    list_filter = ('match_status', 'is_published', 'bracket')
+    search_fields = ('p1_tag', 'p2_tag', 'tournament__name')
+    raw_id_fields = ('tournament', 'set', 'player1', 'player2', 'upload')
+    inlines = (ReplayGameInline,)
+
+
+@admin.register(ReplayPlayerGame)
+class ReplayPlayerGameAdmin(admin.ModelAdmin):
+    list_display = ('game', 'port', 'player', 'tag', 'character_id', 'won', 'kills', 'openings_per_kill')
+    search_fields = ('tag', 'player__name')
+    raw_id_fields = ('game', 'player')

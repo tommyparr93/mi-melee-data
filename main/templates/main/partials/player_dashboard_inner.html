@@ -72,12 +72,34 @@
             id="btn-tournaments">
         Tournaments
     </button>
+    {% if features.elo_player_tab %}
+    <button hx-get="{% url 'player_elo_tab' player.id %}"
+            hx-target="#table-content"
+            hx-push-url="{% url 'player_detail' player.id %}?tab=elo"
+            class="btn btn-outline-primary btn-lg flex-grow-1 shadow-sm tab-btn {% if request.GET.tab == 'elo' %}active btn-primary text-white{% endif %}"
+            id="btn-elo">
+        Elo
+    </button>
+    {% endif %}
+    {% if features.replays_public %}
+    <button hx-get="{% url 'player_replays_tab' player.id %}"
+            hx-target="#table-content"
+            hx-push-url="{% url 'player_detail' player.id %}?tab=replays"
+            class="btn btn-outline-primary btn-lg flex-grow-1 shadow-sm tab-btn {% if request.GET.tab == 'replays' %}active btn-primary text-white{% endif %}"
+            id="btn-replays">
+        Replays
+    </button>
+    {% endif %}
 </div>
 
 <!-- Dynamic Content Area -->
 <div id="table-content" class="position-relative min-vh-50">
     {% if request.GET.tab == 'tournaments' %}
         {% include 'main/partials/player_tournaments_partial.html' %}
+    {% elif request.GET.tab == 'elo' and features.elo_player_tab %}
+        <div hx-get="{% url 'player_elo_tab' player.id %}" hx-trigger="load" hx-swap="outerHTML"></div>
+    {% elif request.GET.tab == 'replays' and features.replays_public %}
+        <div hx-get="{% url 'player_replays_tab' player.id %}" hx-trigger="load" hx-swap="outerHTML"></div>
     {% else %}
         {% include 'main/partials/player_h2h_partial.html' %}
     {% endif %}

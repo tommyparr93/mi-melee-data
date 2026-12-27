@@ -52,6 +52,10 @@
 
                     {% include 'main/partials/player_pr_standing.html' %}
 
+                    {% if features.elo_player_tile %}
+                        <div id="player-elo-tile" hx-get="{% url 'player_elo_tile' player.id %}" hx-trigger="load" hx-swap="innerHTML"></div>
+                    {% endif %}
+
                     {% if player.main_account %}
                         <div class="mt-2 p-2 bg-light rounded d-inline-block border">
                             <span class="text-muted small text-uppercase fw-bold">Main account:</span> 

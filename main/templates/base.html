@@ -41,6 +41,16 @@
     <li class="nav-item">
       <a class="nav-link link-light" href="{% url 'journey' %}">Journey</a>
     </li>
+    {% if features.elo_page %}
+    <li class="nav-item">
+      <a class="nav-link link-light" href="/elo/">Elo</a>
+    </li>
+    {% endif %}
+    {% if features.replays_public %}
+    <li class="nav-item">
+      <a class="nav-link link-light" href="/replays/">Replays</a>
+    </li>
+    {% endif %}
     {% if user.is_superuser %}
     <li class="nav-item">
       <a class="nav-link link-light" href="{% url 'ask_tom' %}">Ask Tom</a>
@@ -57,6 +67,7 @@
           <li><a class="dropdown-item" href="{% url 'tournament_form' %}">Tournament Form</a></li>
           <li><a class="dropdown-item" href="{% url 'join_duplicate' %}">Duplicate Account Tool</a></li>
           <li><a class="dropdown-item" href="{% url 'pr_season_list' %}">PR Seasons</a></li>
+          <li><a class="dropdown-item" href="{% url 'admin:main_sitesettings_changelist' %}">Site Switches</a></li>
         </ul>
        {% endif %}
      </li>

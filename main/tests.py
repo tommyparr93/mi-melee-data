@@ -2070,3 +2070,103 @@ class EloSeedPrecedenceTests(TestCase):
     def test_snapshot_for_now_uses_final_ratings(self):
         snaps = _elo.snapshot_ratings([_dt.date.max], seeds={})
         self.assertEqual(snaps[_dt.date.max][1][1], 1)   # player 1 has one set
+
+
+# --- Site feature switches (foundation) ----------------------------------------
+
+class SiteSettingsTests(TestCase):
+    def setUp(self):
+        cache.clear()
+
+    def tearDown(self):
+        cache.clear()
+
+    def test_switches_default_off(self):
+        from main.site_settings import get_site_settings
+        s = get_site_settings()
+        for name in ('elo_player_tile', 'elo_player_tab', 'elo_page', 'elo_journey', 'elo_analytics',
+                     'journey_v2', 'replays_public', 'replay_upload'):
+            self.assertFalse(getattr(s, name), name)
+
+    def test_saving_is_seen_at_once_and_stays_single_row(self):
+        from main.models import SiteSettings
+        from main.site_settings import feature_enabled
+        self.assertFalse(feature_enabled('elo_page'))
+        s = SiteSettings(elo_page=True)  # no pk given: still row 1
+        s.save()
+        self.assertTrue(feature_enabled('elo_page'))
+        self.assertEqual(SiteSettings.objects.count(), 1)
+
+    def test_feature_required_404s_when_off(self):
+        from django.http import Http404
+        from main.models import SiteSettings
+        from main.site_settings import feature_required
+
+        @feature_required('elo_page')
+        def view(request):
+            return HttpResponse('ok')
+
+        request = RequestFactory().get('/x')
+        with self.assertRaises(Http404):
+            view(request)
+        SiteSettings.objects.update_or_create(pk=1, defaults={'elo_page': True})
+        cache.clear()
+        self.assertEqual(view(request).content, b'ok')
+
+    def test_nav_links_follow_switches(self):
+        from main.models import SiteSettings
+        html = self.client.get('/').content.decode()
+        self.assertNotIn('href="/elo/"', html)
+        self.assertNotIn('href="/replays/"', html)
+        SiteSettings(elo_page=True, replays_public=True).save()
+        html = self.client.get('/').content.decode()
+        self.assertIn('href="/elo/"', html)
+        self.assertIn('href="/replays/"', html)
+
+    def test_toggling_a_switch_changes_the_cache_version(self):
+        import time
+        from main.models import SiteSettings
+        v1 = _data_version()
+        time.sleep(1.1)  # the token uses whole seconds
+        SiteSettings(elo_page=True).save()
+        self.assertNotEqual(v1, _data_version())
+
+    def test_upload_permission_helper(self):
+        from django.contrib.auth.models import Permission
+        from main.site_settings import can_upload_replays
+        User = get_user_model()
+        plain = User.objects.create_user('plain', password='x')
+        staff = User.objects.create_user('staff', password='x', is_staff=True)
+        to = User.objects.create_user('to', password='x')
+        to.user_permissions.add(Permission.objects.get(codename='upload_replays'))
+        to = User.objects.get(pk=to.pk)  # drop the permission cache
+        self.assertFalse(can_upload_replays(plain))
+        self.assertTrue(can_upload_replays(staff))
+        self.assertTrue(can_upload_replays(to))
+
+
+class EloQueriesTests(TestCase):
+    def test_series_and_rollup_from_one_players_side(self):
+        import datetime
+        from main.elo_queries import player_elo_series, player_elo_by_tournament
+        from main.models import SetRating
+        a = Player.objects.create(name='A')
+        b = Player.objects.create(name='B')
+        t = make_tournament(1)
+        s1 = make_set(1, a, b, a, t)
+        s2 = make_set(2, b, a, b, t)
+        d = datetime.date(2026, 1, 1)
+        SetRating.objects.create(set=s1, date=d, player1_before=1500, player1_after=1520, player2_before=1500,
+                                 player2_after=1480, player1_expected=0.5, tournament_k=1, margin_k=1)
+        SetRating.objects.create(set=s2, date=d, player1_before=1480, player1_after=1495, player2_before=1520,
+                                 player2_after=1505, player1_expected=0.47, tournament_k=1, margin_k=1)
+        series = player_elo_series(a.id)
+        self.assertEqual([x['after'] for x in series], [1520, 1505])
+        self.assertEqual(series[1]['delta'], -15)
+        self.assertFalse(series[1]['won'])
+        self.assertAlmostEqual(series[1]['expected'], 0.53)
+        self.assertEqual(series[1]['opponent_id'], b.id)
+        roll = player_elo_by_tournament(a.id, series)
+        self.assertEqual(roll[t.id]['before'], 1500)
+        self.assertEqual(roll[t.id]['after'], 1505)
+        self.assertEqual(roll[t.id]['sets'], 2)

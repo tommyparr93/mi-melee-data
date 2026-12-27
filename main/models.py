@@ -1,5 +1,6 @@
 # Django model that represents the database
 from django.db import models
+from django.conf import settings
 from django.core.validators import FileExtensionValidator, MaxValueValidator, MinValueValidator
 
 
@@ -448,3 +449,181 @@ class SetRating(models.Model):
 
     class Meta:
         db_table = 'set_rating'
+
+
+# --- Site feature switches -------------------------------------------------------
+# One row (pk=1), edited in Django admin. Read it through
+# main.site_settings.get_site_settings(), which caches it for a few seconds.
+# Every switch defaults to off so a deploy never exposes a feature by itself.
+
+class SiteSettings(models.Model):
+    JOURNEY_LAYOUTS = [
+        ('timeline', 'Map with Elo timeline underneath'),
+        ('split', 'Map left, panel right'),
+        ('cinematic', 'Full-screen map with overlays'),
+    ]
+
+    elo_player_tile = models.BooleanField(default=False, help_text='Elo tile in the player page header.')
+    elo_player_tab = models.BooleanField(default=False, help_text='Elo tab on the player page.')
+    elo_page = models.BooleanField(default=False, help_text='The /elo/ leaderboard page and its nav link.')
+    elo_journey = models.BooleanField(default=False, help_text='Elo card and chart on the journey page.')
+    elo_analytics = models.BooleanField(default=False, help_text='Elo tab on analytics and Elo in head-to-heads.')
+    journey_v2 = models.BooleanField(default=False, help_text='Use the new MapLibre journey page instead of the Leaflet one.')
+    journey_default_layout = models.CharField(max_length=20, choices=JOURNEY_LAYOUTS, default='timeline')
+    replays_public = models.BooleanField(default=False, help_text='Replay pages, replay links and replay stats for everyone.')
+    replay_upload = models.BooleanField(default=False, help_text='Replay upload page for staff and tournament organizers.')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+        from main.site_settings import clear_site_settings_cache
+        clear_site_settings_cache()
+
+    def __str__(self):
+        return 'Site settings'
+
+    class Meta:
+        db_table = 'site_settings'
+        verbose_name = 'Site settings'
+        verbose_name_plural = 'Site settings'
+
+
+# --- Slippi replays ---------------------------------------------------------------
+# Files live under settings.REPLAY_ROOT; these tables hold what was parsed from
+# them. A ReplaySet is one bracket set from an upload. It links to a Set when the
+# set is in our data (main singles bracket); side-bracket sets stay unlinked.
+
+class PlayerTagAlias(models.Model):
+    """Another tag a player shows up under, e.g. the name typed on a console."""
+    player = models.ForeignKey(Player, on_delete=models.CASCADE, related_name='tag_aliases')
+    alias = models.CharField(max_length=100, db_index=True, help_text='Normalised tag (see main.replays.matching.norm).')
+    display = models.CharField(max_length=100, blank=True)
+    source = models.CharField(max_length=20, default='replay')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'{self.display or self.alias} -> {self.player}'
+
+    class Meta:
+        db_table = 'player_tag_alias'
+        constraints = [models.UniqueConstraint(fields=['alias', 'player'], name='uniq_tag_alias_player')]
+
+
+class ReplayUpload(models.Model):
+    STATUS = [
+        ('pending', 'Waiting'),
+        ('processing', 'Processing'),
+        ('review', 'Ready for review'),
+        ('published', 'Published'),
+        ('failed', 'Failed'),
+    ]
+    tournament = models.ForeignKey(Tournament, on_delete=models.SET_NULL, null=True, blank=True, related_name='replay_uploads')
+    uploaded_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True)
+    original_name = models.CharField(max_length=255, blank=True)
+    archive_path = models.CharField(max_length=500, blank=True, help_text='Stored upload, relative to REPLAY_ROOT. Removed once ingested.')
+    sha256 = models.CharField(max_length=64, blank=True, db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS, default='pending', db_index=True)
+    log = models.TextField(blank=True)
+    set_count = models.IntegerField(default=0)
+    game_count = models.IntegerField(default=0)
+    matched_count = models.IntegerField(default=0)
+    created_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f'{self.original_name or "upload"} ({self.get_status_display()})'
+
+    class Meta:
+        db_table = 'replay_upload'
+        ordering = ('-created_at',)
+        permissions = [('upload_replays', 'Can upload replay archives')]
+
+
+class ReplaySet(models.Model):
+    MATCH_STATUS = [
+        ('auto', 'Matched automatically'),
+        ('manual', 'Matched by hand'),
+        ('unmatched', 'Not matched'),
+        ('side', 'Side bracket (not in our data)'),
+    ]
+    upload = models.ForeignKey(ReplayUpload, on_delete=models.SET_NULL, null=True, blank=True, related_name='replay_sets')
+    tournament = models.ForeignKey(Tournament, on_delete=models.CASCADE, related_name='replay_sets')
+    set = models.OneToOneField(Set, on_delete=models.SET_NULL, null=True, blank=True, related_name='replay_set')
+    bracket = models.CharField(max_length=100, blank=True)
+    round_code = models.CharField(max_length=10, blank=True)
+    source_name = models.CharField(max_length=255, blank=True)
+    p1_tag = models.CharField(max_length=100, blank=True)
+    p1_chars = models.CharField(max_length=100, blank=True)
+    p2_tag = models.CharField(max_length=100, blank=True)
+    p2_chars = models.CharField(max_length=100, blank=True)
+    player1 = models.ForeignKey(Player, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    player2 = models.ForeignKey(Player, on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    p1_score = models.IntegerField(null=True, blank=True)
+    p2_score = models.IntegerField(null=True, blank=True)
+    match_status = models.CharField(max_length=20, choices=MATCH_STATUS, default='unmatched', db_index=True)
+    is_published = models.BooleanField(default=False, db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return f'{self.bracket} {self.round_code}: {self.p1_tag} vs {self.p2_tag}'
+
+    class Meta:
+        db_table = 'replay_set'
+
+
+class ReplayGame(models.Model):
+    replay_set = models.ForeignKey(ReplaySet, on_delete=models.CASCADE, related_name='games')
+    game_number = models.PositiveSmallIntegerField()
+    sha256 = models.CharField(max_length=64, unique=True)
+    file_path = models.CharField(max_length=500, help_text='Gzipped .slp, relative to REPLAY_ROOT.')
+    file_size = models.IntegerField(default=0)
+    raw_size = models.IntegerField(default=0)
+    stage_id = models.IntegerField(null=True, blank=True)
+    start_at = models.DateTimeField(null=True, blank=True)
+    duration_frames = models.IntegerField(null=True, blank=True)
+    winner_port = models.SmallIntegerField(null=True, blank=True)
+    end_method = models.SmallIntegerField(null=True, blank=True)
+    slippi_version = models.CharField(max_length=20, blank=True)
+    stats_version = models.SmallIntegerField(default=0)
+    stats = models.JSONField(default=dict, blank=True)
+    highlights = models.JSONField(default=list, blank=True)
+    analyzed_at = models.DateTimeField(null=True, blank=True)
+
+    def __str__(self):
+        return f'{self.replay_set} game {self.game_number}'
+
+    class Meta:
+        db_table = 'replay_game'
+        ordering = ('replay_set', 'game_number')
+        constraints = [models.UniqueConstraint(fields=['replay_set', 'game_number'], name='uniq_replay_game_number')]
+
+
+class ReplayPlayerGame(models.Model):
+    """One player's side of one game, with the stats that are worth querying."""
+    game = models.ForeignKey(ReplayGame, on_delete=models.CASCADE, related_name='players')
+    port = models.PositiveSmallIntegerField()
+    player = models.ForeignKey(Player, on_delete=models.SET_NULL, null=True, blank=True, related_name='replay_games')
+    character_id = models.SmallIntegerField(null=True, blank=True, help_text="Melee's external character id.")
+    costume = models.SmallIntegerField(null=True, blank=True)
+    tag = models.CharField(max_length=100, blank=True)
+    connect_code = models.CharField(max_length=20, blank=True)
+    won = models.BooleanField(null=True)
+    stocks_remaining = models.SmallIntegerField(null=True, blank=True)
+    kills = models.SmallIntegerField(null=True, blank=True)
+    damage_dealt = models.FloatField(null=True, blank=True)
+    openings_per_kill = models.FloatField(null=True, blank=True)
+    damage_per_opening = models.FloatField(null=True, blank=True)
+    neutral_wins = models.IntegerField(null=True, blank=True)
+    counter_hits = models.IntegerField(null=True, blank=True)
+    trades = models.IntegerField(null=True, blank=True)
+    conversions = models.IntegerField(null=True, blank=True)
+    successful_conversions = models.IntegerField(null=True, blank=True)
+    l_cancel_success = models.IntegerField(null=True, blank=True)
+    l_cancel_fail = models.IntegerField(null=True, blank=True)
+    inputs_per_minute = models.FloatField(null=True, blank=True)
+    avg_kill_percent = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        db_table = 'replay_player_game'
+        constraints = [models.UniqueConstraint(fields=['game', 'port'], name='uniq_replay_game_port')]

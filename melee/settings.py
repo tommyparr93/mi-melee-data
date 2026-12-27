@@ -88,7 +88,8 @@ TEMPLATES = [
                 'django.template.context_processors.request',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
-                'main.context_processors.active_pr_instance',
+                'main.context_processors.active_pr_instance',
+                'main.context_processors.site_features',
             ],
         },
     },
@@ -242,3 +243,28 @@ if AGENT_DB_USER:
         'TEST': {'MIRROR': 'default'},
     }
 AGENT_SQL_ENABLED = env.bool('AGENT_SQL_ENABLED', default=bool(AGENT_DB_USER))
+
+# --- Slippi replays ----------------------------------------------------------
+# Where uploaded archives and the gzipped .slp files are kept. Git-ignored and
+# outside static/; back it up with the database and media/.
+REPLAY_ROOT = env('REPLAY_ROOT', default=os.path.join(BASE_DIR, 'media', 'replays'))
+# Node.js runs the bundled slippi-js analyser (main/replays/node/analyze.cjs).
+REPLAY_NODE_BIN = env('REPLAY_NODE_BIN', default='node')
+REPLAY_ANALYZE_TIMEOUT = env.int('REPLAY_ANALYZE_TIMEOUT', default=120)
+# Largest archive the upload page accepts, in MB (nginx client_max_body_size must allow it too).
+REPLAY_MAX_UPLOAD_MB = env.int('REPLAY_MAX_UPLOAD_MB', default=1024)
+# Large uploads stream to a temp file instead of memory.
+FILE_UPLOAD_MAX_MEMORY_SIZE = 5 * 1024 * 1024
+# Slippi Lab's character animation zips (~90 MB). Not in git: they hold game
+# data. When set, /static/vendor/slippilab/zips/ is served from this folder.
+SLIPPILAB_ZIPS_ROOT = env('SLIPPILAB_ZIPS_ROOT', default=os.path.join(BASE_DIR, 'media', 'slippilab-zips'))
+
+# --- Journey map (MapLibre + Protomaps) ---------------------------------------
+# MAP_FILES_ROOT holds self-hosted map data: a .pmtiles basemap plus the
+# Protomaps fonts/ and sprites/ folders. Served at MAP_FILES_URL (by nginx in
+# production; by a Range-capable Django view when DEBUG is on).
+MAP_FILES_ROOT = env('MAP_FILES_ROOT', default=os.path.join(BASE_DIR, 'media', 'maps'))
+MAP_FILES_URL = env('MAP_FILES_URL', default='/maps/')
+# File name of the basemap inside MAP_FILES_ROOT, e.g. us.pmtiles. Blank means
+# the built-in fallback basemap (state and county outlines, no downloads).
+MAP_PMTILES_FILE = env('MAP_PMTILES_FILE', default='')
