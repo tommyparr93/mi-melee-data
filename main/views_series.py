@@ -182,6 +182,8 @@ class SeriesDetailsForm(forms.ModelForm):
         labels = {'is_active': 'Still running', 'schedule_day': 'Day', 'start_time': 'Start time',
                   'schedule_notes': 'Notes', 'discord_url': 'Discord link', 'startgg_url': 'start.gg link',
                   'venue_name': 'Venue', 'venue_address': 'Address'}
+        help_texts = {'schedule_day': '', 'schedule_notes': 'Shown on the public series page.',
+                      'start_time': 'When bracket (or registration) starts.'}
         widgets = {
             'schedule_day': forms.Select(choices=[('', 'No fixed day')] + list(enumerate(S.WEEKDAYS))),
             'start_time': forms.TimeInput(attrs={'type': 'time'}, format='%H:%M'),
@@ -204,8 +206,9 @@ class SeriesDetailsForm(forms.ModelForm):
                 field.widget.attrs['class'] = 'form-control'
             else:
                 field.widget.attrs.setdefault('class', 'form-control')
+            value = self.initial.get(name)
             field.suggested = (not series.details_confirmed and name in GUESSED_FIELDS
-                               and self.initial.get(name) not in (None, '', False))
+                               and value is not None and value != '' and value is not False)
 
 
 def _manager_or_403(request, slug):

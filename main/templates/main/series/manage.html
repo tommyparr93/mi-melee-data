@@ -19,7 +19,6 @@
         {% endif %}
     </p>
 
-    {% for message in messages %}<div class="alert alert-{% if message.tags == 'error' %}danger{% else %}{{ message.tags|default:'info' }}{% endif %} py-2">{{ message }}</div>{% endfor %}
 
     <div class="row">
         <div class="{% if staff %}col-lg-8{% else %}col-12{% endif %}">
