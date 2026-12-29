@@ -1,7 +1,4 @@
-{% load ui %}<div class="stack">
-{% if show_elo %}<section class="card"><div class="ch"><h2>Elo over time</h2>{% if chart|length > 1 %}<span class="muted">◆ marks the hardest event wins</span>{% endif %}</div>
-{% if chart|length > 1 %}{{ chart|json_script:"elo-points" }}<div class="chartbox" data-chart="elo-points"></div><div class="year" data-year="elo-points"></div>{% else %}<p class="empty">Not enough rated events for a chart yet.</p>{% endif %}</section>{% endif %}
-<div class="{% if wins %}pair{% else %}stack{% endif %}">
-<section class="card runs{% if not show_elo %} noelo{% endif %}"><div class="ch"><h2>Latest results</h2></div>{% for run in runs %}{% include 'main/ui/_run.html' %}{% empty %}<p class="empty">No results yet.</p>{% endfor %}{% if total > runs|length %}<a class="showall" href="?tab=results" hx-get="{{ request.path }}?tab=results" hx-target="#pmain" hx-push-url="true">All {{ total }} events</a>{% endif %}</section>
-{% if wins %}<section class="card"><div class="ch"><h2>Best wins</h2></div>{% include 'main/ui/_wins.html' %}<a class="showall" href="?tab=wins" hx-get="{{ request.path }}?tab=wins" hx-target="#pmain" hx-push-url="true">More best wins</a></section>{% endif %}
-</div></div>
+{% comment %}The first thing people see: how they've been doing, and who they play most. Elo has its own tab.{% endcomment %}<div class="pair">
+<section class="card runs noelo"><div class="ch"><h2>Latest results</h2></div>{% for run in runs %}{% include 'main/ui/_run.html' with show_elo=False %}{% empty %}<p class="empty">No results yet.</p>{% endfor %}{% if total > runs|length %}<a class="showall" href="?tab=results" hx-get="{{ request.path }}?tab=results" hx-target="#pmain" hx-push-url="true">All {{ total }} events</a>{% endif %}</section>
+<section class="card h2h noelo mini"><div class="ch"><h2>Top head to head</h2><span class="muted">Most sets played</span></div>{% for o in opponents %}{% include 'main/ui/_opponent.html' with show_elo=False kept='' %}{% empty %}<p class="empty">No sets yet.</p>{% endfor %}{% if opponent_total > opponents|length %}<a class="showall" href="?tab=h2h" hx-get="{{ request.path }}?tab=h2h" hx-target="#pmain" hx-push-url="true">All {{ opponent_total }} opponents</a>{% endif %}</section>
+</div>

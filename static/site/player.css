@@ -3,13 +3,13 @@
   .pl { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 32px; align-items: start } #pmain { min-width: 0; overflow-anchor: none }
   .prof { position: sticky; top: calc(var(--top-h) + 20px); padding: 8px 0 0 4px } .prof-c { display: flex; align-items: flex-end; gap: 8px }
   .prof h1 { margin-top: 10px; overflow-wrap: anywhere } .prof .sub { margin: 4px 0 0 } .prof .line { margin: 6px 0 0 } .prof .line:empty { display: none }
-  .elo { margin-top: 14px; font-size: 38px; font-weight: 720; line-height: 1.1 } .elo small { font-size: 16px; font-weight: 500 }
+  .nums { display: flex; flex-wrap: wrap; gap: 14px 44px; margin: 0; padding: 4px 20px 18px } .nums dt { color: var(--muted); font-size: 14px } .nums dd { margin: 2px 0 0; font-size: 21px; font-weight: 650 } .nums dd > * { font-size: 16px } .chart-k { margin: 0; padding: 0 20px 6px; font-size: 14px }
   .prof dl { margin: 18px 0; border-top: 1px solid var(--field-line) } .prof dl > div { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 42px; padding: 6px 0; border-bottom: 1px solid var(--field-line) } .prof dt { color: var(--muted) } .prof dd { margin: 0; text-align: right; font-weight: 600 } .prof dd .muted { font-weight: 400 }
   .prof-l { display: flex; flex-wrap: wrap; gap: 8px } .fine2 { font-size: 14px }
 
   .tabs { position: sticky; top: var(--top-h); z-index: 12; display: flex; gap: 2px; margin-bottom: 20px; background: var(--bg); border-bottom: 1px solid var(--field-line); overflow-x: auto; scrollbar-width: none }
   .tabs a { padding: 14px 13px 12px; border-bottom: 2px solid transparent; color: var(--muted); font-weight: 550; white-space: nowrap } .tabs a:hover { color: var(--ink); text-decoration: none } .tabs a[aria-current] { color: var(--accent); border-color: var(--accent) } .tabs a:focus-visible { outline-offset: -2px }
-  .pair { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: var(--gap); align-items: start }
+  .pair { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: var(--gap); align-items: start }
   #pmain .card { overflow: clip }
   .ch { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 16px; min-height: 66px; padding: 14px 20px } .ch h2 { font-size: 21px } .ch .tools { margin-left: auto; gap: 10px } .ch .tools .field { max-width: 230px } .ch > .muted { display: inline-flex; align-items: center; gap: 10px }
   .note { max-width: none; margin: 0; padding: 14px 20px; border-top: 1px solid var(--line); color: var(--muted); font-size: .92em }
@@ -36,13 +36,20 @@
   .wl { display: block; height: 8px; border-radius: 99px; background: var(--sunk); overflow: hidden } .wl i { display: block; height: 100%; background: var(--accent) }
   .vs-set .set-opp a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .vs-set .set-opp small { white-space: nowrap }
 
+  /* the short list on the overview: opponent, sets, share won, arrow */
+  .noelo.mini .vs { grid-template-columns: minmax(0, 1fr) 62px 90px 12px; min-height: 64px } .mini .vs-l { display: none } .mini .run-sets { container-type: inline-size }
+  @container (max-width: 700px) {
+    .set { grid-template-columns: 26px minmax(0, 1fr) auto auto; gap: 2px 10px } .set-opp { grid-column: 2; grid-row: 1 } .set-round { grid-column: 2; grid-row: 2 } .set-score { grid-column: 3; grid-row: 1 } .set-delta { grid-column: 4; grid-row: 1 } .set-odds { grid-column: 3 / 5; grid-row: 2 } .set-links { grid-column: 2; grid-row: 3; text-align: left } .set-links:empty { display: none }
+    .vs-set .set-opp { display: block } .vs-set .set-opp a { white-space: normal } .vs-set .set-opp small { display: block }
+  }
+
   .win { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 11px 20px; border-top: 1px solid var(--line) } .win .delta { justify-self: end } .win small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .win .odds { text-align: right }
   .lt { width: 100%; border-collapse: collapse } .lt th { height: 42px; color: var(--muted); font-size: 14px; font-weight: 400; text-align: left } .lt td { height: 50px; border-top: 1px solid var(--line) } .lt td, .lt th { padding: 6px 12px } .lt :is(td, th):first-child { padding-left: 20px } .lt :is(td, th):last-child { padding-right: 20px } .lt .r { text-align: right; white-space: nowrap }
   .trio { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); border-top: 1px solid var(--line) } .trio > div { padding: 16px 20px } .trio h3 { margin-bottom: 8px } .g { display: grid; grid-template-columns: minmax(0, 1fr) 80px 64px; gap: 12px; align-items: center; min-height: 36px } .g > span:first-child { display: flex; align-items: center; gap: 8px } .g b { text-align: right; font-weight: 650 }
 
   @media (max-width: 1366px) { .pl { grid-template-columns: 240px minmax(0, 1fr); gap: 24px } .pair { grid-template-columns: minmax(0, 1fr) } .vs-l, .noelo .vs-l { display: none } .vs { grid-template-columns: minmax(0, 1fr) 62px 120px 80px 84px 12px } .noelo .vs { grid-template-columns: minmax(0, 1fr) 62px 120px 12px } }
   @media (max-width: 960px) {
-    .pl { grid-template-columns: minmax(0, 1fr) } .prof { position: relative; top: 0; padding: 0 } .prof .elo { position: absolute; right: 0; top: 0; margin: 0; font-size: 30px } .prof-c { min-height: 48px }
+    .pl { grid-template-columns: minmax(0, 1fr) } .prof { position: relative; top: 0; padding: 0 } .prof-c { min-height: 48px }
     .prof dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px } .prof dl > div { flex-wrap: wrap; gap: 0 10px } .fine2 { margin-bottom: 0 }
     .tabs { margin-inline: calc(var(--gap) * -1); padding-inline: var(--gap) }
     .ch, .note, .win, .year, .trio > div { padding-inline: 16px } .ch .tools { margin-left: 0 }
