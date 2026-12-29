@@ -1,0 +1,1 @@
+{% if pct is not None %}<span class="tri-r{% if best %} best{% endif %}"><b>{{ pct }}%</b> <small>{{ w }}–{{ l }}</small><span class="wl" aria-hidden="true"><i style="width:{{ pct }}%"></i></span></span>{% else %}<span class="muted">–</span>{% endif %}

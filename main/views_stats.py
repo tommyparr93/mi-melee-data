@@ -2,7 +2,7 @@
 
 The left side picks a stretch of time (a year or a season) and the tabs follow it. The numbers come from
 stats_book.py, elo_queries.py and game_stats.py; views_stats_tabs.py shapes them for each tab.
-Two-player head to head lives at /compare/.
+Two-player head to head lives at /compare/, three players in views_stats_trio.py.
 """
 from urllib.parse import urlencode
 
@@ -13,6 +13,7 @@ from . import stats_book, views_stats_elo, views_stats_stages, views_stats_tabs
 from .models import MICHIGAN_REGION_CODE, PRSeason
 from .site_settings import feature_enabled, feature_required
 from .views_compare import _address, _number
+from .views_stats_trio import trio
 
 TABS = (    # key, label, the switch it needs, what it shows
     ('records', 'Records', None, views_stats_tabs.records_tab),
@@ -37,6 +38,8 @@ def swapped(request, target):
 def stats(request):
     params = request.GET
     if params.get('tab') == 'h2h':
+        if params.get('p3'):
+            return trio(request)
         return redirect(_address(_number(params.get('p1')), _number(params.get('p2')), _number(params.get('season'))))
     tabs = {key: (label, show) for key, label, switch, show in TABS if not switch or feature_enabled(switch, request.user)}
     tab = params.get('tab') if params.get('tab') in tabs else 'records'      # also the old ?tab=general

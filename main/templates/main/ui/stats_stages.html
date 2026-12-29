@@ -12,5 +12,6 @@
 <div class="grid-b st-grid" tabindex="0" role="region" aria-label="Win rate of each character on each stage"><table class="gridt heat"><thead><tr><th scope="col"><span class="sr">Character</span></th>{% for s in legal %}<th scope="col" title="{{ s.name }}">{{ s.short_name|default:s.name }}</th>{% endfor %}</tr></thead>
 <tbody>{% for row in by_stage %}<tr><th scope="row"><span class="who">{% include 'main/ui/_char.html' with char=row.char %}<span class="nm">{{ row.char.name }}</span></span></th>{% for c in row.cells %}{% include 'main/ui/stats_cell.html' with against='on' %}{% endfor %}</tr>{% endfor %}</tbody></table></div></section>
 <section class="card pad"><h2>Stages picked</h2>
-{% for p in picks %}<div class="hb st-pk"><span>{{ p.stage.name|default:'Unknown' }}</span><i><u style="width:{{ p.width }}%"></u></i><b>{{ p.pct }}%<small>{{ p.games|commas }} game{{ p.games|pluralize }}</small></b></div>{% empty %}<p class="empty">No stages here yet.</p>{% endfor %}</section>
+{% for p in picks|slice:":6" %}{% include 'main/ui/stats_pick.html' %}{% empty %}<p class="empty">No stages here yet.</p>{% endfor %}
+{% if picks|length > 6 %}<div id="st-picks" hidden>{% for p in picks|slice:"6:" %}{% include 'main/ui/stats_pick.html' %}{% endfor %}</div><button type="button" class="showall in" data-expand aria-expanded="false" aria-controls="st-picks">All {{ picks|length }} stages</button>{% endif %}</section>
 </div>{% endif %}

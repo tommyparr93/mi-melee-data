@@ -4,19 +4,24 @@ The brief is `NEW_LOOK_PARTS.md`. Mockup: http://127.0.0.1:8010/blend/stats-list
 
 ## Exact next step
 
-Write `views_stats.py` (period, tabs), `stats.html`, `stats_records.html`, `stats.css`, `stats.js`: the frame and the Records tab.
+Build `/elo/?season=` and `?year=`: `elo_page` in `views_stats_elo.py`, `stats_elo_page.html`, and send `elo_list` in
+`views_rankings.py` there. Then `main/tests_new_stats.py`, the whole suite once, and a Playwright click test at 1440 and 390.
+
+Files: `views_stats.py` (page and tabs), `views_stats_tabs.py` (Records, The scene, Number one, Power ranking), `views_stats_elo.py`,
+`views_stats_stages.py`, `views_stats_trio.py`, `stats_book.py` (numbers), `ui/stats_*.html`, `site/stats.css`, `site/stats.js`.
+A tab named `x` uses `stats_x.html`.
 
 ## Checklist
 
 - [x] `main/stats_book.py`: records, scene, number one, cached by data version
-- [ ] Frame: years on the left, tabs, `views_stats.py`, `stats.html`, `stats.css`, `stats.js`
-- [ ] Tab Records (`?tab=records`, also the old `?tab=general`)
-- [ ] Tab The scene (`?tab=scene`)
-- [ ] Tab Number one (`?tab=one`)
-- [ ] Tab Power ranking (`?tab=pr`)
-- [ ] Tab Elo (`?tab=elo`)
-- [ ] Tab Characters and stages (`?tab=stages`)
-- [ ] Three-player head to head (`?tab=h2h&p3=`)
+- [x] Frame: years on the left, tabs, `views_stats.py`, `stats.html`, `stats.css`, `stats.js`
+- [x] Tab Records (`?tab=records`, also the old `?tab=general`)
+- [x] Tab The scene (`?tab=scene`)
+- [x] Tab Number one (`?tab=one`)
+- [x] Tab Power ranking (`?tab=pr`)
+- [x] Tab Elo (`?tab=elo`)
+- [x] Tab Characters and stages (`?tab=stages`)
+- [x] Three-player head to head (`?tab=h2h&p3=`)
 - [ ] `/elo/?season=` and `?year=`
 - [ ] Tests `main/tests_new_stats.py`, then the whole suite once
 - [ ] `tools/check_pages.py` at all widths; click every control at 1440 and 390; compare with the mockup
@@ -38,8 +43,16 @@ Write `views_stats.py` (period, tabs), `stats.html`, `stats_records.html`, `stat
 
 ## Decisions
 
-- Records follow `main/records.py`: DQs never count.
+- Records follow `main/records.py`: DQs never count. Every finished set counts, so totals are a little above the mockup's.
+- Record holders are Michigan players, as in the mockup. "Everyone" shows all players, as the old page did.
+- "Most sets played" was added to Records because the old page had it. "Strongest field" says "top-eight average", which is what it is.
+- Doubles nights imported like singles are left out of upsets.
+- A season wins when an old link gives both a season and a year.
+- Two players go to `/compare/`. Three keep the old address and get their own page.
+- "Tournaments per year" is the count beside each year on the left.
+- The spread of Elo uses 200-point bars, not 100, so every bar can carry its count on a phone.
 
 ## Left out, and why
 
-Nothing yet.
+- The season chart's switch from dates to one step per event: the new season page shows dates only, and this matches it.
+- Grouping records by "general" and "records": one tab holds both. The old addresses still open it.
