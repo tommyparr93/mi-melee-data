@@ -43,7 +43,7 @@ class SeasonTests(Base):
         response = self.page(f'/pr_season/{self.now.id}')
         self.assertContains(response, 'no ranking yet')
         self.assertContains(response, 'See the PR nominations')
-        self.assertContains(response, 'The latest one is')
+        self.assertContains(response, f'See <a href="/pr_season/{self.season.id}">')
         PRSeasonResult.objects.all().delete()
         self.assertContains(self.page(f'/pr_season/{self.season.id}'), 'no ranking</b>')
 
