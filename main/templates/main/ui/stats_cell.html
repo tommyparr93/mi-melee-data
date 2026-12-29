@@ -1,0 +1,1 @@
+<td class="{{ c.way }}"{% if c.shown is not None %} style="--p:{{ c.strength }}"{% endif %}{% if c.games %} title="{{ row.char.name }} {{ against }} {{ c.other.name }}: {{ c.wins }}–{{ c.losses }}"{% endif %}>{% if c.shown is not None %}<b>{{ c.shown }}%</b>{% endif %}{% if c.games %}<small>{{ c.games }}</small>{% endif %}</td>

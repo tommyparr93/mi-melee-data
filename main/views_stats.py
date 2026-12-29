@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 from django.shortcuts import redirect, render
 from django.utils.cache import patch_vary_headers
 
-from . import stats_book, views_stats_tabs
+from . import stats_book, views_stats_elo, views_stats_stages, views_stats_tabs
 from .models import MICHIGAN_REGION_CODE, PRSeason
 from .site_settings import feature_enabled, feature_required
 from .views_compare import _address, _number
@@ -19,6 +19,8 @@ TABS = (    # key, label, the switch it needs, what it shows
     ('scene', 'The scene', None, views_stats_tabs.scene_tab),
     ('one', 'Number one', 'elo_analytics', views_stats_tabs.one_tab),
     ('pr', 'Power ranking', None, views_stats_tabs.pr_tab),
+    ('elo', 'Elo', 'elo_analytics', views_stats_elo.elo_tab),
+    ('stages', 'Characters and stages', 'stage_analytics', views_stats_stages.stages_tab),
 )
 
 

@@ -1,0 +1,1 @@
+{% if char.icon_path %}<img class="char" src="{{ char.icon_path }}" alt="{{ char.name }}" title="{{ char.name }}" loading="lazy">{% else %}<span title="{{ char.name }}">{{ char.name|slice:":4" }}</span>{% endif %}

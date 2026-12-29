@@ -13,7 +13,7 @@ from .models import MICHIGAN_REGION_CODE, Character, Player, PRSeason, PRSeasonR
 from .records import counts
 from .templatetags.ui import show_name
 from .views_browse import _places
-from .views_rankings import _grid_sets
+from .views_rankings import _grid_sets, short_name
 
 TOWNS = 8       # in the list beside the map
 TOP_N, MIN_SETS = (10, 15, 20, 30), (5, 10, 20, 50)     # choices on the Power ranking tab, as on the old page
@@ -133,7 +133,7 @@ def rank_history():
                    .select_related('player', 'pr_season').order_by('pr_season__start_date', 'pr_season_id')):
         rank = elo.parse_rank(result.rank)
         if rank:
-            seasons[result.pr_season_id] = result.pr_season.name
+            seasons[result.pr_season_id] = short_name(result.pr_season)
             ranks[result.player][result.pr_season_id] = rank
     lines = [{'name': show_name(player), 'ranks': [found.get(season) for season in seasons]}
              for player, found in ranks.items() if len(found) > 1]
