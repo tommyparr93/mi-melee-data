@@ -179,6 +179,12 @@ class PlayerPageTests(NewLookBase):
         response = self.page('/player/1/?tab=h2h&vs=3', headers={'HX-Request': 'true'})
         self.assertEqual([r['id'] for r in response.context['rows']], [3, 2])
 
+    def test_names_link_to_their_page_and_the_bar_opens(self):
+        for tab, link in (('results', '/tournaments/102'), ('h2h', '/player/3/')):
+            response = self.page(f'/player/1/?tab={tab}')
+            self.assertContains(response, f'<a class="name" href="{link}">')
+            self.assertContains(response, 'class="hit" data-expand')
+
     def test_old_links_open_the_right_tab(self):
         for old, new in (('?tab=elo', 'overview'), ('?tab=tournaments', 'results'), ('?tab=replays', 'results'),
                          (f'?pr_season={self.season.id}', 'h2h'), ('?tab=nonsense', 'overview')):

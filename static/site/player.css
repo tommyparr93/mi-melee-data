@@ -26,7 +26,7 @@
   .run { position: relative; display: grid; grid-template-columns: 44px minmax(0, 1fr) 54px 56px 126px 84px 12px; gap: 14px; align-items: center; min-height: 64px; padding: 10px 20px; border-top: 1px solid var(--line) } .noelo .run { grid-template-columns: 44px minmax(0, 1fr) 54px 56px 12px } .run .art-s { width: 44px; height: 44px; border-radius: 10px; font-size: 13px }
   .run:hover { background: var(--hover) } .run:has([aria-expanded=true]) { background: var(--accent-soft) }
   .run::after { content: ""; grid-column: -2; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -2px } .run:has([aria-expanded=true])::after { rotate: 225deg; translate: 0 2px }
-  .run-n { min-width: 0 } .run-n .hit { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 } .run-n small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  .run-n { min-width: 0 } .run-n .name { display: block; width: fit-content; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 } .run-n small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
   .run-p, .run-w, .run-ft, .run-d { text-align: right; white-space: nowrap } .run-w, .run-ft { color: var(--muted) }
   .run-sets { border-bottom: 8px solid var(--sunk) }
 
@@ -51,7 +51,7 @@
     .ch .tools { width: 100% } .ch .tools .field { flex: 1 1 42%; min-width: 0; max-width: none } .ch .tools input.field { flex-basis: 100% } .hide-s { display: none } .lt td, .lt th { padding-inline: 8px }
     .run, .noelo .run { grid-template-columns: 44px minmax(0, 1fr) auto 12px; gap: 0 11px; padding: 10px 16px } .run > .art { grid-row: 1 / 3 } .run > .run-n { grid-row: 1 / 3; grid-column: 2 } .run > .run-p { grid-column: 3; grid-row: 1 } .run > .run-w { display: none } .run > .run-ft { display: none } .run > .run-d { grid-column: 3; grid-row: 2 } .run::after { grid-column: 4; grid-row: 1 / 3 }
     .noelo .run > .run-w { display: block; grid-column: 3; grid-row: 2 }
-    .run .hit { min-height: 26px } .vs.run, .noelo .vs.run { grid-template-columns: minmax(0, 1fr) auto 76px 12px } .vs.run > .run-n { grid-column: 1; grid-row: 1 } .vs.run::after { grid-column: -2; grid-row: 1 } .vs-b, .vs-e { display: none } .noelo .vs.run { grid-template-columns: minmax(0, 1fr) auto 12px } .vs-h { display: none }
+    .vs.run, .noelo .vs.run { grid-template-columns: minmax(0, 1fr) auto 76px 12px } .vs.run > .run-n { grid-column: 1; grid-row: 1 } .vs.run::after { grid-column: -2; grid-row: 1 } .vs-b, .vs-e { display: none } .noelo .vs.run { grid-template-columns: minmax(0, 1fr) auto 12px } .vs-h { display: none }
     .vs-set .set-opp { display: block } .vs-set .set-opp a { white-space: normal } .vs-set .set-opp small { display: block }
     .win small a { display: inline-block; padding-block: 6px } .vs .prtag { display: none }
   }
