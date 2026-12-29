@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 
 from django.core.cache import cache
 from django.core.paginator import Paginator
-from django.db.models import Avg, Count, F, Max, Min, Q
+from django.db.models import Avg, Count, Exists, F, Max, Min, OuterRef, Q
 from django.db.models.functions import Lower
 from django.shortcuts import get_object_or_404, render
 from django.utils.cache import patch_vary_headers
@@ -24,7 +24,7 @@ from .event_page import event_results
 from .models import (MICHIGAN_REGION_CODE, Character, Player, PlayerRating, PRSeason, ReplaySet, Tournament,
                      Set, TournamentResults, TournamentSeries)
 from .player_page import Career
-from .records import counts, is_dq
+from .records import counts
 from .series import sparkline_points, winners_for
 from .site_settings import feature_enabled
 
@@ -47,7 +47,9 @@ def _respond(request, part, page, context):
 
 # --- Players ----------------------------------------------------------------------
 
-PLAYED = {'30': 'Last 30 days', '90': 'Last 90 days', '365': 'Last year'}
+# When someone played. The list starts with the first; a season is 's' and its id. Old links say 365 for a year.
+START = '365'
+PLAYED = {START: 'Last year', '90': 'Last 90 days', '30': 'Last 30 days', 'any': 'Any time'}
 PLAYER_SORTS = {'elo': 'Highest Elo', 'trend': 'Most Elo gained, 90 days', 'last': 'Played most recently',
                 'sets': 'Most rated sets', 'name': 'Name'}
 
@@ -61,36 +63,54 @@ def _michigan_ranks():
     return {player_id: rank for rank, player_id in enumerate(ids, 1)}
 
 
+def _seasons():
+    """Power ranking seasons that have events here, newest first. National lists and the oldest ones have none."""
+    return PRSeason.objects.filter(Exists(Tournament.objects.filter(pr_season=OuterRef('pk')))).order_by('-start_date', '-id')
+
+
+def _who_played(played):
+    """Ids of everyone with a finished set in a season ('s12') or in the last so many days ('90'). DQs don't count."""
+    from .views import _data_version
+    today = datetime.date.today()
+    key = f'who-played:{_data_version()}:{today}:{played}'
+    found = cache.get(key)
+    if found is None:
+        when = ({'tournament__pr_season_id': int(played[1:])} if played[0] == 's' else
+                {'tournament__date__gte': today - datetime.timedelta(days=int(played))})
+        sets = (Set.objects.filter(winner_id__isnull=False, **when).exclude(player1_score=-1).exclude(player2_score=-1)
+                .values_list('player1_id', 'player2_id').distinct())
+        found = {pid for pair in sets for pid in pair if pid}
+        cache.set(key, found, 900)
+    return found
+
+
 def _table_facts(ids):
-    """{player id: {'wins', 'losses', 'home', 'spark'}} for the wide columns: their record, the series they
-    go to most, and their Elo after each of the last 14 events. The same rules as player_page.Career."""
+    """{player id: {'wins', 'losses', 'last', 'spark'}} for the wide columns: their record, the day they last
+    played, and their Elo after each of the last 14 events. The same rules as player_page.Career."""
     from .views import _data_version
     prefix = f'table-facts:{_data_version()}:'
     found = {pid: facts for pid in ids if (facts := cache.get(f'{prefix}{pid}'))}
     missing = set(ids) - set(found)
     if not missing:
         return found
-    raw = {pid: {'wins': 0, 'losses': 0, 'went': {}, 'elo': {}} for pid in missing}
-    for p1, p2, score1, score2, winner, event, series, slug, status, after1, after2 in (
+    raw = {pid: {'wins': 0, 'losses': 0, 'last': None, 'elo': {}} for pid in missing}
+    for p1, p2, score1, score2, winner, event, date, after1, after2 in (
             Set.objects.filter(Q(player1_id__in=missing) | Q(player2_id__in=missing), tournament__isnull=False)
             .order_by('tournament__date', 'tournament_id', 'id')
             .values_list('player1_id', 'player2_id', 'player1_score', 'player2_score', 'winner_id', 'tournament_id',
-                         'tournament__series__name', 'tournament__series__slug', 'tournament__series__status',
-                         'rating__player1_after', 'rating__player2_after')):
+                         'tournament__date', 'rating__player1_after', 'rating__player2_after')):
         for pid, after in ((p1, after1), (p2, after2)):
             if pid not in raw:
                 continue
             mine = raw[pid]
             if counts(score1, score2, winner, p1, p2):
                 mine['wins' if winner == pid else 'losses'] += 1
-            if status == 'confirmed' and not is_dq(score1, score2):
-                mine['went'].setdefault((series, slug), set()).add(event)
+                mine['last'] = date or mine['last']
             if after is not None:
                 mine['elo'][event] = after
     for pid, mine in raw.items():
-        home = min(mine['went'], key=lambda s: (-len(mine['went'][s]), s[0]), default=None)
         elos = list(mine['elo'].values())[-14:]
-        found[pid] = {'wins': mine['wins'], 'losses': mine['losses'], 'home': home,
+        found[pid] = {'wins': mine['wins'], 'losses': mine['losses'], 'last': mine['last'],
                       'spark': sparkline_points(elos, 90, 26) if len(elos) > 1 else ''}
         cache.set(f'{prefix}{pid}', found[pid], 900)
     return found
@@ -103,7 +123,9 @@ def players(request):
     query = (params.get('q') or '').strip()[:60]
     everyone = params.get('region') == 'all'
     char_id, played = _number(params.get('char')), params.get('played')
-    played = played if played in PLAYED else ''
+    seasons = list(_seasons())
+    whens = [*PLAYED.items(), *((f's{s.id}', s.name) for s in seasons)]
+    played = played if played in dict(whens) else START
     ranked = bool(params.get('ranked'))
     sorts = PLAYER_SORTS if show_elo else {'last': PLAYER_SORTS['last'], 'name': PLAYER_SORTS['name']}
     sort = params.get('sort') if params.get('sort') in sorts else next(iter(sorts))
@@ -115,8 +137,8 @@ def players(request):
         people = people.filter(Q(name__icontains=query))
     if char_id:
         people = people.filter(Q(main_char_id=char_id) | Q(secondary_char_id=char_id))
-    if played:
-        people = people.filter(rating__last_set_date__gte=today - datetime.timedelta(days=int(played)))
+    if played != 'any':
+        people = people.filter(id__in=_who_played(played))
     if ranked:
         from .templatetags.pr_badges import build_badge_map
         people = people.filter(id__in=[pid for pid, badge in build_badge_map().items() if badge['current']])
@@ -143,13 +165,16 @@ def players(request):
         player.rank, player.change = ranks.get(player.id), change.get(player.id)
         player.elo, player.facts = getattr(player, 'rating', None), facts[player.id]
 
-    kept = {'q': query, 'region': 'all' if everyone else '', 'char': char_id, 'played': played,
+    kept = {'q': query, 'region': 'all' if everyone else '', 'char': char_id, 'played': played if played != START else '',
             'ranked': 1 if ranked else '', 'sort': sort if sort != next(iter(sorts)) else ''}
+    # Nobody by that name here: say how many there are without the other filters.
+    elsewhere = Player.objects.filter(name__icontains=query).count() if query and not rows else 0
     return _respond(request, 'main/ui/_players_list.html', 'main/ui/players.html', {
-        'rows': rows, 'page': page, 'thing': 'player',
+        'rows': rows, 'page': page, 'thing': 'player', 'elsewhere': elsewhere,
+        'everyone_query': urlencode({'q': query, 'region': 'all', 'played': 'any'}),
         'total': page.paginator.count, 'show_elo': show_elo, 'query': query, 'everyone': everyone,
         'char_id': char_id, 'played': played, 'ranked': ranked, 'sort': sort, 'sorts': sorts.items(),
-        'played_options': PLAYED.items(), 'filtered': any(kept.values()),
+        'whens': whens[:len(PLAYED)], 'seasons': whens[len(PLAYED):], 'start': START, 'filtered': any(kept.values()),
         'characters': Character.objects.filter(icon_path__isnull=False).order_by('name'),
         'page_query': urlencode({k: v for k, v in kept.items() if v}),
     })
@@ -245,13 +270,15 @@ def events(request):
 
 
 def event_peek(request, pk):
-    """The panel beside the events list: the top three and the biggest upset."""
+    """The panel beside the events list: the top eight and the biggest upset."""
     event = get_object_or_404(Tournament.objects.select_related('series', 'pr_season'), pk=pk)
     places = dict(TournamentResults.objects.filter(tournament_id=pk).values_list('player_id', 'placement'))
     results = event_results(pk, places, feature_enabled('elo_page', request.user))
-    top = [row for row in results['rows'] if row['placement'] and row['placement'] <= 3]
+    top = [row for row in results['rows'] if row['placement'] and row['placement'] <= 8]
+    if len(top) > 10 or len({row['placement'] for row in top}) == 1 < len(top):
+        top = []        # sixteen people in "1st" says nothing
     return render(request, 'main/ui/_peek_event.html', {
-        'event': event, 'top': top if 0 < len(top) <= 4 else [],     # everyone in "1st" says nothing
+        'event': event, 'top': top,
         'count': event.entrant_count or len(results['rows']), 'upset': next(iter(results['upsets']), None)})
 
 

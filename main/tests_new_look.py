@@ -268,15 +268,15 @@ class ListPagesTests(NewLookBase):
         return [p.name for p in self.page(url, **kw).context['rows']]
 
     def test_players_start_in_michigan_and_can_show_everyone(self):
-        self.assertCountEqual(self.names('/player'), ['Ann', 'Ben <b>'])
-        self.assertCountEqual(self.names('/player?region=all'), ['Ann', 'Ben <b>', 'Cat', 'Dan'])
-        self.assertEqual(self.names('/player?region=all&q=ca'), ['Cat'])
+        self.assertCountEqual(self.names('/player?played=any'), ['Ann', 'Ben <b>'])
+        self.assertCountEqual(self.names('/player?region=all&played=any'), ['Ann', 'Ben <b>', 'Cat', 'Dan'])
+        self.assertEqual(self.names('/player?region=all&played=any&q=ca'), ['Cat'])
         self.assertContains(self.page('/player?q=nobody'), 'No players match')
         self.assertEqual(self.page('/player?sort=<x>&char=abc&page=999&played=5').context['sort'], 'elo')
 
     def test_players_without_elo_never_mention_it(self):
         elo.recompute_ratings()
-        self.assertContains(self.page('/player'), 'Elo is not the power ranking')
+        self.assertContains(self.page('/player'), 'Highest Elo')
         self.switches(elo_page='off')
         response = self.page('/player')
         self.assertNotContains(response, 'Elo')
@@ -316,7 +316,7 @@ class ListPagesTests(NewLookBase):
         self.place(self.two, ann=1, cat=2, ben=3)
         self.assertContains(self.page('/tournaments'), '<b>Ann</b>')
         panel = self.page('/tournaments/102/peek')
-        self.assertContains(panel, 'Top three')
+        self.assertContains(panel, 'Results')
         self.assertContains(panel, 'Ben &lt;b&gt;')
         self.assertEqual(self.client.get('/tournaments/999/peek').status_code, 404)
 
@@ -370,11 +370,11 @@ class ListPagesTests(NewLookBase):
         self.assertEqual(len(self.page('/tournaments/map?place=nowhere').context['rows']), 2)
 
     def test_players_table_uses_the_same_record_as_the_player_page(self):
-        facts = {p.id: p.facts for p in self.page('/player?region=all').context['rows']}
+        facts = {p.id: p.facts for p in self.page('/player?region=all&played=any').context['rows']}
         self.assertEqual((facts[1]['wins'], facts[1]['losses']), (2, 1))       # the DQ is not a win
         self.assertEqual((facts[2]['wins'], facts[2]['losses']), (0, 1))
-        self.assertEqual(facts[1]['home'], ('Lake Weekly', 'lake-weekly'))
-        self.assertEqual((facts[4]['wins'], facts[4]['home']), (0, None))
+        self.assertEqual((facts[1]['last'], facts[4]['last']), (datetime.date(2026, 8, 1), None))
+        self.assertEqual(facts[2]['last'], datetime.date(2026, 2, 1))          # nor a day they played
 
     def test_series_page_has_results_and_records(self):
         self.place(self.one, cat=1, ann=2, ben=3)
@@ -476,7 +476,7 @@ class RankingsTests(NewLookBase):
         away = PRSeason.objects.create(name='Ohio', start_date='2026-01-01')
         self.assertEqual(self.client.get(f'/pr_season/{away.id}').status_code, 404)
 
-    def test_shortlist_and_grid(self):
+    def test_nominations_and_grid(self):
         Player.objects.filter(id__in=[1, 3]).update(pr_eligible=True)
         Tournament.objects.filter(id=102).update(pr_season=self.now)
         response = self.page('/pr-eligible-players/?ordering=wr')
@@ -484,7 +484,7 @@ class RankingsTests(NewLookBase):
                          [('Ann', 1, 0), ('Cat', 0, 1)])        # Ben's DQ gives Ann nothing
         self.assertContains(self.page('/pr-table/'), '1–0')
         PRSeason.objects.update(is_active=False)
-        self.assertContains(self.page('/pr-table/'), 'Nobody is on the shortlist')
+        self.assertContains(self.page('/pr-table/'), 'Nobody is nominated')
         self.page('/pr-eligible-players/')
 
     def test_elo_list_moved_to_players(self):

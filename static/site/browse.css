@@ -1,20 +1,22 @@
 /* The lists: players, events, series. A list on the left, the picked row in a panel on the right. */
 @layer page {
   .page-t { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; margin: 8px 0 22px } .page-t .end { margin-left: auto }
-  .beside { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 28px; align-items: start } .beside > .card { overflow: clip }
-  .filters { padding: 18px 20px 6px; gap: 10px } .filters .field { background: var(--bg); width: auto; flex: 1 1 150px; min-width: 0; max-width: 240px } .filters input.field { flex: 1 1 190px } .filters .btn-f { display: none }
+  .beside { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 28px; align-items: start } .beside > .card:not(.peek) { overflow: visible } .beside :is(.tray, .showall) { border-radius: 0 0 var(--r) var(--r) } #list > .who:last-child { border-radius: 0 0 var(--r) var(--r) }
+  .filters { padding: 18px 20px 6px; gap: 10px } .filters .field { background: var(--bg); width: auto; flex: 1 1 150px; min-width: 0; max-width: 240px } .filters input.field { flex: 1 1 190px }
+  /* "More filters" opens under its button, or under the whole row of filters where that would not fit */
+  .filters { position: relative } .filters .more-f .field { flex: none; width: 100%; max-width: none } .filters .more-f > .menu { left: auto; right: 0 }
 
   .bar { position: relative } .bar:hover { background: var(--hover) } @media (min-width: 1181px) { .bar[data-on] { background: var(--accent-soft) } .bar[data-on] .prtag { background: var(--card) } }
   .bar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
 
   /* the players table: columns drop out as the card gets narrower */
-  .pl-h .end { margin-left: 0; padding-top: 10px } .pl-h .pl-note { margin-left: auto; padding-top: 10px } .beside.table { grid-template-columns: minmax(0, 1fr) 420px; gap: var(--gap) } .beside.table > section { container-type: inline-size } .beside.table.shut { grid-template-columns: minmax(0, 1fr) } .beside.shut .peek { display: none }
+  .pl-h .end { margin-left: 0; padding-top: 10px } .beside.table { grid-template-columns: minmax(0, 1fr) 420px; gap: var(--gap) } .beside.table > section { container-type: inline-size } .beside.table.shut { grid-template-columns: minmax(0, 1fr) } .beside.shut .peek { display: none }
   .table .filters { padding-bottom: 18px; border-bottom: 1px solid var(--line) } .table .filters select.field { flex: 0 1 auto; field-sizing: content } .table .filters input.field { flex: 1 1 150px }
-  .who { --cols: 26px 36px minmax(0, 1fr) 52px 74px 84px 130px 142px 104px; display: grid; grid-template-columns: var(--cols); gap: 12px; align-items: center; min-height: 52px; padding: 4px 22px 4px 14px; border-top: 1px solid var(--line) } .who.noelo { --cols: 26px 0 minmax(0, 1fr) 84px 130px 142px 104px } .who-h { min-height: 44px; border-top: 0; color: var(--muted); font-size: 14px }
-  .who-n { display: flex; align-items: center; gap: 8px; min-width: 0 } .who-n small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .who-l { white-space: nowrap } .w-spark { display: none } .w-spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.6 } .w-home { min-width: 0 } .w-home .name { display: block; width: fit-content; max-width: 100%; color: var(--muted); font-weight: 400 } .w-pr { white-space: nowrap }
+  .who { --cols: 26px 36px minmax(0, 1fr) 52px 74px 84px 142px 104px; display: grid; grid-template-columns: var(--cols); gap: 14px; align-items: center; min-height: 56px; padding: 4px 22px 4px 14px; border-top: 1px solid var(--line) } .who.noelo { --cols: 26px 0 minmax(0, 1fr) 84px 142px 104px } .who-h { min-height: 44px; border-top: 0; color: var(--muted); font-size: 14px }
+  .who-n { display: flex; align-items: center; gap: 8px; min-width: 0 } .who-n small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .who-l { white-space: nowrap } .w-spark { display: none } .w-spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.6 } .w-pr { white-space: nowrap }
   .w-pick label { position: relative; z-index: 1; display: grid; place-items: center; width: 40px; height: 44px; margin: 0 -7px; cursor: pointer } .w-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer }
-  @container (min-width: 1080px) { .who { --cols: 26px 36px minmax(0, 1.3fr) 56px 78px 96px 88px minmax(0, 1fr) 150px 108px; gap: 16px } .who.noelo { --cols: 26px 0 minmax(0, 1.3fr) 88px minmax(0, 1fr) 150px 108px } .w-spark { display: block } }
-  @container (max-width: 920px) { .who { --cols: 26px 36px minmax(0, 1fr) 52px 74px 84px 142px 104px } .who.noelo { --cols: 26px 0 minmax(0, 1fr) 84px 142px 104px } .w-home { display: none } }
+  @container (min-width: 1080px) { .who { --cols: 26px 36px minmax(0, 1fr) 56px 78px 96px 88px 150px 108px; gap: 24px } .who.noelo { --cols: 26px 0 minmax(0, 1fr) 88px 150px 108px } .w-spark { display: block } }
+  @container (min-width: 920px) and (max-width: 1079px) { .who { gap: 20px } }
   @container (max-width: 800px) { .who { --cols: 26px 36px minmax(0, 1fr) 52px 74px 142px } .who.noelo { --cols: 26px 0 minmax(0, 1fr) 142px 104px } .w-sets, .who:not(.noelo) .who-l { display: none } }
   .tray { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 12px 22px; background: var(--card); border-top: 1px solid var(--field-line) } .tray[hidden] { display: none } .shut-b { width: 40px; height: 40px; margin: -6px -10px 0 0; align-self: flex-start; border: 0; border-radius: var(--r-s); background: none; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer } .shut-b:hover { background: var(--hover); color: var(--ink) }
 
@@ -41,7 +43,7 @@
     .series { display: flex; flex-direction: column; align-items: stretch } .series .detail { display: contents } .series .open-h { order: 0 } .series .pics { order: 1; display: block } .series .detail > :not(.open-h) { order: 2 } .series .pics:not(.all) .late { display: none } .series .pics:not(.all) [data-all] { display: flex } .att-c { padding: 18px } .att { gap: 1px } .att.few { gap: 6px } .att.many { gap: 0 } .att i span { font-size: 13px } .line2:first-child .player { font-size: 20px }
   }
   @media (max-width: 700px) {
-    .filters .field, .table .filters select.field { flex: 1 1 42%; max-width: none } .filters .btn-f { display: inline-flex } .filters input.field { flex: 1 1 150px } .filters.shut > :is(select, .check) { display: none }
-    .who, .who.noelo { --cols: 30px minmax(0, 1fr) auto; gap: 10px; padding: 4px 16px 4px 8px } .who.noelo { --cols: 0 minmax(0, 1fr) auto } .w-pick, .w-sets, .w-home, .who .who-l, .who-d, .who-h, .tray { display: none } .who-n { flex-wrap: wrap; gap: 0 8px } .who-n .name { max-width: calc(100% - 32px) } .w-pr { grid-column: 2 / -1; margin: -8px 0 6px 32px } .w-pr:empty { display: none } .pl-h .pl-note { margin-left: 0; padding-top: 0 }
+    .table .filters :is(select.field, .more-f) { flex: 1 1 42%; max-width: none } .table .filters input.field { flex: 1 1 100%; max-width: none } .table .filters .more-f { position: static } .table .filters .more-f > .menu { right: 16px; top: calc(100% - 6px) }
+    .who, .who.noelo { --cols: 30px minmax(0, 1fr) auto; gap: 10px; padding: 4px 16px 4px 8px } .who.noelo { --cols: 0 minmax(0, 1fr) auto } .w-pick, .w-sets, .who .who-l, .who-d, .who-h, .tray { display: none } .who-n { flex-wrap: wrap; gap: 0 8px } .who-n .name { max-width: calc(100% - 32px) } .w-pr { grid-column: 2 / -1; margin: -8px 0 6px 32px } .w-pr:empty { display: none }
   }
 }

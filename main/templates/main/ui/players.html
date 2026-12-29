@@ -5,17 +5,18 @@
 {% block preview_text %}Michigan Melee players: results{% if show_elo %}, power ranking and Elo{% else %} and power ranking{% endif %}.{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% asset 'site/player.css' %}"><link rel="stylesheet" href="{% asset 'site/browse.css' %}"><script src="{% asset 'site/chart.js' %}" defer></script>{% endblock %}
 {% block content %}
-<header class="page-t pl-h"><h1>Players</h1>{% include 'main/ui/_count.html' %}{% if show_elo %}<span class="muted pl-note">Elo is not the power ranking. <a href="{% url 'how_elo_works' %}">How Elo works</a></span>{% endif %}</header>
+<header class="page-t pl-h"><h1>Players</h1>{% include 'main/ui/_count.html' %}</header>
 <div class="beside table">
 <section class="card" aria-label="Players">
   <form class="tools filters" data-filters action="{{ request.path }}" hx-get="{{ request.path }}" hx-target="#list" hx-push-url="true" hx-trigger="change, submit, input delay:250ms from:#f-q" hx-sync="this:replace">
     <input class="field" type="search" name="q" id="f-q" value="{{ query }}" placeholder="Filter by name" aria-label="Filter by name" autocomplete="off">
-    <button type="button" class="btn btn-f" aria-expanded="false">Filters</button>
     <select class="field" name="region" aria-label="Where from"><option value="">Michigan</option><option value="all"{% if everyone %} selected{% endif %}>Everyone</option></select>
-    <select class="field" name="char" aria-label="Character"><option value="">Any character</option>{% for c in characters %}<option value="{{ c.id }}"{% if c.id == char_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
-    <select class="field" name="played" aria-label="Last played"><option value="">Played any time</option>{% for key, label in played_options %}<option value="{{ key }}"{% if key == played %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <select class="field" name="played" aria-label="When they played">{% for key, label in whens %}<option value="{% if key != start %}{{ key }}{% endif %}"{% if key == played %} selected{% endif %}>{{ label }}</option>{% endfor %}{% if seasons %}<optgroup label="Season">{% for key, label in seasons %}<option value="{{ key }}"{% if key == played %} selected{% endif %}>{{ label }}</option>{% endfor %}</optgroup>{% endif %}</select>
     <select class="field" name="sort" aria-label="Order">{% for key, label in sorts %}<option value="{% if not forloop.first %}{{ key }}{% endif %}"{% if key == sort %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-    <label class="check"><input type="checkbox" name="ranked" value="1"{% if ranked %} checked{% endif %}> Power ranked</label>
+    <details class="more more-f"><summary>More filters</summary><div class="menu">
+      <select class="field" name="char" aria-label="Character"><option value="">Any character</option>{% for c in characters %}<option value="{{ c.id }}"{% if c.id == char_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+      <label class="check"><input type="checkbox" name="ranked" value="1"{% if ranked %} checked{% endif %}> Power ranked</label>
+    </div></details>
     <noscript><button class="btn">Show</button></noscript>
   </form>
   <div id="list">{% include 'main/ui/_players_list.html' %}</div>
