@@ -95,7 +95,7 @@
     .opt > .menu { max-height: 60vh } .now summary, .now-f a { display: list-item; min-height: 44px } .now-f a { display: inline }
   }
   @media (max-width: 700px) {
-    .ms { grid-template-columns: minmax(0, 1fr) } .who dl { column-gap: 18px; font-size: 14px } .jr-play { width: 52px } .jr-bar { gap: 6px } .jr-count { min-width: 0 } .jr-track { margin-left: 0 } .jr-toast { top: 118px }
+    .ms { grid-template-columns: minmax(0, 1fr) } .who dl { column-gap: 18px; font-size: 14px } .jr-play { width: 52px } .jr-bar { gap: 6px } .jr-count { min-width: 0 } .who dd small { display: block } .jr-track { margin-left: 0 } .jr-toast { top: 118px }
     .trip { gap: 10px; min-height: 60px; padding-inline: 14px } .towns .hide-s { display: none } .towns button { min-height: 42px } .start { margin: 10px auto; padding: 30px 18px } .here { grid-template-columns: minmax(0, 1fr) auto } .here span:first-child { display: none } .now-f { gap: 10px 24px }
   }
 }
