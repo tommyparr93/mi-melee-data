@@ -1,0 +1,15 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% comment %}
+The account pages on the new look. They fill the same blocks as in the old look (see
+account/site_base.html, which picks one of the two), and account.css dresses their class names.
+{% endcomment %}
+{% block title %}{% block head_title %}Account{% endblock %} | MI Melee Stats{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/account.css' %}">{% block account_head %}{% endblock %}{% endblock %}
+{% block content %}
+<div class="acct-page {% block card_width %}narrow{% endblock %}">
+  {% if user.is_authenticated %}{% block account_nav %}{% endblock %}{% endif %}
+  {% block beside %}{% endblock %}
+  <div class="card acct-card">{% block card %}{% endblock %}</div>
+  {% block below_card %}{% endblock %}
+</div>
+{% endblock %}

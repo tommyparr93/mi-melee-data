@@ -1,11 +1,11 @@
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
-from . import search, views, views_agent, views_browse, views_compare, views_event, views_player, views_rankings, views_site
+from . import search, views, views_agent, views_browse, views_compare, views_event, views_home, views_player, views_rankings, views_site
 from .look import by_look, new_look_only, set_look
 from .views import PrEligiblePlayerListView, PRSeasonListView, PRSeasonCreateView, PRSeasonAdminDetailView, PRSeasonUpdateView, HomeView
 
 urlpatterns = [
-    path('', HomeView.as_view(), name='home'),
+    path('', by_look(new=views_home.home, old=HomeView.as_view()), name='home'),
     path('search/', by_look(new=search.search, old=views.GlobalSearchView.as_view()), name='global_search'),
     # path('<int:pk>/', player_detail, name='player_detail'),
     path('player', by_look(new=views_browse.players, old=views.PlayerListView.as_view()), name='players'),

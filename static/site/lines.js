@@ -29,7 +29,7 @@
       for (; +mark <= to; mark.setMonth(mark.getMonth() + (long ? 12 * Math.ceil(every / 12) : every))) if (x(+mark) > left + 14 && x(+mark) < w - right - 14) grid += `<text x="${x(+mark)}" y="${h - 8}" text-anchor="middle">${long ? mark.getFullYear() : mark.toLocaleDateString('en-US', { month: 'short' })}</text>`;
       const path = l => l.points.map((p, i) => `${i ? 'L' : 'M'}${x(p[0]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join('');
       const words = pair ? lines.map(l => `${l.name} now ${l.points.at(-1)[1]}`).join(', ') : `${lines.length} players`;
-      box.innerHTML = `<svg class="chart many" width="${w}" height="${h}" tabindex="0" role="img" aria-label="Elo over time. ${esc(words)}. Arrow keys step through the dates.">${grid}${lines.map((l, i) => `<path class="ln${pair && i ? ' b' : ''}" d="${path(l)}"/>`).join('')}<g class="cur" visibility="hidden"><line y1="${top}" y2="${h - bottom}"/></g></svg><div class="tip" role="status" hidden></div>`;
+      box.innerHTML = `<svg class="chart many" width="${w}" height="${h}" tabindex="0" role="img" aria-label="Elo over time. ${esc(words)}. Arrow keys step through the dates.">${grid}${lines.map((l, i) => `<path class="ln${pair ? (i ? ' b' : ' on') : ''}" d="${path(l)}"/>`).join('')}<g class="cur" visibility="hidden"><line y1="${top}" y2="${h - bottom}"/></g></svg><div class="tip" role="status" hidden></div>`;
       const svg = box.firstElementChild, cursor = svg.querySelector('.cur'), tip = box.lastElementChild, paths = [...svg.querySelectorAll('.ln')];
       const light = i => { lit = i; if (pair) return; paths.forEach((p, n) => p.classList.toggle('on', n === i)); cursor.before(paths[i]); if (pick) pick.value = i; };
       light(lit);

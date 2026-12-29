@@ -14,7 +14,7 @@
 
   .page-t { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; margin: 8px 0 12px } .lead-p { margin-bottom: 20px; font-size: 18px }
   .short .player { vertical-align: middle } .short td:first-child { overflow-wrap: anywhere }
-  .grid-b { overflow: auto; max-height: calc(100vh - var(--top-h) - 40px) } .gridt { border-collapse: separate; border-spacing: 0 } .gridt th, .gridt td { height: 44px; min-width: 62px; padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap }
+  .grid-b { overflow: auto; max-height: calc(100vh - var(--top-h) - 40px) } .gridt { min-width: 100%; border-collapse: separate; border-spacing: 0 } .gridt th, .gridt td { height: 44px; min-width: 62px; padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap }
   .gridt thead th { position: sticky; top: 0; z-index: 2; height: 130px; padding: 0 0 10px; background: var(--card); vertical-align: bottom } .gridt thead span:not(.sr) { display: inline-block; max-height: 118px; overflow: hidden; writing-mode: vertical-rl; rotate: 180deg; font-weight: 600; text-overflow: ellipsis }
   .gridt tbody th { position: sticky; left: 0; z-index: 1; padding-left: 20px; background: var(--card); text-align: left } .gridt tbody .player { max-width: 170px; min-height: 40px } .gridt thead th:first-child { left: 0; z-index: 3 } .gridt td.up { background: var(--up-soft) } .gridt td.down { background: var(--down-soft) } .gridt .same { background: var(--sunk) }
 
@@ -26,6 +26,7 @@
     .podium3 { grid-template-columns: minmax(0, 1fr); gap: 12px } .pod { padding: 16px 18px } .lead, .lead-p { font-size: 17px }
     .rr { grid-template-columns: 28px 56px minmax(0, 1fr) auto; gap: 0 12px; padding: 9px 16px } .rr > .rr-n, .rr > .tile { grid-row: 1 / 3 } .rr > b { grid-column: 3; align-self: end } .rr > .rr-m { grid-column: 3; grid-row: 2; align-self: start; text-align: left; font-size: 15px } .rr > .rr-e { grid-column: 4; grid-row: 1; align-self: end } .rr > .rr-s { grid-column: 4; grid-row: 2; align-self: start; font-size: 15px } .rr > .rr-w, .rr-h { display: none }
     .rr.live { grid-template-columns: 28px 56px minmax(0, 1fr) auto } .rr.live > b { grid-row: 1 / 3; align-self: center } .rr.live > :nth-child(4) { grid-column: 4; grid-row: 2 }
+    .short :is(td, th) { padding-inline: 5px } .short :is(td, th):first-child { padding-left: 16px } .short :is(td, th):last-child { padding-right: 16px } .short .player { max-width: 38vw }
     .gridt tbody .player { max-width: 104px } .gridt tbody th { padding-left: 14px }
   }
 }

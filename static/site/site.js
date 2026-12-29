@@ -76,6 +76,14 @@
     button.addEventListener('click', () => shut(!form.classList.contains('shut')));
   });
 
+  /* Password boxes get a Show button. */
+  $$('.acct-card input[type=password]').forEach(box => {
+    const wrap = document.createElement('div'), button = document.createElement('button');
+    wrap.className = 'pw'; button.type = 'button'; button.textContent = 'Show'; button.setAttribute('aria-label', 'Show the password');
+    box.replaceWith(wrap); wrap.append(box, button);
+    button.addEventListener('click', () => { const hidden = box.type === 'password'; box.type = hidden ? 'text' : 'password'; button.textContent = hidden ? 'Hide' : 'Show'; button.setAttribute('aria-label', hidden ? 'Hide the password' : 'Show the password'); });
+  });
+
   /* A select that goes to the picked page. */
   $$('form[data-go] select').forEach(box => box.addEventListener('change', () => { location.href = box.value; }));
 

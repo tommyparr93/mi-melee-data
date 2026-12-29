@@ -1,7 +1,8 @@
 {% extends 'account/site_base.html' %}
 {% block head_title %}Log in{% endblock %}
+{% block beside %}<div class="acct-side"><h1>Log in</h1><p>For organizers and site staff.</p><p class="muted">Accounts are made by the site’s staff. You don’t need one to look around.</p></div>{% endblock %}
 {% block card %}
-<h1>Log in</h1>
+{% if not new_look %}<h1>Log in</h1>{% endif %}
 {% if user.is_authenticated %}
   <div class="alert alert-info py-2">You are logged in as <strong>{{ user.username }}</strong>. Logging in here switches account.</div>
 {% endif %}
@@ -11,5 +12,5 @@
   {{ redirect_field }}
   <button type="submit" class="btn btn-primary w-100">Log in</button>
 </form>
-<p class="mt-3 mb-0 small">Accounts are made by the site's staff.</p>
+{% if not new_look %}<p class="mt-3 mb-0 small">Accounts are made by the site's staff.</p>{% endif %}
 {% endblock %}
