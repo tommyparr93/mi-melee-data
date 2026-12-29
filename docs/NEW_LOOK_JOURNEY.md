@@ -3,7 +3,7 @@
 Job: `NEW_LOOK_PARTS.md`, "Journey". Mockup: `design/blend/journey-list.html`.
 
 ## Next step
-Write `views_journey_page.py` (page, player search, JSON), then `journey_page.html`, `journey.css`, `journey.js`.
+Server, templates and `journey.css` exist. Write `static/site/journey.js` (imports the engine, fills the ids in `journey_page.html`).
 
 ## Checklist
 - [ ] server: page, `/journey/trips/` (JSON), `/journey/players/` (search box), switches
