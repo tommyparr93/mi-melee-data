@@ -3,13 +3,20 @@ year and its numbers) and returns what its template needs. `own` holds the tab's
 import calendar
 import datetime
 import math
+from collections import defaultdict
 
-from . import stats_book
+from django.db.models.functions import Lower
+
+from . import elo, stats_book
 from .event_page import ordinal
-from .models import Character, Player, Tournament, TournamentSeries
+from .models import MICHIGAN_REGION_CODE, Character, Player, PRSeason, PRSeasonResult, Tournament, TournamentSeries
+from .records import counts
+from .templatetags.ui import show_name
 from .views_browse import _places
+from .views_rankings import _grid_sets
 
 TOWNS = 8       # in the list beside the map
+TOP_N, MIN_SETS = (10, 15, 20, 30), (5, 10, 20, 50)     # choices on the Power ranking tab, as on the old page
 
 
 def with_names(records):
@@ -111,3 +118,60 @@ def one_tab(request, page):
                       to=reign['to'], now=reign['to'] == newest)
         reign.update(shade=holder['shade'], wide=reign['days'] > total * .09, now=reign['to'] == newest)
     return {'reigns': reigns, 'holders': sorted(holders.values(), key=lambda holder: -holder['days'])}
+
+
+def picked(request, name, choices, usual):
+    """One of the choices from the address, or the usual one."""
+    value = request.GET.get(name) or ''
+    return int(value) if value.isdigit() and int(value) in choices else usual
+
+
+def rank_history():
+    """Every numbered Michigan ranking, oldest season first, for players ranked at least twice."""
+    seasons, ranks = {}, defaultdict(dict)
+    for result in (PRSeasonResult.objects.filter(pr_season__region_code=MICHIGAN_REGION_CODE)
+                   .select_related('player', 'pr_season').order_by('pr_season__start_date', 'pr_season_id')):
+        rank = elo.parse_rank(result.rank)
+        if rank:
+            seasons[result.pr_season_id] = result.pr_season.name
+            ranks[result.player][result.pr_season_id] = rank
+    lines = [{'name': show_name(player), 'ranks': [found.get(season) for season in seasons]}
+             for player, found in ranks.items() if len(found) > 1]
+    lines.sort(key=lambda line: (line['ranks'][-1] or 999, min(r for r in line['ranks'] if r)))
+    return {'seasons': list(seasons.values()), 'lines': lines}
+
+
+def pr_grid(season):
+    """Every player up for the ranking against every other, this season's PR sets."""
+    players = list(Player.objects.filter(pr_eligible=True).order_by(Lower('name'))) if season else []
+    won = defaultdict(int)
+    if players:
+        for p1, p2, s1, s2, winner in _grid_sets(season, {p.id for p in players}).values_list(
+                'player1_id', 'player2_id', 'player1_score', 'player2_score', 'winner_id'):
+            if counts(s1, s2, winner, p1, p2):
+                won[winner, p2 if winner == p1 else p1] += 1
+    table = []
+    for row in players:
+        cells = [{'other': other, 'same': row == other, 'wins': won[row.id, other.id], 'losses': won[other.id, row.id]}
+                 for other in players]
+        table.append({'player': row, 'cells': cells, 'wins': sum(cell['wins'] for cell in cells)})
+    return players, table
+
+
+def pr_tab(request, page):
+    """The numbers behind the power ranking."""
+    top_n, min_sets = picked(request, 'top_n', TOP_N, 15), picked(request, 'min_sets', MIN_SETS, 10)
+    totals = page['numbers']['totals']
+    best = sorted(((round(100 * won / n, 1), n, player) for player, (won, n, _) in totals.items() if n >= min_sets),
+                  reverse=True)[:top_n]
+    busy = sorted(((events, n, player) for player, (_, n, events) in totals.items()), reverse=True)[:top_n]
+    people = Player.objects.select_related('main_char').in_bulk({row[2] for row in best + busy})
+    most = busy[0][0] if busy else 0
+    grid_season = page['season'] or PRSeason.objects.filter(is_active=True).first()
+    players, table = pr_grid(grid_season)
+    return {
+        'best': [{'player': people[player], 'value': rate, 'width': rate, 'n': n} for rate, n, player in best if player in people],
+        'busy': [{'player': people[player], 'value': n, 'width': share(n, most)} for n, _, player in busy if player in people],
+        'top_n': top_n, 'min_sets': min_sets, 'top_choices': TOP_N, 'set_choices': MIN_SETS, 'ranks': rank_history(),
+        'grid_season': grid_season, 'grid_players': players, 'grid': table,
+        'own': {'top_n': top_n if top_n != 15 else None, 'min_sets': min_sets if min_sets != 10 else None}}

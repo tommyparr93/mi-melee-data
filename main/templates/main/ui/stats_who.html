@@ -1,0 +1,1 @@
+{% load ui %}<span class="who">{% include 'main/ui/_char.html' with char=player.main_char %}<a class="name" href="{% url 'player_detail' player.id %}">{{ player|show_name }}</a></span>

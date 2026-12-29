@@ -18,6 +18,7 @@ TABS = (    # key, label, the switch it needs, what it shows
     ('records', 'Records', None, views_stats_tabs.records_tab),
     ('scene', 'The scene', None, views_stats_tabs.scene_tab),
     ('one', 'Number one', 'elo_analytics', views_stats_tabs.one_tab),
+    ('pr', 'Power ranking', None, views_stats_tabs.pr_tab),
 )
 
 

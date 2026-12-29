@@ -1,6 +1,7 @@
 """The numbers on the Stats page: the record book, the scene and who was number one by Elo.
 
-    numbers(season=None, year=None)   {'book': {'mi': [...], 'all': [...]}, 'scene': {...}}
+    numbers(season=None, year=None)   {'book': {'mi': [...], 'all': [...]}, 'scene': {...},
+                                       'totals': {Michigan player: (sets won, sets, events)}}
     new_players()                     first-time players each year, and how many came back
     reigns()                          who had the highest Elo in Michigan, day by day
 
@@ -105,7 +106,7 @@ class Tally:
     def __init__(self, season=None, year=None):
         self.rated = rated_before(season, year)
         self.streak, self.best_streak = {}, {}          # player: (sets, first day, last day)
-        self.sets, self.events = Counter(), Counter()
+        self.sets, self.won, self.events = Counter(), Counter(), Counter()
         self.months, self.regulars = Counter(), Counter()   # (player, year, month), (player, series)
         self.cities = defaultdict(set)
         self.last_game = defaultdict(lambda: [0, 0])    # sets that went to the final game: won, lost
@@ -134,6 +135,7 @@ class Tally:
             self.sets[player] += 1
             if player not in here:      # wins, losses, wins in losers, Elo before, Elo after, rated sets before today
                 here[player] = [0, 0, 0, None, None, self.rated[player]]
+        self.won[winner] += 1
         here[winner][0] += 1
         here[loser][1] += 1
         if name.startswith('Losers'):
@@ -342,7 +344,8 @@ def numbers(season=None, year=None):
         people = set(Player.objects.filter(region_code=MICHIGAN_REGION_CODE).values_list('id', flat=True))
         full = not season and not year
         return {'book': {'mi': book(tally, titles, people, full), 'all': book(tally, titles, None, full)},
-                'scene': scene(tally, season, year)}
+                'scene': scene(tally, season, year),
+                'totals': {player: (tally.won[player], n, tally.events[player]) for player, n in tally.sets.items() if player in people}}
     return kept(f'numbers:{season or ""}:{"" if season else year or ""}', work)
 
 
