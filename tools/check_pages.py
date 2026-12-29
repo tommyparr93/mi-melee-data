@@ -69,7 +69,9 @@ async def one(browser, gate, path, width, tries=3):
         try:
             await page.goto(o.base + path, timeout=30000)
             for selector in o.click:
-                await page.locator(selector).first.click(timeout=4000)
+                spot = page.locator(selector).first     # near the right edge: in the middle, a long name link can be on top
+                box = await spot.bounding_box()
+                await spot.click(timeout=4000, position={"x": box["width"] - 8, "y": box["height"] / 2})
                 await page.wait_for_timeout(500)
             await page.wait_for_timeout(200)
             bad += await page.evaluate(PROBE)
