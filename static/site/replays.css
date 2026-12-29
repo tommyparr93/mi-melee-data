@@ -4,6 +4,7 @@
   .beside { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: var(--gap); align-items: start } .beside.shut { grid-template-columns: minmax(0, 1fr) } .beside.shut .peek { display: none }
   .rl { container-type: inline-size }     /* no overflow: clip here, or the More filters menu is cut off */
   .rl > .filters { padding: 16px; gap: 10px; border-bottom: 1px solid var(--line) } .rl > .filters > .field { background: var(--bg); flex: 0 1 auto; width: auto; min-width: 0; max-width: 168px; padding-inline: 14px 4px } .rl > .filters > input.field { flex: 1 1 140px; max-width: 300px } .filters .btn-f { display: none }
+  .rl .more-f:not([open]) > .menu { display: none }
   .fd { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 8px; align-items: center; color: var(--muted) } .fd .field { color: var(--ink) }
   .play { width: 9px; height: 9px; margin-right: 6px; fill: currentColor; flex: none }
 
@@ -13,6 +14,7 @@
   .rs-h { min-height: 42px; border-top: 0; color: var(--muted); font-size: 13.5px; font-weight: 550 } .rs-ev { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; margin: 0; padding: 9px 16px; background: var(--bg); font-size: 14px; font-weight: 400; letter-spacing: 0; text-wrap: wrap } .rs-ev a { color: var(--ink); font-weight: 650 } .rs-ev span { color: var(--muted) } .rs-all { display: flex; flex-wrap: wrap; gap: 10px; max-width: none; margin: 0; padding: 14px 16px 6px }
   .rs-w, .rs-l { display: flex; align-items: center; gap: 8px; min-width: 0 } .rs .name, .rs .nm { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .rs-w .name, .rs-w .nm, .rs-s { font-weight: 650 } .rs-s { text-align: center; white-space: nowrap } .rs small { flex: none } .chs { display: inline-flex; flex: none } .chs .char + .char { margin-left: -6px } .ph { display: none }
   .rs-r { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .rs-e { display: block; overflow: hidden; text-overflow: ellipsis } .rs-p.name { display: inline-flex; align-items: center; justify-content: flex-end; overflow: visible; color: var(--accent); font-weight: 650 } .rs-t, .rs-g { display: none } .rs-g { overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+  @media (min-width: 1340px) and (max-width: 1500px) { .rl .more-f > .menu { left: auto; right: 0 } }
   @media (min-width: 1181px) { .bar[data-on] { background: var(--accent-soft) !important } }
   @container (min-width: 980px) { .rs { --cols: minmax(0, 1.15fr) 46px minmax(0, 1.15fr) minmax(0, 1fr) 112px 78px 60px 76px } .noelo ~ .rs, .rs.noelo { --cols: minmax(0, 1.15fr) 46px minmax(0, 1.15fr) minmax(0, 1fr) 60px 76px } .rs-t { display: block } }
   @container (min-width: 1240px) { .rs { --cols: minmax(0, 1.15fr) 46px minmax(0, 1.15fr) minmax(0, 1fr) 112px 78px 60px minmax(0, 1fr) 76px; gap: 16px } .noelo ~ .rs, .rs.noelo { --cols: minmax(0, 1.15fr) 46px minmax(0, 1.15fr) minmax(0, 1fr) 60px minmax(0, 1fr) 76px } .rs-g { display: block } }
@@ -28,7 +30,7 @@
   @media (max-width: 1180px) { .beside { grid-template-columns: minmax(0, 1fr) } .peek { display: none } }
   @media (max-width: 700px) {
     .rh { margin-top: 0 } .rh #count { flex-basis: 100%; padding: 0 } .rh-b { flex-basis: 100%; margin: 6px 0 0 } .rh-b .btn { flex: 1 }
-    .rl > .filters { padding: 14px } .rl > .filters > select.field { flex: 1 1 42%; max-width: none } .filters .btn-f { display: inline-flex } .rl > .filters > input.field { flex: 1 1 140px; max-width: none } .filters.shut > :is(select, .more-f) { display: none } .rs-all .btn { flex: 1 1 auto }
+    .rl > .filters { position: relative; padding: 14px } .rl .more-f { position: static } .rl .more-f > .menu { left: 14px; right: 14px; width: auto; max-width: none } .rl > .filters > select.field { flex: 1 1 42%; max-width: none } .filters .btn-f { display: inline-flex } .rl > .filters > input.field { flex: 1 1 140px; max-width: none } .filters.shut > :is(select, .more-f) { display: none } .rs-all .btn { flex: 1 1 auto }
     .rs, .noelo ~ .rs { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 1px 12px; padding: 7px 14px } .rs-h, .rs-s, .rs-o, .rs-t, .rs-g, .rs-p.name { display: none !important } .rs-w, .rs-l, .rs-r { grid-column: 1 } .rs-w, .rs-l { min-height: 26px } .rs .name { padding-block: 2px; margin: 0 } .rs-w small, .rs-l small { display: none } .rs .ph { display: inline } .rs-w .ph, .rs-l .ph { margin-left: auto; font-weight: 650 } .rs-d { grid-column: 2; grid-row: 1 / 4 } .rs-r { color: var(--muted); font-size: 14px } .rs-ev { padding: 9px 14px }
   }
 }

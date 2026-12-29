@@ -64,10 +64,10 @@ def trouble(row):
         return 'unmatched'
     if row['rs'].is_published:
         return ''
+    if any(g['error'] for g in row['games']):       # first, because it is often why the score differs
+        return 'unreadable'
     if row['agree'] is False:
         return 'score'
-    if any(g['error'] for g in row['games']):
-        return 'unreadable'
     return 'ports' if row['weak'] else ''
 
 

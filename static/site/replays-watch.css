@@ -4,6 +4,7 @@
   .wcols { display: grid; grid-template-columns: minmax(0, 1fr) 420px; gap: var(--gap); align-items: start } .vid { position: relative }
 
   /* The replay is 73 wide by 60 high. It sits in a dark strip, so a wide screen doesn't make it taller than the window. */
+  .wcols details:not([open]) > :not(summary) { display: none }
   .stage { display: flex; justify-content: center; background: var(--ink); border-radius: var(--r) var(--r) 0 0; overflow: hidden } .box { position: relative; aspect-ratio: 73 / 60; height: min(60vh, 680px); max-width: 100%; background: #f8fafc } .box iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0 }
   .vmsg { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; background: var(--ink); color: #fff; text-align: center } .vmsg .btn { color: var(--ink) }
   .line { display: grid; grid-template-columns: 44px minmax(0, 1fr) 44px; gap: 12px; align-items: center; padding: 10px 16px 0; color: var(--muted) } #end { text-align: right }
@@ -30,10 +31,10 @@
   .mr { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; padding: 6px 16px; border-top: 1px solid var(--line); color: var(--ink); font-size: 15px } .mr:hover { background: var(--hover); text-decoration: none } .mr-p { display: flex; align-items: center; gap: 8px; min-width: 0; white-space: nowrap } .mr-p > :is(b, span) { overflow: hidden; text-overflow: ellipsis } .mr-p b { font-weight: 600 } .mr .mr-s { flex: none } .mr small { flex: none }
 
   @media (min-width: 1401px) { .wcols { grid-template-columns: minmax(0, 1fr) 480px } }
-  @media (max-width: 1100px) { .wcols { grid-template-columns: minmax(0, 1fr) } }
+  @media (max-width: 1100px) { .wcols { grid-template-columns: minmax(0, 1fr) } .track, .track input, .marks button { height: 44px } .marks button { width: 20px } .marks button::before { left: 7px; top: 19px } .marks .ko::before { left: 8px; top: 11px } }
   @media (max-width: 700px) {
-    .wh h1 { font-size: 22px } .box { width: 100%; height: auto } .line { padding-inline: 12px; gap: 8px } .track, .track input, .marks button { height: 44px } .marks button { width: 20px } .marks button::before { left: 7px; top: 19px } .marks .ko::before { left: 8px; top: 11px }
-    .ctl { padding: 4px 12px 14px } .ctl .btn { min-height: 44px } .ctl .check { flex-basis: 100%; margin: 0 } #btn-share, #btn-full { flex: 1 1 auto } .keys { display: none }
+    .wh h1 { font-size: 22px } .box { width: 100%; height: auto } .line { padding-inline: 12px; gap: 8px }
+    .wh p a { display: inline-block } .ctl { padding: 4px 12px 14px } .ctl .btn { min-height: 44px } .ctl .check { flex-basis: 100%; margin: 0 } #btn-share, #btn-full { flex: 1 1 auto } .keys { display: none }
     .c-o { display: none } .gt td, .gt th { padding: 0 6px } .gt th { line-height: 1.2 } .gt :is(th, td):first-child { width: 32%; padding-left: 14px } .gt .pl { width: 38% } .pl small { display: none } .gt td { height: 74px } .hl { padding-block: 11px }
   }
 }
