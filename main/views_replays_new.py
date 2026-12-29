@@ -15,7 +15,7 @@ from django.utils.cache import patch_vary_headers
 from django.views.decorators.http import require_GET
 
 from . import views_replays as old
-from .models import MICHIGAN_REGION_CODE, ReplayGame, ReplayPlayerGame, ReplaySet, Tournament
+from .models import MICHIGAN_REGION_CODE, Player, ReplayGame, ReplayPlayerGame, ReplaySet, Tournament
 from .query_params import safe_date
 from .replays.constants import LEGAL_STAGES, character_name, stage_name
 from .site_settings import can_upload_replays, feature_enabled, feature_required
@@ -358,3 +358,71 @@ def watch_replay(request, pk):
         query = request.GET.urlencode()
         return redirect(reverse('replay_set_watch', args=[rs.set_id]) + (f'?{query}' if query else ''))
     return _watch(request, rs)
+
+
+# --- A player's Replays tab --------------------------------------------------------------------
+
+def _of_player(user, pk):
+    """This player's sets with replays that `user` may see."""
+    mine = Q(player1_id=pk) | Q(player2_id=pk) | Q(id__in=ReplayPlayerGame.objects.filter(player_id=pk).values('game__replay_set_id'))
+    return old.visible_replay_sets(user).filter(mine)
+
+
+def has_replays(player, user):
+    """Whether this visitor gets a Replays tab for this player."""
+    return feature_enabled('replays_public', user) and _of_player(user, player.id).exists()
+
+
+def player_replays(player, user, params):
+    """What main/ui/replays_player_tab.html needs, for one player. Filters: character, stage, opponent (same
+    names as the old tab). The numbers count single games, so Fox on Battlefield means just those games."""
+    f = {k: old._int(params.get(k)) for k in ('character', 'stage', 'opponent')}
+    mine = _of_player(user, player.id)
+    played = list(ReplayPlayerGame.objects.filter(player_id=player.id, game__replay_set__in=mine).select_related('game'))
+    opponents = {}
+    for rs in mine.select_related('player1', 'player2'):
+        other = rs.player2 if rs.player1_id == player.id else rs.player1
+        if other is not None and other.id != player.id:
+            opponents[other.id] = show_name(other)
+
+    found, games = mine, played
+    if f['opponent'] is not None:
+        found = found.filter(Q(player1_id=f['opponent']) | Q(player2_id=f['opponent']))
+        left = set(found.values_list('id', flat=True))
+        games = [g for g in games if g.game.replay_set_id in left]
+    if f['character'] is not None:
+        games = [g for g in games if g.character_id == f['character']]
+    if f['stage'] is not None:
+        games = [g for g in games if g.game.stage_id == f['stage']]
+    if f['character'] is not None or f['stage'] is not None:
+        found = found.filter(id__in={g.game.replay_set_id for g in games})
+
+    show_elo = feature_enabled('elo_page', user)
+    page = Paginator(_loaded(found).annotate(late=_late()).order_by('-tournament__date', '-tournament_id', '-late', 'id'), PER_PAGE).get_page(params.get('page'))
+    rows = set_rows(list(page.object_list), show_elo)
+    for row in rows:
+        lost = row['lose']['player'] is not None and row['lose']['player'].id == player.id
+        row['me'], row['other'] = (row['lose'], row['win']) if lost else (row['win'], row['lose'])
+        row['won'] = not lost if row['decided'] else None
+    kept = {k: v for k, v in f.items() if v is not None}
+    return {'player': player, 'f': f, 'rows': rows, 'page': page, 'total': page.paginator.count, 'show_elo': show_elo, 'filtered': bool(kept),
+            'page_query': urlencode(kept), 'stats': old._player_stats(games), 'opponents': sorted(opponents.items(), key=lambda pair: pair[1].lower()),
+            'characters': [old._char(c, old.character_icons()) for c in sorted({g.character_id for g in played if g.character_id is not None}, key=character_name)],
+            'stages': [(s, stage_name(s)) for s in sorted({g.game.stage_id for g in played if g.game.stage_id is not None}, key=stage_name)]}
+
+
+@require_GET
+@feature_required('replays_public')
+def player_tab(request, pk):
+    """/player/<id>/replays/: the tab when its filters or "Show more" ask for it, else the player's page with the tab open."""
+    player = get_object_or_404(Player, pk=pk)
+    here = f"{reverse('player_detail', args=[pk])}?{urlencode({'tab': 'replays', **{k: v for k, v in request.GET.items() if k != 'page' and v}})}"
+    if not request.headers.get('HX-Request') or request.headers.get('HX-History-Restore-Request'):
+        return redirect(here)
+    context = player_replays(player, request.user, request.GET)
+    more = request.headers.get('HX-Target') == 'more-replays'
+    response = render(request, 'main/ui/_replays_player_rows.html' if more else 'main/ui/replays_player_tab.html', context)
+    if not more:
+        response['HX-Push-Url'] = here
+    patch_vary_headers(response, ['HX-Request', 'HX-Target'])
+    return response

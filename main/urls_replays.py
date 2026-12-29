@@ -5,7 +5,7 @@ from . import views_replays, views_replays_new as new
 from .look import by_look, new_look_only
 
 urlpatterns = [
-    path('player/<int:pk>/replays/', views_replays.player_replays_tab, name='player_replays_tab'),
+    path('player/<int:pk>/replays/', by_look(new=new.player_tab, old=views_replays.player_replays_tab), name='player_replays_tab'),
     path('replays/', by_look(new=new.browse, old=views_replays.replay_browser), name='replay_browser'),
     path('replays/rs/<int:pk>/peek/', new_look_only(new.peek), name='replay_peek'),
     path('replays/set/<int:set_id>/', by_look(new=new.watch_set, old=views_replays.replay_set_watch), name='replay_set_watch'),

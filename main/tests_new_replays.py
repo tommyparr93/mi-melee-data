@@ -321,3 +321,53 @@ def old_stats(case):
     rows = case.page(WatchTests.URL).context['games'][0]['stats']
     case._level(new_look='public')
     return rows
+
+
+class PlayerTabTests(NewReplayPages):
+    def tab(self, query='', target='player-replays', status=200, player=None):
+        return self.page(f'/player/{(player or self.alpha).id}/replays/{query}', status, HTTP_HX_REQUEST='true', HTTP_HX_TARGET=target)
+
+    def test_rows_and_numbers(self):
+        response = self.tab()
+        self.assertTemplateUsed(response, 'main/ui/replays_player_tab.html')
+        self.assertContains(response, 'Bravo')
+        self.assertContains(response, 'href="/replays/set/9001/"')
+        context = response.context
+        self.assertEqual([(r['won'], r['me']['score'], r['other']['name']) for r in context['rows']], [(True, 2, 'Bravo')])
+        self.assertEqual((context['stats']['wins'], context['stats']['losses']), (1, 1))
+        self.assertEqual([(r['won'], r['me']['score']) for r in self.tab(player=self.bravo).context['rows']], [(False, 1)])
+
+    def test_filters(self):
+        for query, sets, games in (('?character=2', 1, 2), ('?character=9', 0, 0), ('?stage=31', 1, 1), (f'?opponent={self.bravo.id}', 1, 2),
+                                   ('?opponent=99', 0, 0), ('?character=x&stage=&page=zz', 1, 2)):
+            context = self.tab(query).context
+            self.assertEqual((context['total'], (context['stats'] or {'games': 0})['games']), (sets, games), query)
+        self.assertContains(self.tab('?character=9'), 'No replays match')
+        self.assertEqual(self.tab('?stage=31')['HX-Push-Url'], f'/player/{self.alpha.id}/?tab=replays&stage=31')
+
+    def test_only_what_they_may_see(self):
+        ReplaySet.objects.filter(pk=self.side.pk).update(player1=self.alpha)
+        self.assertEqual(self.tab().context['total'], 1)
+        self.assertFalse(views_replays_new.has_replays(Player.objects.create(name='New'), self.user))
+        self.client.force_login(self.staff)
+        self.assertEqual(self.tab().context['total'], 2)
+        self._level(replays_public='off')
+        self.tab(status=404)
+        self.assertFalse(views_replays_new.has_replays(self.alpha, self.staff))
+
+    def test_old_address_and_old_look(self):
+        url = f'/player/{self.alpha.id}/replays/'
+        self.assertEqual(self.page(url + '?stage=31&page=2', 302).url, f'/player/{self.alpha.id}/?tab=replays&stage=31')
+        self.page('/player/999999/replays/', 404)
+        self._level(new_look='off')
+        self.assertTemplateUsed(self.page(url), 'main/replays/player_tab.html')
+
+    def test_show_more_and_elo_off(self):
+        for n in range(21):
+            ReplaySet.objects.create(tournament=self.t, round_code='WR1', p1_tag='Alpha', p2_tag=f'P{n}', player1=self.alpha, is_published=True)
+        self.assertContains(self.tab(), 'Show more')
+        more = self.tab('?page=2', 'more-replays')
+        self.assertEqual(len(more.context['rows']), 2)
+        self.assertTemplateNotUsed(more, 'main/ui/replays_player_tab.html')
+        self._level(elo_page='off')
+        self.assertNotContains(self.tab(), 'Elo')
