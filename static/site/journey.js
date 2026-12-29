@@ -103,7 +103,16 @@ const PAINT = {
   light: { trip: '#0f6a9c', faint: '#526470', win: '#0b6a4b', loss: '#a33f2c', even: '#526470', gold: '#d99a00', edge: '#ffffff' },
   dark: { trip: '#6cb8e6', faint: '#94a3b8', win: '#2fb183', loss: '#ee7b64', even: '#94a3b8', gold: '#fbbf24', edge: '#0b1220' },
 };
+const LAND = '#f8faf9', WATER = '#cfdfe9', PARK = '#e8f0e9';
 class SiteMap extends JourneyMap {
+  /* The street map comes in strong greens and blues: calmer ones let the trips stand out. */
+  _style() {
+    const style = super._style(), drawn = this.mode === 'fallback';
+    if (this.theme === 'dark') return style;
+    const fills = drawn ? { bg: WATER, world: '#eef2f3', lakes: WATER, states: LAND } : { background: WATER, earth: LAND, water: WATER, landuse_park: PARK, landuse_urban_green: PARK };
+    style.layers = style.layers.filter(l => l.id !== 'landcover').map(l => (fills[l.id] ? { ...l, paint: { ...l.paint, [l.type === 'background' ? 'background-color' : 'fill-color']: fills[l.id] } } : l));
+    return style;
+  }
   _onStyleLoad() {
     super._onStyleLoad();
     const c = PAINT[this.theme], state = k => ['boolean', ['feature-state', k], false];
@@ -114,9 +123,15 @@ class SiteMap extends JourneyMap {
     set('j-legs-all', 'line-color', ['case', state('hl'), c.gold, c.faint]);
     set('j-legs-done', 'line-color', ['case', state('hl'), c.gold, ['get', 'toHome'], c.faint, change]);
     set('j-legs-done', 'line-width', ['interpolate', ['linear'], ['zoom'], 3, ['case', state('hl'), 3.5, 1.4], 10, ['case', state('hl'), 5, 2.6]]);
-    set('j-legs-done', 'line-opacity', ['case', state('done'), ['case', state('hl'), 1, .55], 0]);
+    set('j-legs-done', 'line-opacity', ['case', state('done'), ['case', state('hl'), 1, .42], 0]);
     set('j-venue-dots', 'circle-color', balance);
     set('j-venue-dots', 'circle-stroke-color', ['case', state('current'), c.gold, state('hover'), c.gold, ['get', 'won'], c.gold, c.edge]);
+    set('j-venue-dots', 'circle-stroke-width', ['case', state('current'), 3, state('hover'), 3, ['get', 'won'], 2, 1.5]);
+    if (this.map.getLayer('j-venue-count')) {     // numbers that would touch: the busier place keeps its own
+      this.map.setLayoutProperty('j-venue-count', 'text-allow-overlap', false);
+      this.map.setLayoutProperty('j-venue-count', 'text-ignore-placement', false);
+      this.map.setLayoutProperty('j-venue-count', 'symbol-sort-key', ['-', 0, ['get', 'count']]);
+    }
     set('j-columns', 'fill-extrusion-color', ['case', state('current'), c.gold, state('hover'), c.gold, balance]);
   }
 }
