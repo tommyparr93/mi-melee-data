@@ -20,7 +20,7 @@
   const chart = (box, points) => {
     const t = points.map(p => time(p[0])), deepest = Math.max(4, ...points.map(p => p[1]));
     const draw = () => {
-      const w = box.clientWidth, h = 170, left = 40, right = 12, top = 14, bottom = 26;
+      const w = box.clientWidth, h = 170, left = 40, right = 12, top = 14, bottom = 26, size = points.length > w / 9 ? 3.2 : 4.5, tall = size * 1.6;
       const x = a => left + (a - t[0]) / (t.at(-1) - t[0] || 1) * (w - left - right);
       const y = place => top + Math.log2(place) / Math.log2(deepest) * (h - top - bottom);
       let marks = '', last = -99;
@@ -37,7 +37,7 @@
       const wins = points.filter(p => p[1] === 1).length, best = Math.min(...points.map(p => p[1]));
       box.innerHTML = `<svg class="chart" width="${w}" height="${h}" tabindex="0" role="img" aria-label="Places at ${esc(box.dataset.name)}: ${points.length} events, ${wins ? `won ${wins}` : `best ${ordinal(best)}`}. Arrow keys step through them, Enter opens one.">${marks}
         <path class="line" d="${points.map((p, i) => `${i ? 'L' : 'M'}${x(t[i]).toFixed(1)} ${y(p[1]).toFixed(1)}`).join('')}"/>
-        ${points.map((p, i) => p[1] === 1 ? `<path class="dot win" d="M${x(t[i]).toFixed(1)} ${y(1) - 7}l7 7l-7 7l-7-7z"/>` : `<circle class="dot" cx="${x(t[i]).toFixed(1)}" cy="${y(p[1]).toFixed(1)}" r="4.5"/>`).join('')}</svg><div class="tip" role="status" hidden></div>`;
+        ${points.map((p, i) => p[1] === 1 ? `<path class="dot win" d="M${x(t[i]).toFixed(1)} ${y(1) - tall}l${tall} ${tall}l${-tall} ${tall}l${-tall} ${-tall}z"/>` : `<circle class="dot" cx="${x(t[i]).toFixed(1)}" cy="${y(p[1]).toFixed(1)}" r="${size}"/>`).join('')}</svg><div class="tip" role="status" hidden></div>`;
       const svg = box.firstElementChild, tip = box.lastElementChild, dots = [...svg.querySelectorAll('.dot')];
       let at = points.length - 1;
       const show = i => {
@@ -47,7 +47,7 @@
         tip.hidden = false;
         tip.innerHTML = `<b>${ordinal(place)}</b>${players ? ` of ${players}` : ''}<br>${esc(name)}<br><small>${nice(date)}</small>`;
         tip.style.left = Math.max(0, Math.min(w - tip.offsetWidth, px - tip.offsetWidth / 2)) + 'px';
-        tip.style.top = (py > tip.offsetHeight + 12 ? py - tip.offsetHeight - 12 : py + 14) + 'px';
+        tip.style.top = (py > tip.offsetHeight ? py - tip.offsetHeight + 2 : py + 28) + 'px';
       };
       const hide = () => { tip.hidden = true; dots.forEach(dot => dot.classList.remove('on')); };
       const near = e => { const px = e.clientX - svg.getBoundingClientRect().left; return t.reduce((best, a, i) => Math.abs(x(a) - px) < Math.abs(x(t[best]) - px) ? i : best, 0); };
@@ -56,7 +56,7 @@
       svg.onclick = e => { if (e.pointerType === 'mouse') open(box, points[near(e)][2]); };
       svg.onkeydown = e => {
         if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') { e.preventDefault(); show(Math.max(0, Math.min(points.length - 1, at + (e.key === 'ArrowLeft' ? -1 : 1)))); }
-        if (e.key === 'Enter') open(box, points[at][2]);
+        if (e.key === 'Enter') { e.preventDefault(); open(box, points[at][2]); }     // or the same key press would close it again
       };
     };
     let width = 0;
