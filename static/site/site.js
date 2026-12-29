@@ -46,6 +46,28 @@
     if (scrollY > start) scrollTo({ top: start, behavior: 'instant' });
   });
 
+  /* A list with a panel beside it. Wide screens: a click on the bar shows that row in the panel
+     (HTMX loads it). Narrow ones have no panel, so the bar opens the page, like its name does. */
+  const wide = matchMedia('(min-width: 1181px)');
+  const pick = button => {
+    $$('.bar[data-on]').forEach(bar => bar.removeAttribute('data-on'));
+    if (button) button.closest('.bar').dataset.on = '';
+  };
+  document.addEventListener('click', event => {
+    const button = event.target.closest('[data-peek]');
+    if (!button) return;
+    if (wide.matches) { pick(button); $('#peek').scrollTop = 0; } else location.href = button.dataset.peek;
+  });
+  if ($('#peek')) {
+    pick($('#list [data-peek]'));
+    document.addEventListener('htmx:afterSettle', event => {
+      if (event.detail.target.id !== 'list') return;
+      const first = $('#list [data-peek]');
+      if (first && wide.matches) first.click();
+      if (!first) $('#peek').innerHTML = '<p class="empty">Nothing to show here yet.</p>';
+    });
+  }
+
   /* Leave empty boxes out of the address when a filter form asks for its results. */
   document.addEventListener('htmx:configRequest', event => {
     const sent = event.detail.parameters;

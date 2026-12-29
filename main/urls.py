@@ -1,22 +1,24 @@
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
-from . import search, views, views_agent, views_event, views_player, views_site
-from .look import by_look, set_look
+from . import search, views, views_agent, views_browse, views_compare, views_event, views_player, views_site
+from .look import by_look, new_look_only, set_look
 from .views import PrEligiblePlayerListView, PRSeasonListView, PRSeasonCreateView, PRSeasonAdminDetailView, PRSeasonUpdateView, HomeView
 
 urlpatterns = [
     path('', HomeView.as_view(), name='home'),
     path('search/', by_look(new=search.search, old=views.GlobalSearchView.as_view()), name='global_search'),
     # path('<int:pk>/', player_detail, name='player_detail'),
-    path('player', views.PlayerListView.as_view(), name='players'),
+    path('player', by_look(new=views_browse.players, old=views.PlayerListView.as_view()), name='players'),
+    path('player/<int:pk>/peek/', new_look_only(views_browse.player_peek), name='player_peek'),
     path('player/<int:pk>/', by_look(new=views_player.player_page, old=views.PlayerDetailView.as_view()),
          name='player_detail'),
-    path('tournaments', views.TournamentListView.as_view(), name='tournaments'),
+    path('tournaments', by_look(new=views_browse.events, old=views.TournamentListView.as_view()), name='tournaments'),
+    path('tournaments/<int:pk>/peek', new_look_only(views_browse.event_peek), name='event_peek'),
     path('tournaments/<int:pk>', by_look(new=views_event.EventPage.as_view(), old=views.TournamentDetailView.as_view()),
          name='tournament_details'),
     path('tournaments/<int:pk>/players/<int:player_id>/sets',
          by_look(new=views_event.player_sets, old=views.tournament_player_sets), name='tournament_player_sets'),
-    path('regions', views.PlayerListView.as_view(), name='regions'),
+    path('regions', by_look(new=views_browse.players, old=views.PlayerListView.as_view()), name='regions'),
     path('tournament_form', views.put_tournament, name='tournament_form'),
     path('pr_season/<int:pk>', views.PrSeasonDetailView.as_view(), name='pr_season_details'),
     path('join_duplicate', views.join_duplicate, name='join_duplicate'),
@@ -30,7 +32,9 @@ urlpatterns = [
     path('seasons/manage/<int:pk>/edit/', PRSeasonUpdateView.as_view(), name='pr_season_edit'),
     path('seasons/result/<int:result_id>/update/', views.update_pr_result, name='update_pr_result'),
     path('seasons/result/<int:result_id>/remove/', views.remove_pr_result, name='remove_pr_result'),
-    path('analytics/', views.AnalyticsView.as_view(), name='analytics'),
+    path('compare/', new_look_only(views_compare.compare), name='compare'),
+    path('compare/players/', new_look_only(views_compare.compare_players), name='compare_players'),
+    path('analytics/', by_look(new=views_compare.stats, old=views.AnalyticsView.as_view()), name='analytics'),
     path('analytics/tab/records/', views.AnalyticsRecordsView.as_view(), name='analytics_records'),
     path('analytics/tab/pr/', views.AnalyticsPRView.as_view(), name='analytics_pr'),
     path('analytics/tab/h2h/', views.AnalyticsH2HView.as_view(), name='analytics_h2h'),

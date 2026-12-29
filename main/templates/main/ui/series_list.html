@@ -1,0 +1,11 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}Series | MI Melee Stats{% endblock %}
+{% block description %}Weekly, monthly and yearly Melee events in Michigan.{% endblock %}
+{% block preview_title %}Series{% endblock %}
+{% block preview_text %}Weekly, monthly and yearly Melee events in Michigan.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/browse.css' %}">{% endblock %}
+{% block content %}
+<div class="page-t"><h1>Events</h1><nav class="seg" aria-label="Events by"><a href="{% url 'tournaments' %}">By date</a><a href="{% url 'series_list' %}" aria-current="page">By series</a></nav>{% if user.is_staff %}<a class="btn end" href="{% url 'series_review' %}">Review series</a>{% endif %}</div>
+{% for title, found in groups %}{% if found %}<section class="sgroup"><h2>{{ title }}</h2><div class="sgrid">{% for s in found %}<a class="card scard" href="{% url 'series_detail' s.slug %}">{% series_art s 'art-s' %}<span class="grow"><b>{{ s.name }}</b>{% if s.schedule %}<small>{{ s.schedule }}</small>{% endif %}<small>{{ s.event_count }} event{{ s.event_count|pluralize }}{% if s.usual %}, about {{ s.usual|floatformat:0 }} players{% endif %}</small><small>Last held {{ s.last_date|date:"M j, Y" }}</small></span></a>{% endfor %}</div></section>{% endif %}{% endfor %}
+{% if not any_series %}<p class="card empty">No series yet.</p>{% endif %}
+{% endblock %}

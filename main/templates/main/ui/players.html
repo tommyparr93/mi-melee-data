@@ -1,0 +1,24 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}Players | MI Melee Stats{% endblock %}
+{% block description %}Michigan Melee players: results, power ranking and Elo.{% endblock %}
+{% block preview_title %}Players{% endblock %}
+{% block preview_text %}Michigan Melee players: results, power ranking and Elo.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/player.css' %}"><link rel="stylesheet" href="{% asset 'site/browse.css' %}"><script src="{% asset 'site/chart.js' %}" defer></script>{% endblock %}
+{% block content %}
+<h1 class="page-h">Players</h1>
+<div class="beside">
+<section class="card" aria-label="Players">
+  <form class="tools filters" data-filters action="{{ request.path }}" hx-get="{{ request.path }}" hx-target="#list" hx-push-url="true" hx-trigger="change, submit, input delay:250ms from:#f-q" hx-sync="this:replace">
+    <input class="field" type="search" name="q" id="f-q" value="{{ query }}" placeholder="Filter by name" aria-label="Filter by name" autocomplete="off">
+    <select class="field" name="region" aria-label="Where from"><option value="">Michigan</option><option value="all"{% if everyone %} selected{% endif %}>Everyone</option></select>
+    <select class="field" name="char" aria-label="Character"><option value="">Any character</option>{% for c in characters %}<option value="{{ c.id }}"{% if c.id == char_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+    <select class="field" name="played" aria-label="Last played"><option value="">Played any time</option>{% for key, label in played_options %}<option value="{{ key }}"{% if key == played %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <select class="field" name="sort" aria-label="Order">{% for key, label in sorts %}<option value="{% if not forloop.first %}{{ key }}{% endif %}"{% if key == sort %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <label class="check"><input type="checkbox" name="ranked" value="1"{% if ranked %} checked{% endif %}> Power ranked</label>
+    <noscript><button class="btn">Show</button></noscript>
+  </form>
+  <div id="list">{% include 'main/ui/_players_list.html' %}</div>
+</section>
+<aside class="card peek" id="peek" aria-live="polite" aria-label="Picked player"{% if rows %} hx-get="{% url 'player_peek' rows.0.id %}" hx-trigger="load[innerWidth>1180]"{% endif %}><p class="empty">Pick a player to see them here.</p></aside>
+</div>
+{% endblock %}
