@@ -46,7 +46,7 @@
   .jr-count { min-width: 84px; line-height: 40px; color: var(--muted); text-align: right; white-space: nowrap } .jr-count b { color: var(--ink) }
 
   /* --- the Options menu --- */
-  .opt > summary { display: inline-flex; align-items: center; min-height: 40px; border: 1px solid var(--field-line) } .opt > .menu { left: auto; right: 0; display: grid; gap: 8px; width: 310px; max-width: calc(100vw - 32px); max-height: min(640px, calc(100vh - 150px)); overflow: auto; padding: 16px }
+  .opt > summary { display: inline-flex; align-items: center; min-height: 40px; border: 1px solid var(--field-line) } .opt:not([open]) > .menu { display: none } .opt[open] > .menu { display: grid } .opt > .menu { left: auto; right: 0; gap: 8px; width: 310px; max-width: calc(100vw - 32px); max-height: min(640px, calc(100vh - 150px)); overflow: auto; padding: 16px }
   .opt .menu .btn { width: auto; justify-content: center; border: 1px solid var(--field-line); border-radius: var(--round); text-align: center } .opt .seg button { width: auto; padding: 6px 13px; border-radius: var(--round); text-align: center } .opt .seg button[aria-pressed=true] { background: var(--card) }
   .o-row { display: flex; align-items: center; justify-content: space-between; gap: 12px }
   .home label { display: block; margin-bottom: 4px } .home div { display: flex; gap: 6px } .home .field { flex: 1; min-width: 0; width: 80px; padding: 0 14px } .home .btn { padding: 0 14px } .home p { margin: 6px 0 0; color: var(--muted); font-size: 15px } .home p:empty { display: none } .home .bad { color: var(--down) }
@@ -92,7 +92,7 @@
     .mapc { position: sticky; top: calc(var(--top-h) + 8px); z-index: 20; box-shadow: var(--shadow), 0 0 0 8px var(--bg) } .jr-map { height: 32vh; min-height: 210px } .maph { min-height: 54px; padding: 6px 14px } .mapc .jr-zoom { position: absolute; z-index: -1; top: calc(100% + 8px); left: 8px; box-shadow: var(--shadow) } .jr-count { position: absolute; z-index: 3; left: 8px; bottom: 88px; margin: 0; padding: 0 12px; border-radius: var(--round); background: var(--card); line-height: 30px; font-size: 14px } .opt > summary { min-height: 44px }
     .jr-bar { padding: 6px 14px 4px } .jr-line { height: 30px } .jr-step { height: 44px } .jr-play { height: 44px }
     .now { order: 1; grid-template-columns: 76px minmax(0, 1fr) } .now-f { grid-column: 1 / -1; margin-top: 10px } .moments { order: 2 } .log { order: 3; position: static; max-height: none } #rows { overflow: visible } .yh { position: static } .tcard { order: 4 } .home .btn, .opt .seg button { min-height: 44px } .o-row .seg > * { min-height: 40px }
-    .opt > .menu { max-height: 60vh } .now summary, .now-f a { display: list-item; min-height: 44px } .now-f a { display: inline }
+    .jr-zoom button { min-height: 42px } .opt > .menu { max-height: 60vh } .now summary, .now-f a { display: list-item; min-height: 44px } .now-f a { display: inline }
   }
   @media (max-width: 700px) {
     .ms { grid-template-columns: minmax(0, 1fr) } .who dl { column-gap: 18px; font-size: 14px } .jr-play { width: 52px } .jr-bar { gap: 6px } .jr-count { min-width: 0 } .who dd small { display: block } .jr-track { margin-left: 0 } .jr-toast { top: 118px }
@@ -111,3 +111,4 @@
 .jv-vcount { color: #fff; font-size: 12px; font-weight: 750; line-height: 1; text-shadow: 0 1px 2px #000a; pointer-events: none }
 .jv-state-label { color: var(--muted); font-size: 12px; font-weight: 650; opacity: 0; pointer-events: none } .jv-z-states .jv-state-label { opacity: .8 }
 .jv-pop .maplibregl-popup-content { padding: 9px 14px; border-radius: var(--r-s); font: 15px/1.4 var(--font); box-shadow: var(--pop) } .jv-pop .jv-gold { color: var(--gold) }
+@media (max-width: 960px) { .jl .maplibregl-ctrl-group button { width: 40px; height: 40px } }
