@@ -12,7 +12,12 @@
 Idempotent: a game is known by the sha256 of its raw bytes. Uploading the same
 archive again updates the same ReplaySet / ReplayGame rows. Hand decisions made on
 the review page survive a re-upload: a set matched by hand keeps its match, a
-port mapping picked by hand keeps its mapping, and nothing gets unpublished.
+port mapping picked by hand keeps its mapping, a name linked by hand stays linked,
+and nothing gets unpublished.
+
+One person's upload never touches another person's replays: games somebody else
+already uploaded are skipped, and the log says so. Only staff can move them, by
+uploading the games themselves to the right event. See may_change().
 """
 import collections
 import contextlib
@@ -113,6 +118,9 @@ def read_and_analyze(source, tournament_id, log, store=True, label=None):
     out = []
     seen = set()
     try:
+        total = archive.count_sets(source)
+        if total:
+            log(f'About {total} sets to read', flush=True)
         reader, sets = archive.iter_sets(source, workdir, label=label)
         for i, aset in enumerate(sets):
             ps = ParsedSet(i, aset)
@@ -137,6 +145,39 @@ def read_and_analyze(source, tournament_id, log, store=True, label=None):
         return out, reader.report
     finally:
         archive.remove_workdir(workdir)
+
+
+# How the log line for skipped games starts. The review page looks for it.
+SKIPPED_THEIRS = 'ALREADY UPLOADED '
+
+
+def may_change(upload, replay_set):
+    """May this upload move or update a set that is already here? Your own sets: yes. Someone
+    else's, or one with no known owner: staff only. The command line (no uploader) counts as staff."""
+    me = upload.uploaded_by if upload is not None else None
+    if me is None:
+        return upload is None or not upload.archive_path    # a sent file whose account is gone isn't staff
+    if me.is_staff:
+        return True
+    owner = replay_set.upload.uploaded_by_id if replay_set.upload_id else None
+    return owner == me.pk
+
+
+def leave_others_alone(sets, existing_games, upload, log, res):
+    """Drop every game that is in somebody else's replay set, and sets with nothing left."""
+    left = []
+    for ps in sets:
+        theirs = [g for g in ps.games
+                  if g['sha256'] in existing_games and not may_change(upload, existing_games[g['sha256']].replay_set)]
+        if theirs:
+            res.skipped_games += len(theirs)
+            # Reading the archive may have stored a second copy under this event's folder.
+            res.stale_files += [g['file_path'] for g in theirs if g['file_path']]
+            ps.games = [g for g in ps.games if g not in theirs]
+            log(f'{SKIPPED_THEIRS}{ps.title}: {len(theirs)} game{"" if len(theirs) == 1 else "s"} skipped')
+        if ps.games:
+            left.append(ps)
+    return left
 
 
 def _alias_map():
@@ -262,6 +303,7 @@ class IngestResult:
         self.failed_sets = 0
         self.published = 0
         self.unreadable_games = 0
+        self.skipped_games = 0  # already uploaded by somebody else, so left alone
         self.stale_files = []   # relative paths of games dropped from a set; removed at the end
         self.lines = []
 
@@ -277,22 +319,25 @@ def ingest_archive(source, tournament, upload=None, dry_run=False, publish=False
         f'{" - dry run, nothing is saved" if dry_run else ""}', flush=True)
 
     sets, report = read_and_analyze(source, tournament.id, log, store=not dry_run, label=label)
-    res.sets = len(sets)
-    res.games = sum(len(s.games) for s in sets)
-    res.unreadable_games = sum(1 for s in sets for g in s.games if not g['result'].get('ok'))
-    log(f'{res.games} games in {res.sets} sets read in {time.monotonic() - started:.0f}s'
+    log(f'{sum(len(s.games) for s in sets)} games in {len(sets)} sets read in {time.monotonic() - started:.0f}s'
         f'{f"; {report.skipped_other} other files skipped" if report.skipped_other else ""}', flush=True)
     for name, why in report.skipped_bad:
         log(f'Skipped {os.path.basename(name)}: {why}')
 
     # --- existing rows (re-upload) ---
     all_shas = [g['sha256'] for s in sets for g in s.games]
-    existing_games = {g.sha256: g for g in ReplayGame.objects.filter(sha256__in=all_shas).select_related('replay_set')}
+    existing_games = {g.sha256: g for g in ReplayGame.objects.filter(sha256__in=all_shas)
+                      .select_related('replay_set__upload')}
+    sets = leave_others_alone(sets, existing_games, upload, log, res)
+    res.sets = len(sets)
+    res.games = sum(len(s.games) for s in sets)
+    res.unreadable_games = sum(1 for s in sets for g in s.games if not g['result'].get('ok'))
     existing_rs = {}
     for ps in sets:
         rs = next((existing_games[g['sha256']].replay_set for g in ps.games if g['sha256'] in existing_games), None)
         if rs is None:
-            rs = ReplaySet.objects.filter(tournament=tournament, source_name=ps.title[:255]).first()
+            same_name = ReplaySet.objects.filter(tournament=tournament, source_name=ps.title[:255])
+            rs = next((r for r in same_name.select_related('upload').order_by('pk') if may_change(upload, r)), None)
         if rs is not None and rs.pk not in {x.pk for x in existing_rs.values()}:
             existing_rs[ps.key] = rs
     being_updated = {rs.pk for rs in existing_rs.values()}
@@ -338,6 +383,9 @@ def ingest_archive(source, tournament, upload=None, dry_run=False, publish=False
                 if name_map is None:
                     name_map = _name_map()
                 plan['players'] = [resolve_tag(ps.tag(i), aliases, name_map, entrant_ids) for i in (0, 1)]
+                old = existing_rs.get(ps.key)     # a name linked on the review page stays linked
+                if old is not None and (old.p1_tag, old.p2_tag) == (ps.tag(0)[:100], ps.tag(1)[:100]):
+                    plan['players'] = [new or had for new, had in zip(plan['players'], (old.player1_id, old.player2_id))]
         for pid in plan['players']:
             if pid and pid not in names:
                 names.update({p.id: p.name for p in Player.objects.filter(id=pid)})
@@ -404,7 +452,8 @@ def ingest_archive(source, tournament, upload=None, dry_run=False, publish=False
 
     log(f'Saved: {res.created_sets} new sets, {res.updated_sets} updated, {res.created_games} new games, '
         f'{res.updated_games} updated{f", {res.failed_sets} failed" if res.failed_sets else ""}'
-        f'{f"; {res.published} published" if publish else ""}. Took {time.monotonic() - started:.0f}s.', flush=True)
+        f'{f"; {res.published} published" if publish else ""}'
+        f'{f"; {res.skipped_games} games left alone, someone else uploaded them" if res.skipped_games else ""}. Took {time.monotonic() - started:.0f}s.', flush=True)
     res.lines = log.lines
     return res
 

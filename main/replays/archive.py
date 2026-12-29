@@ -353,5 +353,18 @@ def iter_sets(source, workdir, label=None):
     return reader, reader.iter_sets()
 
 
+def count_sets(source):
+    """Roughly how many sets an archive holds, without unpacking it: its zips, plus its folders with
+    loose games. For showing progress only. None when that can't be told."""
+    if os.path.isdir(source):
+        return None
+    try:
+        with zipfile.ZipFile(source) as zf:
+            names = [i.filename.replace('\\', '/') for i in zf.infolist()[:MAX_ENTRIES] if not _skip_name(i.filename)]
+    except (zipfile.BadZipFile, OSError):
+        return None
+    return sum(1 for n in names if _is_zip(n)) + len({os.path.dirname(n) for n in names if _is_slp(n)}) or None
+
+
 def remove_workdir(workdir):
     shutil.rmtree(workdir, ignore_errors=True)

@@ -1,0 +1,137 @@
+"""Tests for replays on the new look, and for one person's upload never touching another's."""
+import os
+import shutil
+import tempfile
+from unittest import mock
+
+from django.contrib.auth import get_user_model
+from django.contrib.auth.models import Permission
+from django.core.cache import cache
+from django.test import TestCase
+from django.urls import reverse
+
+from main import tests as old
+from main.models import Game, Player, ReplayGame, ReplaySet, ReplayUpload, Set, SiteSettings, Tournament
+from main.replays import review, storage
+from main.replays.ingest import SKIPPED_THEIRS, ingest_archive
+
+KW = [(1, 9, 'Keaton'), (2, 19, 'Walrus')]
+
+
+def organizer(name, **kw):
+    user = get_user_model().objects.create_user(name, password='x', **kw)
+    user.user_permissions.add(Permission.objects.get(codename='upload_replays'))
+    return user
+
+
+class TakeOverTests(TestCase):
+    """A second upload never moves, takes over, hides or unpublishes another person's set."""
+    TITLE = 'Melee Singles WSF - Keaton (Marth) vs Walrus (Sheik)'
+
+    def setUp(self):
+        cache.clear()
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        override = self.settings(REPLAY_ROOT=self.root)
+        override.enable()
+        self.addCleanup(override.disable)
+        patch = mock.patch('main.replays.ingest.analyze_paths', side_effect=old._fake_analyze)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.first, self.second = organizer('first'), organizer('second')
+        self.boss = organizer('boss', is_staff=True)
+        self.keaton, self.walrus = Player.objects.create(name='Keaton'), Player.objects.create(name='Walrus')
+        self.event, self.wrong = old.make_tournament(500, name='Right event'), old.make_tournament(501, name='Wrong event')
+        self.site_set = Set.objects.create(id=9001, player1=self.keaton, player2=self.walrus, player1_score=2, player2_score=0,
+                                           winner_id=self.keaton.id, tournament=self.event, location='Winners Semi-Final')
+        self.games = [(f'{n} - Keaton (Marth), Walrus (Sheik) - Battlefield.slp', {'players': KW, 'winner': 1, 'n': n})
+                      for n in (1, 2)]
+        self.send(self.first, self.event, self.games, publish=True)
+        self.theirs = ReplaySet.objects.get()
+        self.assertEqual((self.theirs.set_id, self.theirs.is_published), (9001, True))
+        self.before = self.snapshot()
+
+    def send(self, user, event, games, title=None, publish=False, **kw):
+        path = os.path.join(self.root, 'export.zip')
+        with open(path, 'wb') as f:
+            f.write(old._zip_bytes([(f'{title or self.TITLE}.zip', old._set_zip(games))]))
+        self.upload = ReplayUpload.objects.create(tournament=event, uploaded_by=user, status='processing', **kw)
+        return ingest_archive(path, event, upload=self.upload, publish=publish)
+
+    def snapshot(self):
+        """Everything about the first person's set that a second upload could spoil."""
+        row = ReplaySet.objects.filter(pk=self.theirs.pk).values().get()
+        games = list(ReplayGame.objects.filter(replay_set_id=self.theirs.pk).order_by('id').values('id', 'game_number', 'sha256', 'file_path'))
+        stats = list(Game.objects.filter(set_id=9001).order_by('game_number').values('id', 'source', 'replay_game_id'))
+        return row, games, stats, all(os.path.exists(storage.abspath(g['file_path'])) for g in games)
+
+    def assertUntouched(self):
+        self.assertEqual(self.snapshot(), self.before)
+
+    def test_same_games_at_another_event_are_skipped(self):
+        res = self.send(self.second, self.wrong, self.games, publish=True)
+        self.assertUntouched()
+        self.assertEqual((res.sets, res.games, res.skipped_games), (0, 0, 2))
+        self.assertIn(f'{SKIPPED_THEIRS}{self.TITLE}: 2 games skipped', self.upload.log)
+        self.assertEqual(self.upload.replay_sets.count(), 0)
+        self.assertEqual(os.listdir(os.path.join(self.root, '501')), [])     # no second copy left behind
+
+    def test_same_games_at_the_same_event_are_skipped(self):
+        res = self.send(self.second, self.event, self.games)
+        self.assertUntouched()
+        self.assertEqual((res.sets, res.skipped_games), (0, 2))
+
+    def test_same_folder_name_with_other_games_makes_its_own_set(self):
+        other = [('1 - x.slp', {'players': KW, 'winner': 2, 'n': 77})]
+        res = self.send(self.second, self.event, other, publish=True)
+        self.assertUntouched()
+        self.assertEqual((res.created_sets, res.updated_sets, res.skipped_games), (1, 0, 0))
+        mine = self.upload.replay_sets.get()
+        self.assertNotEqual(mine.pk, self.theirs.pk)
+        self.assertIsNone(mine.set_id)              # the site's set already has the first person's replays
+        self.assertFalse(mine.is_published)
+
+    def test_a_half_new_set_keeps_only_the_new_games(self):
+        res = self.send(self.second, self.wrong, [self.games[0], ('9 - x.slp', {'players': KW, 'winner': 1, 'n': 99})])
+        self.assertUntouched()
+        self.assertEqual((res.sets, res.games, res.skipped_games), (1, 1, 1))
+        self.assertEqual(self.upload.replay_sets.get().games.count(), 1)
+
+    def test_hidden_sets_and_sets_without_an_owner_are_safe_too(self):
+        review.set_published(self.theirs, False)
+        for owner in (self.first, None):
+            ReplayUpload.objects.filter(pk=self.theirs.upload_id).update(uploaded_by=owner)
+            self.before = self.snapshot()
+            self.send(self.second, self.wrong, self.games)
+            self.assertUntouched()
+        ReplaySet.objects.filter(pk=self.theirs.pk).update(upload=None)
+        self.before = self.snapshot()
+        self.send(self.second, self.wrong, self.games)
+        self.assertUntouched()
+
+    def test_an_upload_whose_account_is_gone_is_not_staff(self):
+        self.send(None, self.wrong, self.games, archive_path='uploads/x.zip')
+        self.assertUntouched()
+
+    def test_your_own_games_still_update_in_place(self):
+        res = self.send(self.first, self.event, self.games)
+        self.theirs.refresh_from_db()
+        self.assertEqual((res.created_sets, res.updated_sets, res.skipped_games), (0, 1, 0))
+        self.assertEqual((self.theirs.upload, self.theirs.set_id, self.theirs.is_published), (self.upload, 9001, True))
+
+    def test_staff_can_move_them(self):
+        res = self.send(self.boss, self.wrong, self.games)
+        self.theirs.refresh_from_db()
+        self.assertEqual((res.skipped_games, self.theirs.tournament, self.theirs.upload), (0, self.wrong, self.upload))
+
+    def test_linked_names_survive_sending_the_same_zip_again(self):
+        title = 'AM Bracket LR1 - Keaton (Marth) vs Stranger (Sheik)'
+        games = [('1 - a.slp', {'players': [(1, 9, 'Keaton'), (2, 19, 'Stranger')], 'winner': 1, 'n': 5})]
+        # A main bracket set in the same zip isn't needed: the event has a set already, so this one is a side bracket.
+        self.send(self.first, self.event, games, title)
+        mine = self.upload.replay_sets.get()
+        self.assertIsNone(mine.player2)
+        ReplaySet.objects.filter(pk=mine.pk).update(player2=self.walrus)
+        self.send(self.first, self.event, games, title)
+        mine.refresh_from_db()
+        self.assertEqual(mine.player2, self.walrus)
