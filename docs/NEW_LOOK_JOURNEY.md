@@ -3,7 +3,7 @@
 Job: `NEW_LOOK_PARTS.md`, "Journey". Mockup: `design/blend/journey-list.html`.
 
 ## Next step
-Looks right at 1440, 1920 and 390. Write `main/tests_new_journey.py`, run `check_pages.py`, click every control in a browser.
+Built, tested, clicked at 1440 and 390. Run `check_pages.py` at all widths and fix what it finds, then report.
 
 ## Checklist
 - [x] server: page, `/journey/trips/` (JSON), `/journey/players/` (search box), switches

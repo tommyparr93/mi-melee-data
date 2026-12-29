@@ -88,7 +88,7 @@
   }
   @media (max-width: 960px) {
     /* One column. The map stays on screen while the rest scrolls under it. */
-    .jl { grid-template-columns: minmax(0, 1fr); gap: 16px } .mid { display: contents } .act { grid-template-columns: minmax(0, 1fr) auto }
+    .jl { grid-template-columns: minmax(0, 1fr); gap: 16px } .mid { display: contents } .who:focus-within { position: relative; z-index: 25 } .act { grid-template-columns: minmax(0, 1fr) auto }
     .mapc { position: sticky; top: calc(var(--top-h) + 8px); z-index: 20; box-shadow: var(--shadow), 0 0 0 8px var(--bg) } .jr-map { height: 32vh; min-height: 210px } .maph { min-height: 54px; padding: 6px 14px } .mapc .jr-zoom { position: absolute; z-index: -1; top: calc(100% + 8px); left: 8px; box-shadow: var(--shadow) } .jr-count { position: absolute; z-index: 3; left: 8px; bottom: 88px; margin: 0; padding: 0 12px; border-radius: var(--round); background: var(--card); line-height: 30px; font-size: 14px } .opt > summary { min-height: 44px }
     .jr-bar { padding: 6px 14px 4px } .jr-line { height: 30px } .jr-step { height: 44px } .jr-play { height: 44px }
     .now { order: 1; grid-template-columns: 76px minmax(0, 1fr) } .now-f { grid-column: 1 / -1; margin-top: 10px } .moments { order: 2 } .log { order: 3; position: static; max-height: none } #rows { overflow: visible } .yh { position: static } .tcard { order: 4 } .home .btn, .opt .seg button { min-height: 44px } .o-row .seg > * { min-height: 40px }
