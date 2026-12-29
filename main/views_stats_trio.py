@@ -130,5 +130,5 @@ def trio(request):
     first = FIRST + sum(row['unpin'] is not None for row in rows)
     return render(request, 'main/ui/stats_trio.html', {
         'sides': sides, 'players': players, 'pairs': pairs, 'seasons': seasons, 'season': chosen, 'show_elo': show_elo,
-        'times': by_time(careers, season), 'others': rows[:first], 'more_others': rows[first:], 'shared': len(shared),
+        'times': by_time(careers, season), 'others': rows[:first], 'more_others': rows[first:], 'others_count': len(rows), 'shared': len(shared),
         'extra': ','.join(str(pid) for pid in extra), 'pick': trio_address(ids, season, extra)})

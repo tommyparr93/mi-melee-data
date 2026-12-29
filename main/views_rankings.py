@@ -6,7 +6,7 @@ from urllib.parse import urlencode
 from django.core.cache import cache
 from django.db.models import F, Q
 from django.db.models.functions import Lower
-from django.http import Http404
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.cache import patch_vary_headers
@@ -248,12 +248,17 @@ def grid(request):
 
 def elo_list(request):
     """/elo/ on the new look. The players list is the Elo list now; a link to one season's or
-    year's Elo keeps the old page, which is the only one that can show it."""
+    year's Elo has a page of its own."""
     from .views_elo import elo_leaderboard
+    from .views_stats_elo import elo_then
     params = request.GET
-    if params.get('season') or params.get('year') or request.headers.get('HX-Request') \
-            or not feature_enabled('elo_page', request.user):       # the old page also does "log in first"
+    if not feature_enabled('elo_page', request.user):       # the old page also does "log in first"
         return elo_leaderboard(request)
+    if params.get('season') or params.get('year'):
+        return elo_then(request)
     kept = {'q': params.get('q'), 'region': 'all' if params.get('region') == 'all' else None}
     query = urlencode({key: value for key, value in kept.items() if value})
-    return redirect(reverse('players') + (f'?{query}' if query else ''))
+    address = reverse('players') + (f'?{query}' if query else '')
+    if request.headers.get('HX-Request'):      # "Now" was picked on that page: leave it, don't swap the list into it
+        return HttpResponse(headers={'HX-Redirect': address})
+    return redirect(address)

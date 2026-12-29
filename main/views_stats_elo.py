@@ -1,11 +1,16 @@
-"""Elo on the new look: the Elo tab of the Stats page. The numbers come from elo_queries.py."""
+"""Elo on the new look: the Elo tab of the Stats page, and /elo/ for the end of a season or a year.
+The numbers come from elo_queries.py."""
 import datetime
 
+from django.core.paginator import Paginator
 from django.db.models import F
+from django.shortcuts import get_object_or_404, render
+from django.utils.cache import patch_vary_headers
 
 from . import elo
 from . import elo_queries as eq
 from .models import MICHIGAN_REGION_CODE, Player, PRSeason, PRSeasonResult
+from .site_settings import feature_required
 from .stats_book import kept
 from .templatetags.ui import show_name
 
@@ -66,3 +71,42 @@ def elo_tab(request, page):
         'gains': kept(f'gains:{key}', lambda: eq.biggest_event_gains(limit=ROWS, region=region, year=year,
                                                                      season_id=season.id if season else None)),
         'own': {'region': region if region != 'mi' else None}}
+
+
+# --- Elo at the end of a season or a year: /elo/?season= and /elo/?year= ------------------
+
+PER_PAGE = 20
+ORDERS = (('rank', 'Highest Elo'), ('peak', 'Best Elo ever'), ('trend', 'Biggest rise'), ('wl', 'Best win rate'),
+          ('sets', 'Most sets'), ('last', 'Played last'), ('name', 'Name'))
+
+
+def elo_then(request):
+    """Everybody's Elo on the last day of a season or a year. Without either, the players list is the page."""
+    from .views_elo import _board_context
+    context = _board_context(request)
+    rows = Paginator(context['page'].paginator.object_list, PER_PAGE).get_page(request.GET.get('page'))
+    players = Player.objects.select_related('main_char').in_bulk([row['player_id'] for row in rows])
+    for row in rows:
+        row['player'] = players.get(row['player_id'])
+    board = context['board']
+    season = PRSeason.objects.filter(pk=board.season_id).first() if board.season_id else None
+    then = season.name if season else board.year
+    adding = request.headers.get('HX-Target') == 'more'
+    context.update(
+        rows=rows, page=rows, orders=ORDERS, season=season, adding=adding, page_query=context['page_qs'],
+        heading=f'Elo at the end of {then}' if context['data']['as_of'] else 'Elo now', part=adding,
+        # The usual choice comes first: the "More filters" count takes the first one as "not used".
+        min_choices=sorted({0, 10, 20, 50, 100, 200, elo.PROVISIONAL_SETS, board.min_sets}, key=lambda n: (n != elo.PROVISIONAL_SETS, n)),
+        active_choices=sorted(eq.ACTIVE_CHOICES, key=lambda choice: choice[0] != eq.DEFAULT_ACTIVE_DAYS), usual_min=elo.PROVISIONAL_SETS)
+    response = render(request, 'main/ui/stats_board_rows.html' if adding else 'main/ui/stats_board.html', context)
+    patch_vary_headers(response, ['HX-Target'])
+    return response
+
+
+@feature_required('elo_page')
+def elo_line(request, pk):
+    """The Elo line that opens under a player on that page. ?to=<date> ends it there."""
+    player, to = get_object_or_404(Player, pk=pk), request.GET.get('to') or '9999'
+    points = [[event['date'], round(event['after']), event['tid'], event['name'], round(event['delta']), int(event['key'])]
+              for event in eq.chart_events(player.id) if event['date'] <= to]
+    return render(request, 'main/ui/stats_board_line.html', {'points': points, 'line_id': f'elo-line-{player.id}'})

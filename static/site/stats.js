@@ -5,6 +5,12 @@
     if (event.detail.elt.matches('.st-pick') && event.detail.parameters.season) delete event.detail.parameters.year;
   });
 
+  /* On the Elo page the season and the year are two menus: choosing in one empties the other. */
+  document.addEventListener('change', event => {
+    const form = event.target.closest('[data-one-of]'), both = form ? form.dataset.oneOf.split(' ') : [];
+    if (event.target.value && both.includes(event.target.name)) both.filter(name => name !== event.target.name).forEach(name => { form.elements[name].value = ''; });
+  }, true);
+
   /* Phones: slide the years so the chosen one is in view. */
   const showYear = () => document.querySelectorAll('.yrs [aria-current]').forEach(year => { const strip = year.parentElement; strip.scrollLeft = year.offsetLeft - (strip.clientWidth - year.offsetWidth) / 2; });
   showYear(); document.addEventListener('htmx:afterSettle', showYear);

@@ -1,0 +1,1 @@
+{% load ui %}<a class="mv" href="{% url 'player_detail' m.player_id %}">{% if m.char_icon %}<img class="char" src="{{ m.char_icon }}" alt="" loading="lazy">{% endif %}<b>{{ m.name|show_name }}</b>{{ m.delta|delta }}</a>
