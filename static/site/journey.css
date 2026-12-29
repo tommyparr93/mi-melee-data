@@ -54,8 +54,8 @@
   .k-w { background: #0b6a4b } .k-l { background: #a33f2c } .k-g { border: 3px solid #d99a00 } .key .k-up, .key .k-dn, .key .k-d { width: 20px; height: 0; margin: 0 -3px; border-radius: 0; border-top: 3px solid #0b6a4b } .key .k-dn { border-color: #a33f2c } .key .k-d { border-top: 2px dashed var(--muted) }
 
   /* --- the event the map is at --- */
-  .now { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 18px; align-items: center; padding: 18px } .now h2 { font-size: 20px; overflow-wrap: anywhere } .now h2 a { color: var(--ink) } .now h2 + p { margin: 2px 0 0; color: var(--muted) }
-  .now-f { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px 34px; margin: 10px 0 0 } .now-f dt { color: var(--muted); font-size: 14px } .now-f dd { margin: 0; font-weight: 650 } .now-f .delta { padding: 1px 9px; margin-left: 4px } .now-f a { font-weight: 650 }
+  .now { display: grid; grid-template-columns: 76px minmax(220px, 1fr) minmax(0, auto); gap: 4px 18px; align-items: center; padding: 18px } .now h2 { font-size: 20px; overflow-wrap: anywhere } .now h2 a { color: var(--ink) } .now h2 + p { margin: 2px 0 0; color: var(--muted) }
+  .now-f { display: flex; flex-wrap: wrap; gap: 10px 30px; margin: 0 } .now-f dt { color: var(--muted); font-size: 14px } .now-f dd { margin: 0; font-weight: 650 } .now-f .delta { padding: 1px 9px; margin-left: 4px } .now-f a { font-weight: 650 }
   .now details, .odds { grid-column: 1 / -1 } .now details { margin-top: 8px; border-top: 1px solid var(--line) } .now details + details { margin-top: 0 } .now summary { padding: 11px 0; color: var(--accent); font-weight: 600; cursor: pointer }
   .odds { margin: 8px 0 0; padding: 0; list-style: none } .odds li { padding: 3px 0 } .odds .delta { padding: 1px 9px }
   .js { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto 50px; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--line) } .js small { display: block } .js > b { text-align: right; white-space: nowrap } .js .name { font-weight: 600 }
@@ -65,7 +65,7 @@
   .moments { padding: 16px 0 10px } .moments h2, .tcard h2 { padding: 0 18px; font-size: 18px }
   .ms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 8px; padding: 8px 8px 0 }
   .m { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 14px; align-items: center; padding: 10px; border: 0; border-radius: var(--r-s); background: none; text-align: left; cursor: pointer } .m:hover { background: var(--hover) } .m[aria-current] { background: var(--accent-soft) }
-  .m .art { width: 52px; height: 52px } .m .rank { background: var(--accent-soft); color: var(--accent); font-size: 20px } .m b, .m span span { display: block } .m b { font-weight: 650 } .m .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .m .n2 { color: var(--muted); font-size: 14px }
+  .m .art { width: 52px; height: 52px } .m .rank { background: var(--accent-soft); color: var(--accent); font-size: 20px } .m .grow > * { display: block } .m b { font-weight: 650 } .m .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .m .n2 { color: var(--muted); font-size: 14px } .m .delta { padding: 0 8px }
   .tcard { padding-top: 16px; overflow: clip } .towns { width: 100%; border-collapse: collapse } .towns th { height: 42px; padding: 0 10px; color: var(--muted); font-size: 14px; font-weight: 400; text-align: left } .towns .r { text-align: right }
   .towns td { height: 42px; padding: 0 10px; border-top: 1px solid var(--line); white-space: nowrap } .towns :is(td, th):first-child { padding-left: 18px } .towns :is(td, th):last-child { padding-right: 18px } .towns tbody tr { cursor: pointer } .towns tbody tr:hover { background: var(--hover) } .towns tr[aria-selected=true] { background: var(--accent-soft) } .towns button { padding: 8px 0; border: 0; background: none; font-weight: 600; text-align: left; white-space: normal; cursor: pointer }
 
@@ -89,13 +89,13 @@
   @media (max-width: 960px) {
     /* One column. The map stays on screen while the rest scrolls under it. */
     .jl { grid-template-columns: minmax(0, 1fr); gap: 16px } .mid { display: contents } .act { grid-template-columns: minmax(0, 1fr) auto }
-    .mapc { position: sticky; top: calc(var(--top-h) + 8px); z-index: 20; box-shadow: var(--shadow), 0 0 0 8px var(--bg) } .jr-map { height: 32vh; min-height: 210px } .maph { flex-wrap: wrap; gap: 6px 8px; min-height: 54px; padding: 8px 14px } .cur { flex: 1 0 100% } .opt { margin-left: auto } .opt > summary { min-height: 44px }
+    .mapc { position: sticky; top: calc(var(--top-h) + 8px); z-index: 20; box-shadow: var(--shadow), 0 0 0 8px var(--bg) } .jr-map { height: 32vh; min-height: 210px } .maph { min-height: 54px; padding: 6px 14px } .mapc .jr-zoom { position: absolute; z-index: -1; top: calc(100% + 8px); left: 8px; box-shadow: var(--shadow) } .jr-count { position: absolute; z-index: 3; left: 8px; bottom: 88px; margin: 0; padding: 0 12px; border-radius: var(--round); background: var(--card); line-height: 30px; font-size: 14px } .opt > summary { min-height: 44px }
     .jr-bar { padding: 6px 14px 4px } .jr-line { height: 30px } .jr-step { height: 44px } .jr-play { height: 44px }
-    .now { order: 1 } .moments { order: 2 } .log { order: 3; position: static; max-height: none } #rows { overflow: visible } .yh { position: static } .tcard { order: 4 } .home .btn, .opt .seg button { min-height: 44px } .o-row .seg > * { min-height: 40px }
+    .now { order: 1; grid-template-columns: 76px minmax(0, 1fr) } .now-f { grid-column: 1 / -1; margin-top: 10px } .moments { order: 2 } .log { order: 3; position: static; max-height: none } #rows { overflow: visible } .yh { position: static } .tcard { order: 4 } .home .btn, .opt .seg button { min-height: 44px } .o-row .seg > * { min-height: 40px }
     .opt > .menu { max-height: 60vh } .now summary, .now-f a { display: list-item; min-height: 44px } .now-f a { display: inline }
   }
   @media (max-width: 700px) {
-    .ms { grid-template-columns: minmax(0, 1fr) } .who dl { column-gap: 18px; font-size: 14px } .jr-play { width: 52px } .jr-bar { gap: 6px } .jr-count { min-width: 0; font-size: 14px } .jr-track { margin-left: 0 } .jr-toast { top: 112px }
+    .ms { grid-template-columns: minmax(0, 1fr) } .who dl { column-gap: 18px; font-size: 14px } .jr-play { width: 52px } .jr-bar { gap: 6px } .jr-count { min-width: 0 } .jr-track { margin-left: 0 } .jr-toast { top: 118px }
     .trip { gap: 10px; min-height: 60px; padding-inline: 14px } .towns .hide-s { display: none } .towns button { min-height: 42px } .start { margin: 10px auto; padding: 30px 18px } .here { grid-template-columns: minmax(0, 1fr) auto } .here span:first-child { display: none } .now-f { gap: 10px 24px }
   }
 }

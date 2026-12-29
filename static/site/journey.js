@@ -137,7 +137,7 @@ class SiteMap extends JourneyMap {
 }
 // Until the map is there (or when it can't load) the playback talks to this instead.
 const noMap = new Proxy({}, { get: (_, name) => (name === 'travel' ? () => 'local' : () => {}) });
-const view = { jmap: null, ready: false, zooming: false, globe: false, globeChosen: false,
+const view = { jmap: null, ready: false, globe: false, globeChosen: false,
   theme: keep.get('theme', 'light'), towers: keep.get('threeD', false), camera: keep.get('camera', 'calm') };
 
 /* The player's card lies over the map, so the camera keeps to the part beside it. */
@@ -163,7 +163,7 @@ async function loadMap() {
     await view.jmap.ensure(mode, view.theme);
     clearTimeout(slow); page.classList.remove('no-map');
     say(cfg.map.mode === 'protomaps' && !view.jmap.header ? 'The street map couldn’t load. This is a plain one.' : '', true);
-    if (first) view.jmap.map.on('movestart', () => { if (!view.zooming) $$('[data-zoom]').forEach(b => b.setAttribute('aria-pressed', false)); });
+    if (first) view.jmap.map.on('movestart', event => { if (event.originalEvent) unpress(); });
     view.ready = true; view.jmap.resize(); pad();
     return true;
   } catch (error) {
@@ -174,11 +174,12 @@ async function loadMap() {
   }
 }
 
+const unpress = () => $$('[data-zoom]').forEach(b => b.setAttribute('aria-pressed', false));    // moved away from either view
 function zoomTo(which) {
   if (!view.ready) return;
   const list = which === 'mi' ? events.filter(e => e.state === 'MI') : events.concat(home ? [home] : []);
   if (run) run.pause();
-  view.zooming = true; view.jmap.fitAll(list, { animate: !opening && !calm }); view.zooming = false;
+  view.jmap.fitAll(list, { animate: !opening && !calm });
   $$('[data-zoom]').forEach(b => b.setAttribute('aria-pressed', b.dataset.zoom === which));
 }
 // Clicking a town's dot opens an event there, and the next one on the next click.
@@ -208,6 +209,7 @@ class Playback extends JourneyController {
     this._arrive(this.route.stopRouteIdx[at], { quiet: true });
     zoomTo('all'); opening = false; show(at);
   }
+  _goTo(...to) { unpress(); super._goTo(...to); }
   play() { if (!this.playing) { clearFilters(); by = 'play'; } super.play(); }
   pause() { const was = this.playing; super.pause(); if (was) { by = ''; remember(); } }
 }
@@ -292,7 +294,7 @@ function markTrip(i) {
 function drawMoments() {
   const on = moments.filter(m => events.includes(m.e));
   $('moments').hidden = !on.length;
-  $('ms').innerHTML = on.map(m => `<button type="button" class="m" data-m="${moments.indexOf(m)}">${m.tile ? `<span class="art art-none rank">${esc(m.tile)}</span>` : art(m.e, '')}<span class="grow"><b>${m.title}</b><span class="nm">${m.tile ? m.note : esc(m.e.name)}</span><span class="n2">${date(m.e.date)}</span>${m.tile || !m.note ? '' : `<span class="n2">${m.note}</span>`}</span></button>`).join('');
+  $('ms').innerHTML = on.map(m => `<button type="button" class="m" data-m="${moments.indexOf(m)}">${m.tile ? `<span class="art art-none rank">${esc(m.tile)}</span>` : art(m.e, '')}<span class="grow"><b>${m.title}</b><span class="nm">${m.tile ? m.note : esc(m.e.name)}</span><span class="n2">${date(m.e.date)}${m.tile || !m.note ? '' : `, ${m.note}`}</span></span></button>`).join('');
 }
 function markMoment(e) {
   $$('.m', $('ms')).forEach(b => (moments[b.dataset.m].e === e ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
