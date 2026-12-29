@@ -11,12 +11,12 @@ Page: `/player/<id>/`. The job and rules are in `NEW_LOOK_PARTS.md`.
 - [x] Best idea (A) built into Results, By series
 - [x] Clean place for a Replays tab
 - [x] `main/tests_new_player.py`
-- [ ] Whole suite once
-- [ ] `check_pages.py` clean at seven widths, every control clicked at 1440 and 390
+- [x] Whole suite once: 740 tests, one failure, in the three-player link the Stats part was changing (`test_old_head_to_head_links_come_here`)
+- [x] `check_pages.py` clean at seven widths, every control clicked at 1440 and 390
 
 ## Next step
 
-The last two checks, then the report.
+None. Real phones are still to try.
 
 ## How it works
 
