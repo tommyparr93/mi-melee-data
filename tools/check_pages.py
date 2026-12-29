@@ -41,8 +41,14 @@ PROBE = """() => {
   }
   // Leaf text boxes that overlap a sibling's text.
   const leaves = [...document.querySelectorAll('main *')].filter(e => seen(e) && !e.children.length && e.textContent.trim() && !e.closest('svg, select')).slice(0, 700)
-    .map(e => { const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(), b = e.getBoundingClientRect(), clip = getComputedStyle(e).overflow !== 'visible';
-      return { e, l: Math.max(r.left, clip ? b.left : -1e9), r: Math.min(r.right, clip ? b.right : 1e9), t: Math.max(r.top, clip ? b.top : -1e9), b: Math.min(r.bottom, clip ? b.bottom : 1e9) } });
+    .map(e => { const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(), box = { e, l: r.left, r: r.right, t: r.top, b: r.bottom };
+      // Only the part that shows: cut to every box around it that hides overflow.
+      for (let p = e; p && p !== document.body; p = p.parentElement) if (getComputedStyle(p).overflowX !== 'visible') {
+        const b = p.getBoundingClientRect(); box.l = Math.max(box.l, b.left); box.r = Math.min(box.r, b.right); box.t = Math.max(box.t, b.top); box.b = Math.min(box.b, b.bottom); }
+      return box; });
+  // Things a card cuts off at its right edge.
+  const cut = [...document.querySelectorAll('.card')].flatMap(card => { const edge = card.getBoundingClientRect().right; return [...card.querySelectorAll('td, th, span, button, select, input, svg')].filter(e => seen(e) && !e.parentElement.closest('svg') && e.getBoundingClientRect().right > edge + 1); });
+  if (cut.length) out.push('CUT OFF ' + cut.length + ': ' + cut.slice(0, 3).map(label));
   const hits = [];
   for (let i = 0; i < leaves.length; i++) for (let j = i + 1; j < Math.min(leaves.length, i + 14); j++) {
     const x = leaves[i], y = leaves[j];
@@ -53,10 +59,11 @@ PROBE = """() => {
 }"""
 
 
-async def one(browser, gate, path, width):
+async def one(browser, gate, path, width, tries=3):
     async with gate:
         page = await browser.new_page(viewport={'width': width, 'height': 900})
-        bad = []
+        bad, refused = [], []      # the dev server turns some requests away when it's busy: then try again
+        page.on('requestfailed', lambda r: 'REFUSED' in (r.failure or '') and refused.append(r.url[-70:]))
         page.on('pageerror', lambda e: bad.append('JS ERROR ' + str(e)[:200]))
         page.on('response', lambda r: r.status >= 400 and bad.append(f'HTTP {r.status} {r.url[-70:]}'))
         try:
@@ -70,15 +77,18 @@ async def one(browser, gate, path, width):
             await page.screenshot(path=Path(o.out) / f'{name}{"-" + o.tag if o.tag else ""}-{width}.png', full_page=o.full)
         except Exception as e:
             bad.append('FAILED ' + str(e)[:200])
-        print('BAD' if bad else 'OK ', width, path, *bad, sep=' | ')
         await page.close()
+    if refused and tries > 1:
+        return await one(browser, gate, path, width, tries - 1)
+    bad += [f'NOT LOADED {url}' for url in refused[:2]]
+    print('BAD' if bad else 'OK ', width, path, *bad, sep=' | ')
 
 
 async def main():
     Path(o.out).mkdir(parents=True, exist_ok=True)
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel='chrome')
-        gate = asyncio.Semaphore(10)
+        gate = asyncio.Semaphore(6)
         await asyncio.gather(*[one(browser, gate, path, w) for path in o.paths for w in o.w])
         await browser.close()
 

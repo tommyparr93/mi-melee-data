@@ -44,17 +44,17 @@ def player_page(request, pk):
     history = _pr_history(player)
     series = career.series_rows()
 
-    tabs = [('overview', 'Overview', None), ('results', 'Results', len(career.events)), ('h2h', 'Head to head', None)]
+    tabs = [('overview', 'Overview'), ('results', 'Results'), ('h2h', 'Head to head')]
     if show_elo:
-        tabs.append(('wins', 'Best wins', None))
+        tabs.append(('wins', 'Best wins'))
     if series:
-        tabs.append(('series', 'Plays at', None))
+        tabs.append(('series', 'Plays at'))
     if history:
-        tabs.append(('rankings', 'Power rankings', None))
+        tabs.append(('rankings', 'Power rankings'))
     if feature_enabled('stage_analytics', user):
-        tabs.append(('characters', 'Characters and stages', None))
+        tabs.append(('characters', 'Characters and stages'))
     tab = OLD_TABS.get(params.get('tab'), params.get('tab'))
-    if tab not in [key for key, _, _ in tabs]:
+    if tab not in [key for key, _ in tabs]:
         # An old link with only a season or PR filter meant the head-to-head list.
         tab = 'h2h' if (season_id or pr_only) and not params.get('tab') else 'overview'
 
@@ -124,7 +124,7 @@ def _characters_and_stages(player_id):
     return {
         'as': [{'character': r['character'], 'games': r['games'], 'percent': r['pct']} for r in usage['overall'][:8]],
         'against': player_vs_characters(player_id)[:8],
-        'stages': player_stage_records(player_id)[:8],
+        'stages': [dict(r, label=r['stage'].name if r['stage'] else r['label']) for r in player_stage_records(player_id)[:8]],
     }
 
 

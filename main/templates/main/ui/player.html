@@ -23,7 +23,7 @@
     {% if facts.last_played %}<div><dt>Last played</dt><dd>{{ facts.last_played|date:"M j, Y" }}</dd></div>{% endif %}
     {% if home %}<div><dt>Plays most at</dt><dd><a href="{% url 'series_detail' home.slug %}">{{ home.name }}</a></dd></div>{% endif %}
   </dl>
-  <p class="prof-l">{% if features.analytics_access %}<a class="btn" href="{% url 'analytics' %}?tab=h2h&amp;p1={{ player.id }}">Compare with someone</a>{% endif %}{% if player.startgg_url %}<a class="btn" href="{{ player.startgg_url }}" target="_blank" rel="noopener">start.gg profile</a>{% endif %}{% if user.is_staff %}<a class="btn" href="{% url 'admin:main_player_change' player.id %}">Edit</a>{% endif %}</p>
+  <p class="prof-l">{% if features.analytics_access %}<a class="btn" href="{% url 'analytics' %}?tab=h2h&amp;p1={{ player.id }}">Compare</a>{% endif %}{% if player.startgg_url %}<a class="btn" href="{{ player.startgg_url }}" target="_blank" rel="noopener">start.gg profile</a>{% endif %}{% if user.is_staff %}<a class="btn" href="{% url 'admin:main_player_change' player.id %}">Edit</a>{% endif %}</p>
   <p class="fine2 muted">{{ rule }}{% if show_elo %} Elo covers rated sets only, and is not the power ranking. <a href="{% url 'how_elo_works' %}">How Elo works</a>{% endif %}</p>
 </aside>
 <div id="pmain">{% include 'main/ui/_player_main.html' %}</div>

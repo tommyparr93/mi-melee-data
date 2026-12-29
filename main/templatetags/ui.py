@@ -40,6 +40,8 @@ def show_name(player_or_name):
     Rank 2025)") or regional ("(#3, Utah Q1 2025)", "(Chicago #5)"). Other brackets stay."""
     name = getattr(player_or_name, 'name', player_or_name)
     cleaned = clean_tag(name)
+    if not cleaned:     # a few old accounts have no tag at all
+        return 'No name'
     for note in elo._REGIONAL_NOTES:
         cleaned = note.sub('', cleaned).strip() or cleaned
     return cleaned

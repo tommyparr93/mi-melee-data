@@ -34,6 +34,18 @@
     if (current) pane.scrollTop = Math.max(0, current.offsetTop - 170);
   });
 
+  /* Phones: slide the tab strip so the open tab is in view. */
+  const showTab = () => $$('.tabs [aria-current]').forEach(tab => { const strip = tab.parentElement; strip.scrollLeft = tab.offsetLeft - (strip.clientWidth - tab.offsetWidth) / 2; });
+  showTab(); document.addEventListener('htmx:afterSettle', showTab);
+
+  /* A new tab starts at its top, but the page only moves when you had scrolled past the tabs. */
+  document.addEventListener('htmx:afterSwap', event => {
+    const from = event.detail.requestConfig && event.detail.requestConfig.elt;
+    if (!from || !from.matches('.tabs a')) return;
+    const start = event.detail.target.getBoundingClientRect().top + scrollY - top.offsetHeight;
+    if (scrollY > start) scrollTo({ top: start, behavior: 'instant' });
+  });
+
   /* Leave empty boxes out of the address when a filter form asks for its results. */
   document.addEventListener('htmx:configRequest', event => {
     const sent = event.detail.parameters;

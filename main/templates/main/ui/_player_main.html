@@ -1,5 +1,5 @@
 {% load ui %}{% comment %}The tabs and the open tab. Swapped as one piece, so the tabs always show where you are.{% endcomment %}
-<nav class="tabs" aria-label="{{ player|show_name }}" hx-target="#pmain" hx-push-url="true">{% for key, label, count in tabs %}<a id="tab-{{ key }}" href="?tab={{ key }}{% if kept %}&amp;{{ kept }}{% endif %}" hx-get="{{ request.path }}?tab={{ key }}{% if kept %}&amp;{{ kept }}{% endif %}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}{% if count %} <span>{{ count }}</span>{% endif %}</a>{% endfor %}</nav>
+<nav class="tabs" aria-label="{{ player|show_name }}" hx-target="#pmain" hx-push-url="true">{% for key, label in tabs %}<a id="tab-{{ key }}" href="?tab={{ key }}{% if kept %}&amp;{{ kept }}{% endif %}" hx-get="{{ request.path }}?tab={{ key }}{% if kept %}&amp;{{ kept }}{% endif %}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
 {% if tab == 'overview' %}{% include 'main/ui/_tab_overview.html' %}
 {% elif tab == 'results' %}{% include 'main/ui/_tab_results.html' %}
 {% elif tab == 'h2h' %}{% include 'main/ui/_tab_h2h.html' %}
