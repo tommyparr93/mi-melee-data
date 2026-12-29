@@ -1,5 +1,6 @@
 """Tests for Stats on the new look: /analytics/ and its tabs, three players side by side, and /elo/ back in time."""
 import datetime
+import re
 
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
@@ -275,3 +276,16 @@ class EloThenTests(StatsBase):
         short = self.page('/elo/player/1/chart/?to=2026-03-03').context['points']
         self.assertTrue(short and all(point[0] <= '2026-03-03' for point in short))
         self.assertContains(self.page('/elo/player/4/chart/'), 'Not enough')
+
+
+class MarkupTests(StatsBase):
+    def test_no_id_is_used_twice(self):
+        self.crowd()
+        self.games()
+        Player.objects.update(pr_eligible=True)
+        PRSeason.objects.update(is_active=True)
+        self.assertTrue(self.stats('?tab=elo').context['lines'])
+        for url in [f'/analytics/?tab={tab}' for tab in TABS] + ['/analytics/?tab=h2h&p1=1&p2=2&p3=3', f'/elo/?season={self.season.id}']:
+            with self.subTest(url=url):
+                ids = re.findall(r'\sid="([^"]+)"', self.page(url).content.decode())
+                self.assertEqual([i for i in set(ids) if ids.count(i) > 1], [])

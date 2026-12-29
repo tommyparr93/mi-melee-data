@@ -4,8 +4,7 @@ The brief is `NEW_LOOK_PARTS.md`. Mockup: http://127.0.0.1:8010/blend/stats-list
 
 ## Exact next step
 
-Build `/elo/?season=` and `?year=`: `elo_page` in `views_stats_elo.py`, `stats_elo_page.html`, and send `elo_list` in
-`views_rankings.py` there. Then `main/tests_new_stats.py`, the whole suite once, and a Playwright click test at 1440 and 390.
+Nothing left. Changes wanted in files of other parts are under "For other parts".
 
 Files: `views_stats.py` (page and tabs), `views_stats_tabs.py` (Records, The scene, Number one, Power ranking), `views_stats_elo.py`,
 `views_stats_stages.py`, `views_stats_trio.py`, `stats_book.py` (numbers), `ui/stats_*.html`, `site/stats.css`, `site/stats.js`.
@@ -22,9 +21,9 @@ A tab named `x` uses `stats_x.html`.
 - [x] Tab Elo (`?tab=elo`)
 - [x] Tab Characters and stages (`?tab=stages`)
 - [x] Three-player head to head (`?tab=h2h&p3=`)
-- [ ] `/elo/?season=` and `?year=`
-- [ ] Tests `main/tests_new_stats.py`, then the whole suite once
-- [ ] `tools/check_pages.py` at all widths; click every control at 1440 and 390; compare with the mockup
+- [x] `/elo/?season=` and `?year=`
+- [x] Tests `main/tests_new_stats.py`, then the whole suite once
+- [x] `tools/check_pages.py` at all widths; click every control at 1440 and 390; compare with the mockup
 
 ## What the old pages have, and where it goes
 
@@ -56,3 +55,10 @@ A tab named `x` uses `stats_x.html`.
 
 - The season chart's switch from dates to one step per event: the new season page shows dates only, and this matches it.
 - Grouping records by "general" and "records": one tab holds both. The old addresses still open it.
+- Sorting the season and year Elo page by clicking a heading: the "Order" menu does it, and old links with `sort=` and `dir=` still work.
+- The win rate of three players as one line chart: a bar for each player and year instead, so it doesn't rest on color.
+
+## For other parts
+
+- `ui/compare.html` says "Show all 0 sets": the count needs its own number from the view (`add` can't take a list's length).
+- Compare has no way to add a third player. The address is `/analytics/?tab=h2h&p1=&p2=&p3=`.
