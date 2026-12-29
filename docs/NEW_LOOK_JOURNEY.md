@@ -3,14 +3,14 @@
 Job: `NEW_LOOK_PARTS.md`, "Journey". Mockup: `design/blend/journey-list.html`.
 
 ## Next step
-Built, tested, clicked at 1440 and 390. Run `check_pages.py` at all widths and fix what it finds, then report.
+Done. Nothing left to build; `python manage.py test main.tests_new_journey --settings=melee.test_settings` covers it.
 
 ## Checklist
 - [x] server: page, `/journey/trips/` (JSON), `/journey/players/` (search box), switches
 - [x] page and css, wide and phone
 - [x] js: map, play bar, log, towns, big moments, event card, home zip, map options
-- [ ] works without the street map
-- [ ] tests, `check_pages.py`, every control clicked at 1440 and 390, compared with the mockup
+- [x] works without the street map
+- [x] tests, `check_pages.py`, every control clicked at 1440 and 390, compared with the mockup
 
 ## Decisions
 - One layout, Tom's. The engine in `static/js/journey/` is imported, never edited: `JourneyMap` and
@@ -19,3 +19,5 @@ Built, tested, clicked at 1440 and 390. Run `check_pages.py` at all widths and f
 - `?layout=cinematic` (or that default in the switches) opens the map at full size. `timeline` and `split` open the normal page.
 - Own JSON address, because the old one counts DQs as losses. Events where someone only had DQs are left off: they did not play there.
 - The whole history is sent once; `?year=` and the year menu narrow it in the browser.
+- The mockup's "Since" and "Most often" lines gave way to the old page's numbers (events won, highest rank, opponents); the towns table shows where someone went most.
+- The old heat layer is left out: the size of the dots says the same.
