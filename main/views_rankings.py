@@ -1,4 +1,4 @@
-"""Power rankings on the new look: a season's list, the shortlist and the head-to-head grid."""
+"""Power rankings on the new look: a season's list, the nominations and the head-to-head grid."""
 import datetime
 from collections import defaultdict
 from urllib.parse import urlencode
@@ -6,8 +6,10 @@ from urllib.parse import urlencode
 from django.core.cache import cache
 from django.db.models import F, Q
 from django.db.models.functions import Lower
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils.cache import patch_vary_headers
 
 from . import elo_queries
 from .event_page import ordinal
@@ -17,6 +19,8 @@ from .records import counts
 from .site_settings import feature_enabled
 from .views import _data_version, _season_graphic, _sorted_season_results
 from .views_browse import _michigan_ranks
+from .views_compare import _number
+from .views_event import side_of
 
 INACTIVE = ('IM', '0')      # one 2019 graphic wrote #0 for "inactive"
 
@@ -109,26 +113,19 @@ def season_page(request, pk):
         words, way = _move(rank, before.get(pid), pid in seen) if before is not None else ('', '')
         rows.append({
             'rank': rank, 'player': result.player, 'record': records[pid], 'move': words, 'way': way,
-            'before': (before or {}).get(pid), 'history': history,
+            'history': history,
             'elo': history['events'][-1]['after'] if history['events'] else history['start']})
     ranked = [r for r in rows if r['rank'].isdigit() and r['rank'] != '0']
     podium = ranked[:3] if [r['rank'] for r in ranked[:3]] == ['1', '2', '3'] else []
 
-    climbed = [r for r in ranked if (r['before'] or '').isdigit() and int(r['before']) > int(r['rank'])]
-    climber = max(climbed, key=lambda r: int(r['before']) - int(r['rank']), default=None)
-    first = ranked[0] if ranked else None
     from .templatetags.ui import show_name
     lines = [{'name': show_name(r['player']),
               'points': [[season.start_date.isoformat(), round(r['history']['start'])]]
               + [[e['date'], round(e['after'])] for e in r['history']['events']]}
              for r in ranked if r['history']['events']] if show_elo and season.start_date else []
     context.update(
-        podium=podium, ranked=ranked[len(podium):], ranked_count=len(ranked), first=first, results=True,
-        first_was=ordinal(int(first['before'])) if first and (first['before'] or '').isdigit() else None,
-        climber=climber if climber is not first else None,
-        climbed_from=ordinal(int(climber['before'])) if climber else None,
-        climbed_to=ordinal(int(climber['rank'])) if climber else None,
-        fresh=sum(not r['before'] for r in ranked) if before is not None else 0,
+        podium=podium, ranked=ranked[len(podium):], ranked_count=len(ranked), results=True,
+        first=ranked[0] if ranked else None,
         others=[('Honorable mentions', [r for r in rows if r['rank'] == 'HM']),
                 ('Inactive', [r for r in rows if r['rank'] in INACTIVE]),
                 ('Also listed', [r for r in rows if not r['rank'].isdigit() and r['rank'] not in ('HM', *INACTIVE)])],
@@ -147,9 +144,10 @@ def _top_elo(limit=20):
             for pid, rank in ranks.items()]
 
 
-# --- Shortlist and grid ----------------------------------------------------------------
+# --- Nominations and grid --------------------------------------------------------------
 
-SHORTLIST_SORTS = {      # the keys are the ones the old page used, so its links still sort
+FIRST_ROWS = 20     # the rest wait behind "Show more"
+NOMINATION_SORTS = {      # the keys are the ones the old page used, so its links still sort
     'name': ('Name', lambda r: r['name'].lower(), False),
     'wr': ('Best win rate', lambda r: (r['record']['percent'] or -1, r['record']['wins']), True),
     'total': ('Most events', lambda r: r['record']['events'], True),
@@ -158,12 +156,12 @@ SHORTLIST_SORTS = {      # the keys are the ones the old page used, so its links
 }
 
 
-def shortlist(request):
-    """Players the PR team is looking at this season, with their season so far."""
+def nominations(request):
+    """Players nominated for this season's ranking, with their season so far."""
     from .templatetags.ui import show_name
     season = PRSeason.objects.filter(is_active=True).first()
     query = (request.GET.get('q') or '').strip()[:60]
-    sort = request.GET.get('ordering') if request.GET.get('ordering') in SHORTLIST_SORTS else 'name'
+    sort = request.GET.get('ordering') if request.GET.get('ordering') in NOMINATION_SORTS else 'name'
     players = Player.objects.filter(pr_eligible=True).select_related('main_char')
     if query:
         players = players.filter(name__icontains=query)
@@ -185,21 +183,52 @@ def shortlist(request):
     for row in rows:
         row['elsewhere'] = row['record']['events'] - row['michigan']
     rows.sort(key=lambda r: r['name'].lower())
-    _, value, biggest_first = SHORTLIST_SORTS[sort]
+    _, value, biggest_first = NOMINATION_SORTS[sort]
     rows.sort(key=value, reverse=biggest_first)
     return render(request, 'main/ui/shortlist.html', {
-        'rows': rows, 'season': season, 'name': short_name(season) if season else '', 'query': query, 'sort': sort,
-        'sorts': [(key, value[0]) for key, value in SHORTLIST_SORTS.items()]})
+        'parts': [part for part in (rows[:FIRST_ROWS], rows[FIRST_ROWS:]) if part], 'rows': rows, 'season': season, 'name': short_name(season) if season else '', 'query': query, 'sort': sort,
+        'sorts': [(key, value[0]) for key, value in NOMINATION_SORTS.items()]})
+
+
+def _grid_sets(season, ids):
+    """The sets the grid counts, and so the ones a click on a score lists. Leave DQs out with counts()."""
+    return Set.objects.filter(pr_eligible=True, tournament__pr_season=season, player1_id__in=ids, player2_id__in=ids)
+
+
+def _pair(season, players, one, two):
+    """Two nominated players' sets this season, newest first, for the pop-up behind a score."""
+    first, second = (next((p for p in players if p.id == pid), None) for pid in (one, two))
+    if not season or not first or not second or first == second:
+        raise Http404('Not two nominated players.')
+    sets = []
+    for played in (_grid_sets(season, {one, two}).select_related('tournament', 'player1', 'player2')
+                   .order_by(F('tournament__date').desc(nulls_last=True), '-tournament_id', '-id')):
+        if counts(played.player1_score, played.player2_score, played.winner_id, played.player1_id, played.player2_id):
+            winner = first if played.winner_id == one else second
+            row = side_of(played, winner.id, show_elo=False)        # the winner's games first
+            sets.append({'event': played.tournament, 'round': row['round'], 'score': row['score'], 'winner': winner})
+    wins = sum(row['winner'] is first for row in sets)
+    return {'first': first, 'second': second, 'wins': wins, 'losses': len(sets) - wins, 'sets': sets}
 
 
 def grid(request):
-    """Everyone on the shortlist against everyone else, this season's PR sets."""
+    """Every nominated player against every other, this season's PR sets.
+
+    ?p1=<id>&p2=<id> are the sets behind one score: the pop-up asks for just those, and the
+    same address opened as a page shows them above the grid."""
     season = PRSeason.objects.filter(is_active=True).first()
     players = list(Player.objects.filter(pr_eligible=True).select_related('main_char').order_by(Lower('name')))
     ids = {p.id for p in players}
+    context = {'players': players if season else [], 'season': season, 'name': short_name(season) if season else ''}
+    if 'p1' in request.GET or 'p2' in request.GET:
+        context['pair'] = _pair(season, players, _number(request.GET.get('p1')), _number(request.GET.get('p2')))
+        if request.headers.get('HX-Request'):
+            response = render(request, 'main/ui/_grid_sets.html', context)
+            patch_vary_headers(response, ['HX-Request'])
+            return response
     won = defaultdict(int)
     if season:
-        rows = Set.objects.filter(pr_eligible=True, tournament__pr_season=season, player1_id__in=ids, player2_id__in=ids)
+        rows = _grid_sets(season, ids)
         for p1, p2, s1, s2, winner in rows.values_list('player1_id', 'player2_id', 'player1_score', 'player2_score',
                                                        'winner_id'):
             if counts(s1, s2, winner, p1, p2):
@@ -212,8 +241,9 @@ def grid(request):
             cells.append({'other': column, 'same': row == column, 'wins': wins, 'losses': losses, 'met': wins + losses,
                           'way': 'up' if wins > losses else 'down' if losses > wins else ''})
         table.append({'player': row, 'cells': cells})
-    return render(request, 'main/ui/grid.html', {'players': players if season else [], 'table': table,
-                                                 'name': short_name(season) if season else ''})
+    response = render(request, 'main/ui/grid.html', {**context, 'table': table})
+    patch_vary_headers(response, ['HX-Request'])
+    return response
 
 
 def elo_list(request):

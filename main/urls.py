@@ -24,7 +24,7 @@ urlpatterns = [
     path('pr_season/<int:pk>', by_look(new=views_rankings.season_page, old=views.PrSeasonDetailView.as_view()),
          name='pr_season_details'),
     path('join_duplicate', views.join_duplicate, name='join_duplicate'),
-    path('pr-eligible-players/', by_look(new=views_rankings.shortlist, old=PrEligiblePlayerListView.as_view()),
+    path('pr-eligible-players/', by_look(new=views_rankings.nominations, old=PrEligiblePlayerListView.as_view()),
          name='pr_eligible_players'),
     path('pr-table/', by_look(new=views_rankings.grid, old=views.pr_table), name='pr_table'),
     path('seasons/', PRSeasonListView.as_view(), name='pr_season_list'),

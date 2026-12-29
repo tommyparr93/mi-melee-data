@@ -27,7 +27,7 @@ PAGES = [
     ('/tournaments/1354624', SAME, 'players'), ('/tournaments/1247386', SAME, 'players'),
     ('/series/', SAME, 'By series'), ('/series/?active=1', SAME, 'By series'), ('/series/moonwalkers/', SAME, 'Moonwalkers'),
     ('/pr_season/10', SAME, '2026 Dawn'), ('/pr_season/11', SAME, 'no ranking yet'),
-    ('/pr-eligible-players/', SAME, 'shortlist'), ('/pr-table/', SAME, '<h1'),
+    ('/pr-eligible-players/', SAME, 'PR nominations'), ('/pr-table/', SAME, '<h1'),
     ('/analytics/', SAME, '<h1'), ('/analytics/?tab=records', SAME, '<h1'), ('/analytics/?tab=pr', SAME, '<h1'),
     ('/analytics/?tab=h2h', '/compare/', 'Compare two players'),
     ('/analytics/?tab=h2h&p1=500427&p2=36330', '/compare/?p1=500427&p2=36330', 'Every set'),
