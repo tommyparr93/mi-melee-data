@@ -1,0 +1,25 @@
+{% load ui %}{% if part %}<title>Stats and records | MI Melee Stats</title>{% endif %}{% comment %}The years, the tabs and the open tab. Swapped as one piece when any of them changes.{% endcomment %}
+<aside class="st-side" aria-label="Time">
+  <h1>Stats and records</h1>
+  <nav class="yrs" aria-label="Year" hx-target="#stats" hx-push-url="true">
+    <a id="yr-all" href="?tab={{ tab }}{% if own %}&amp;{{ own }}{% endif %}" hx-get="{{ request.path }}?tab={{ tab }}{% if own %}&amp;{{ own }}{% endif %}"{% if not when %} aria-current="true"{% endif %}>All time<span>{{ all_events|commas }} events</span></a>
+    {% for y, n in years %}<a id="yr-{{ y }}" href="?tab={{ tab }}&amp;year={{ y }}{% if own %}&amp;{{ own }}{% endif %}" hx-get="{{ request.path }}?tab={{ tab }}&amp;year={{ y }}{% if own %}&amp;{{ own }}{% endif %}"{% if y == year %} aria-current="true"{% endif %}>{{ y }}<span>{{ n|commas }} event{{ n|pluralize }}</span></a>{% endfor %}
+  </nav>
+  <form class="st-pick" data-filters action="{{ request.path }}" hx-get="{{ request.path }}" hx-target="#stats" hx-push-url="true" hx-trigger="change">
+    <input type="hidden" name="tab" value="{{ tab }}">
+    {% if year %}<input type="hidden" name="year" value="{{ year }}">{% endif %}{% if tab != 'records' %}{% for key, value in own_list %}<input type="hidden" name="{{ key }}" value="{{ value }}">{% endfor %}{% endif %}
+    <select class="field{% if season %} on{% endif %}" name="season" id="st-season" aria-label="Season"><option value="">Any season</option>{% for s in seasons %}<option value="{{ s.id }}"{% if s.id == season.id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
+    {% if tab == 'records' %}<select class="field" name="region" id="st-region" aria-label="Whose records"><option value="">Michigan players</option><option value="all"{% if everyone %} selected{% endif %}>Everyone</option></select>{% endif %}
+    <noscript><button class="btn">Show</button></noscript>
+  </form>
+  <dl>
+    <div><dt>Players</dt><dd>{{ scene.players|commas }}</dd></div>
+    <div><dt>Sets</dt><dd>{{ scene.sets|commas }}</dd></div>
+    <div><dt>Towns</dt><dd>{{ scene.towns|length }}</dd></div>
+    {% if show_elo and scene.upsets is not None %}<div><dt>Upsets</dt><dd>{{ scene.upsets }}% of sets</dd></div>{% endif %}
+  </dl>
+</aside>
+<div class="st-body">
+<nav class="tabs" aria-label="Stats" hx-target="#stats" hx-push-url="true">{% for key, label in tabs %}<a id="tab-{{ key }}" href="?tab={{ key }}{% if when %}&amp;{{ when }}{% endif %}" hx-get="{{ request.path }}?tab={{ key }}{% if when %}&amp;{{ when }}{% endif %}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
+{% include body %}
+</div>

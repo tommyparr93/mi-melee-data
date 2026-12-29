@@ -1,0 +1,7 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}Stats and records | MI Melee Stats{% endblock %}
+{% block description %}Records, streaks, rivalries and numbers from Michigan Melee.{% endblock %}
+{% block preview_title %}Stats and records{% endblock %}
+{% block preview_text %}Records, streaks, rivalries and numbers from Michigan Melee.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/player.css' %}"><link rel="stylesheet" href="{% asset 'site/stats.css' %}"><script src="{% asset 'site/lines.js' %}" defer></script><script src="{% asset 'site/stats.js' %}" defer></script>{% endblock %}
+{% block content %}<div class="st" id="stats">{% include 'main/ui/stats_main.html' %}</div>{% endblock %}

@@ -1,0 +1,31 @@
+/* Stats and records. Uses .tabs, .ch, .lt, .chartbox and .tip from player.css. */
+@layer page {
+  .st { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 32px; align-items: start } .st-body { min-width: 0; overflow-anchor: none } .st .card { overflow: clip }
+  .st-side { position: sticky; top: calc(var(--top-h) + 20px); padding: 8px 0 0 4px } .st-side h1 { font-size: 32px }
+  .yrs { display: flex; flex-direction: column; gap: 2px; margin: 18px 0 12px } .yrs a { display: flex; justify-content: space-between; gap: 12px; margin-left: -14px; padding: 9px 14px; border-radius: var(--round); color: var(--ink); font-weight: 600; white-space: nowrap } .yrs a:hover { background: var(--sunk); text-decoration: none } .yrs span { color: var(--muted); font-weight: 400 }
+  .yrs a[aria-current] { background: var(--accent); color: #fff } .yrs [aria-current] span { color: inherit }
+  .st-pick { display: grid; gap: 10px; margin: 0 0 20px -14px } .st-pick .field { width: 100% } .st-pick .field.on { border-color: var(--accent); background: var(--accent-soft) }
+  .st-side dl { margin: 0; border-top: 1px solid var(--field-line) } .st-side dl > div { display: flex; justify-content: space-between; gap: 12px; padding: 8px 0 } .st-side dt { color: var(--muted) } .st-side dd { margin: 0; font-weight: 650 }
+
+  /* the record book: record, held by, mark, details, date, arrow */
+  .bk { position: relative; display: grid; grid-template-columns: 232px minmax(0, 1.05fr) 190px minmax(0, 1fr) 106px 12px; gap: 14px; align-items: center; min-height: 50px; padding: 4px 20px; border-top: 1px solid var(--line) } .bk-h { min-height: 42px; color: var(--muted); font-size: 14px }
+  .bk-g { padding: 9px 20px; border-top: 1px solid var(--line); background: var(--bg); font-size: 14px; font-weight: 650; letter-spacing: 0; line-height: 20px }
+  .bk > * { min-width: 0 } .bk > .hit { position: absolute } .bk-t { font-weight: 600 } .bk-p { display: flex; align-items: center; gap: 9px } .bk-p > .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 } .bk-p > .muted { flex: none }
+  .bk-m { white-space: nowrap } .bk-m :is(b, a) { font-size: 18px; font-weight: 700 } .bk-m small { margin-left: 3px } .bk-w { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .bk-w .name { color: var(--accent) } .bk-d { white-space: nowrap }
+  .bk:has([data-expand]):hover { background: var(--hover) } .bk:has([aria-expanded=true]) { background: var(--accent-soft) !important }
+  .bk:has([data-expand])::after { content: ""; grid-column: -2; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -2px } .bk:has([aria-expanded=true])::after { rotate: 225deg; translate: 0 2px }
+  .bk-more { background: var(--hover) } .bk-more .bk { min-height: 42px } .bk-more .bk-t { color: var(--muted); font-weight: 400; text-align: right }
+
+  @media (max-width: 1400px) { .bk { grid-template-columns: 210px minmax(0, 1.05fr) 170px minmax(0, 1fr) 12px } .bk-d { display: none } }
+  @media (max-width: 1280px) { .st { grid-template-columns: 200px minmax(0, 1fr); gap: 22px } .bk { grid-template-columns: 196px minmax(0, 1.05fr) 160px minmax(0, 1fr) 12px } }
+  @media (max-width: 960px) {
+    .st { grid-template-columns: minmax(0, 1fr); gap: 16px } .st-side { position: static; padding: 0 }
+    .yrs { flex-direction: row; gap: 6px; margin: 14px calc(var(--gap) * -1) 12px; padding: 0 var(--gap); overflow-x: auto; scrollbar-width: none } .yrs a { align-items: center; min-height: 44px; margin: 0; background: var(--card) } .yrs span { display: none }
+    .st-pick { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); margin: 0 0 14px } .st-side dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px }
+    .tabs { margin-inline: calc(var(--gap) * -1); padding-inline: var(--gap) }
+  }
+  @media (max-width: 700px) {
+    .bk { grid-template-columns: minmax(0, 1fr) auto 12px; gap: 2px 10px; padding: 11px 16px } .bk-h, .bk-w { display: none } .bk-g { padding-inline: 16px } .bk-t { grid-column: 1 / -1; color: var(--muted); font-weight: 400 } .bk-p { flex-wrap: wrap; gap: 0 8px } .bk:has([data-expand])::after { grid-column: 3; grid-row: 2 }
+    .bk-more .bk { grid-template-columns: 34px minmax(0, 1fr) auto 12px } .bk-more .bk-t { grid-column: auto; text-align: left }
+  }
+}
