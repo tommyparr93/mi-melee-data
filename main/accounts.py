@@ -55,7 +55,6 @@ def current_path(request):
     return request.get_full_path()
 
 
-def login_url_with_next(request, next_url=None, base=None):
+def login_url_with_next(request, next_url=None):
     next_url = next_url or (current_path(request) if request is not None else '')
-    base = base or settings.LOGIN_URL
-    return f'{base}?{urlencode({"next": next_url})}' if next_url else base
+    return f'{settings.LOGIN_URL}?{urlencode({"next": next_url})}' if next_url else settings.LOGIN_URL

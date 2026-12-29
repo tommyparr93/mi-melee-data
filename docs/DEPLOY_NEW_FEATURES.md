@@ -5,7 +5,7 @@ This covers the Elo pages, journey v2 (MapLibre + Protomaps), replays, viewer ac
 **Most new features start switched off.** Elo pages, journey v2, replays and stage stats stay hidden until you turn them on in Site Switches. These changes show as soon as you deploy:
 - **Series.** The Series link and pages, and "This week in Michigan" on the home page. Only confirmed series appear.
 - **Tournaments page.** New filters, and online events are hidden by default.
-- **Accounts.** The Log in and Sign up buttons.
+- **Accounts.** The Log in button. Nobody can sign up: staff make accounts at `/admin/auth/user/add/` (see step 7).
 - **Set tables.** A Round column on player pages.
 - **`/pr-table/`.** Now for superusers only.
 - **Login page.** It moves from `/admin/login/` to `/accounts/login/`, and the red Admin button only shows for staff.
@@ -146,12 +146,15 @@ Go to `/admin/main/sitesettings/` (or Admin, then Site Switches).
 | `journey_access`, `analytics_access` | Everyone (as today) |
 | Daily limits | 200 games watched and 20 downloads per account; staff are exempt |
 
+**Accounts:** sign-up is closed in code (`ACCOUNT_ADAPTER` in `melee/settings.py`), so "Logged-in users" means only people staff made accounts for. A superuser adds one at `/admin/auth/user/add/` with a temporary password, and the person changes it at `/accounts/password/change/`. Only superusers should make accounts, because anyone who can edit users can give themselves more rights.
+
 **PR notable:** with an active season, the first eligibility change or import recalculates it. On the December 2026 data, 200 notable players become 57. Players ranked on SSBMRank or on another region's PR in the last two years are still highlighted in the H2H PR view through a separate "ranked elsewhere" rule. Preview with `recompute_pr_notable --dry-run`, or the "Recalculate PR notable" button on the admin Players list.
 
 ## 8. Smoke test
 
 - Logged out, these should load: `/`, `/player/<id>/`, `/tournaments`, `/series/`, `/analytics/`, `/journey/?player=<id>`, `/elo/`.
 - `/replays/set/<id>/` should redirect to the login page when watching is set to Logged-in.
+- `/accounts/signup/` should say new accounts are closed.
 - Log in at `/accounts/login/`, watch a replay, and download a game.
 - Upload a small archive at `/replays/upload/` and publish it from the review page.
 - The journey map should show streets and labels. If it shows state outlines only, check `MAP_PMTILES_FILE` and the `/maps/` nginx block, and look for a `206` in the network tab.

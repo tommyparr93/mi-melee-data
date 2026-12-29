@@ -3,7 +3,7 @@
 CLAUDE.md is kept out of git (`.git/info/exclude`), so these changes are written here for Tom to review and apply. Each one names the section it belongs in. Apply them once the branch is live.
 
 ## Stack: add
-- django-allauth for viewer accounts (sign-up and login at `/accounts/`). Django admin keeps its own login.
+- django-allauth for viewer accounts (login at `/accounts/`; sign-up is closed, staff make accounts in Django admin). Django admin keeps its own login.
 - MapLibre GL JS + PMTiles for the journey map (journey v2), with map files self-hosted under `MAP_FILES_ROOT`. The old journey page (Leaflet) stays behind the `journey_v2` switch.
 - Node.js 18 or newer on the server for replay analysis. The analyzer is one bundled file, `main/replays/node/analyze.cjs`, built from `tools/replay-analyzer/` (slippi-js, LGPL-3.0).
 - Slippi Lab (SolidJS) is forked in `frontend/slippilab/` and built into `static/vendor/slippilab/`. Its character animation zips are game data: never commit them.
@@ -47,7 +47,7 @@ Also add:
 | `/series/`, `/series/<slug>/` | Series (confirmed only) | Public |
 | `/series/<slug>/manage/` | Edit a series' real details | Staff and the series' managers |
 | `/series/review/` | Review grouping suggestions | Staff |
-| `/accounts/...` | Sign up, log in, account page | Public |
+| `/accounts/...` | Log in, account page (sign-up is closed) | Public |
 
 **Change:** the `/admin/` row ("also the login page") becomes "Django admin (staff); site login is `/accounts/login/` (`LOGIN_URL`)".
 

@@ -63,7 +63,7 @@
       <a class="nav-link link-light" href="{% url 'ask_tom' %}">Ask Tom</a>
     </li>
     {% endif %}
-    {# Right side. The Admin button is for staff only; everyone else sees log in / sign up or their account menu. #}
+    {# Right side. The Admin button is for staff only; everyone else sees log in or their account menu. #}
     {% if user.is_authenticated %}
      {% if user.is_staff %}
      <li class="btn-group dropdown ms-auto ml-auto" id="nav-admin">
@@ -95,9 +95,6 @@
     {% else %}
      <li class="nav-item ms-auto ml-auto" id="nav-login">
        <a class="nav-link link-light" href="{% url 'account_login' %}{% if request.path != '/' and not '/accounts/' in request.path %}?next={{ request.get_full_path|urlencode }}{% endif %}">Log in</a>
-     </li>
-     <li class="nav-item" id="nav-signup">
-       <a class="btn btn-outline-light btn-sm my-1 me-1 mr-1" href="{% url 'account_signup' %}{% if request.path != '/' and not '/accounts/' in request.path %}?next={{ request.get_full_path|urlencode }}{% endif %}">Sign up</a>
      </li>
     {% endif %}
 
