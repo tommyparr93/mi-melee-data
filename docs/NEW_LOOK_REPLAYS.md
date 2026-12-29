@@ -12,14 +12,14 @@ Rules and the job: `NEW_LOOK_PARTS.md`. Mockups: `replays.html`, `watch.html`, `
 - [x] Upload list
 - [x] Upload progress and review: match, link names, swap, publish, unpublish, retry
 - [x] Unit tests (`main/tests_new_replays.py`)
-- [ ] Photos against the mockups at 1440, 1920, 390
-- [ ] Every control clicked at 1440 and 390
-- [ ] `tools/check_pages.py` at seven widths
-- [ ] The whole test suite once
+- [x] Photos against the mockups at 1440, 1920, 390
+- [x] Every control clicked at 1440 and 390
+- [x] `tools/check_pages.py` at seven widths
+- [x] The whole test suite once
 
 ## Exact next step
 
-Run the browser checks on a copy of the site with its own database (uploads change data, so never on the shared one).
+Nothing left in this part. To check uploads again, use a copy of the site with its own database, never the shared one.
 
 ## Decisions
 
@@ -29,12 +29,19 @@ Run the browser checks on a copy of the site with its own database (uploads chan
 - A name linked on the review page changes only that upload and teaches no alias, because an alias would change other people's uploads.
 - A set somebody published counts as looked at, so it leaves "Have a look at these".
 - People without permission get a page that says adding replays is for organizers, still with status 403.
-- On Windows the registry can call `.js` files `text/plain`; then the viewer doesn't start on a dev machine. Add the type with `mimetypes.add_type('text/javascript', '.js')` when that happens. The server isn't affected.
+- On Windows the registry can call `.js` files `text/plain`; then the viewer doesn't start on a dev machine. Add the type with `mimetypes.add_type('text/javascript', '.js')` when that happens. The server was not checked for this.
 
-## For the lead: the player's Replays tab
+## For the lead
 
-- Data: `views_replays_new.player_replays(player, user, params)`. Template: `main/ui/replays_player_tab.html`. Show the tab when `views_replays_new.has_replays(player, user)`.
-- In `views_player.py`: add the tab to `TABS`, and take `'replays'` out of `OLD_TABS`. Its filters and "Show more" already work through `/player/<id>/replays/`, which without HTMX goes to `/player/<id>/?tab=replays`.
+- The player's Replays tab is wired (ddc68d7).
+- `base_new.html`: the menu has no link to uploads, which matters when replays are off and uploads are on.
+- `base_new.html`: Replays isn't marked as the current page on `replay_rs_watch` and the upload pages.
+- `base_new.html`: the default description and preview text mention Elo even with Elo off. The replay pages set their own.
+
+## Known, not changed
+
+- Undoing a wrong hand match keeps the name it taught (`review._learn`), so a later upload can link that name to the wrong player. The old page does the same.
+- Not tried: zips of hundreds of MB, a real network cut in the middle of an upload, the server's own upload limits.
 
 ## Old controls and where they went
 
