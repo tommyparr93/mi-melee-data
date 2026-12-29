@@ -1,0 +1,31 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}Replays | MI Melee Stats{% endblock %}
+{% block description %}Watch Michigan Melee sets in your browser.{% endblock %}
+{% block preview_title %}Replays{% endblock %}
+{% block preview_text %}Watch Michigan Melee sets in your browser.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/replays.css' %}">{% endblock %}
+{% block content %}
+<header class="rh"><h1>Replays</h1>{% include 'main/ui/_replays_count.html' %}{% if can_upload %}<span class="rh-b"><a class="btn" href="{% url 'replay_upload_list' %}">Uploads</a><a class="btn btn-main" href="{% url 'replay_upload' %}">Add replays</a></span>{% endif %}</header>
+<div class="beside">
+<section class="card rl" aria-label="Replays">
+  <form class="tools filters" id="replay-filters" data-filters action="{{ request.path }}" hx-get="{{ request.path }}" hx-target="#list" hx-push-url="true" hx-trigger="change, submit, input delay:250ms from:#f-q" hx-sync="this:replace">
+    <input class="field" type="search" name="q" id="f-q" value="{{ f.q }}" placeholder="Find a player" aria-label="Find a player" autocomplete="off">
+    <button type="button" class="btn btn-f" aria-expanded="false">Filters</button>
+    <select class="field" name="character" aria-label="Character"><option value="">Any character</option>{% for c in characters %}<option value="{{ c.id }}"{% if c.id == f.character %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
+    <select class="field" name="vs" aria-label="Against character"><option value="">against anyone</option>{% for c in characters %}<option value="{{ c.id }}"{% if c.id == f.vs %} selected{% endif %}>against {{ c.name }}</option>{% endfor %}</select>
+    <select class="field" name="tournament" aria-label="Event"><option value="">Any event</option>{% for e in events %}<option value="{{ e.id }}"{% if e.id == f.tournament %} selected{% endif %}>{{ e.name }}, {{ e.date|date:"M j, Y" }}</option>{% endfor %}</select>
+    <details class="more more-f"><summary>More filters</summary><div class="menu">
+      <select class="field" name="stage" aria-label="Stage"><option value="">Any stage</option>{% for id, name in stages %}<option value="{{ id }}"{% if id == f.stage %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+      <select class="field" name="min_damage" aria-label="Biggest combo"><option value="">Any combos</option>{% for d in damages %}<option value="{{ d }}"{% if d == f.min_damage %} selected{% endif %}>A combo of {{ d }}% or more</option>{% endfor %}</select>
+      <select class="field" name="region" aria-label="Where"><option value="">Events in Michigan</option><option value="all"{% if f.region == 'all' %} selected{% endif %}>Events everywhere</option></select>
+      <label class="fd">From<input class="field" type="date" name="date_from" value="{{ f.date_from }}"></label>
+      <label class="fd">To<input class="field" type="date" name="date_to" value="{{ f.date_to }}"></label>
+      <select class="field" name="sort" aria-label="Order">{% for key, label in sorts %}<option value="{% if key != 'recent' %}{{ key }}{% endif %}"{% if key == f.sort %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    </div></details>
+    <noscript><button class="btn">Show</button></noscript>
+  </form>
+  <div id="list">{% include 'main/ui/_replays_list.html' %}</div>
+</section>
+<aside class="card peek" id="peek" aria-live="polite" aria-label="Picked set"{% if rows %} hx-get="{% url 'replay_peek' rows.0.rs.id %}" hx-trigger="load[innerWidth>1180]"{% endif %}><p class="empty">Pick a set to see it here.</p></aside>
+</div>
+{% endblock %}

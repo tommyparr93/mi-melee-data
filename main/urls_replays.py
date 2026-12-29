@@ -1,11 +1,13 @@
 """Public replay URLs. Included from main/urls.py. Owned by the replay viewer workstream."""
 from django.urls import path
 
-from . import views_replays
+from . import views_replays, views_replays_new as new
+from .look import by_look, new_look_only
 
 urlpatterns = [
     path('player/<int:pk>/replays/', views_replays.player_replays_tab, name='player_replays_tab'),
-    path('replays/', views_replays.replay_browser, name='replay_browser'),
+    path('replays/', by_look(new=new.browse, old=views_replays.replay_browser), name='replay_browser'),
+    path('replays/rs/<int:pk>/peek/', new_look_only(new.peek), name='replay_peek'),
     path('replays/set/<int:set_id>/', views_replays.replay_set_watch, name='replay_set_watch'),
     path('replays/rs/<int:pk>/', views_replays.replay_rs_watch, name='replay_rs_watch'),
     path('replays/viewer/', views_replays.replay_viewer, name='replay_viewer'),

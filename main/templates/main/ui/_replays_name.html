@@ -1,0 +1,1 @@
+{% load ui %}{% if side.player %}<a class="name" href="{% url 'player_detail' side.player.id %}">{{ side.player|show_name }}</a>{% else %}<span class="nm">{{ side.name|show_name }}</span>{% endif %}

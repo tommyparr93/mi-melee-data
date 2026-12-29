@@ -135,3 +135,111 @@ class TakeOverTests(TestCase):
         self.send(self.first, self.event, games, title)
         mine.refresh_from_db()
         self.assertEqual(mine.player2, self.walrus)
+
+
+class NewReplayPages(old._ReplayFixture):
+    """The old pages' fixture: a published Michigan set, a hidden side set, a published one out of state."""
+
+    def setUp(self):
+        super().setUp()
+        self._level(new_look='public', elo_page='public')
+
+    def page(self, url, status=200, **kw):
+        response = self.client.get(url, **kw)
+        self.assertEqual(response.status_code, status, url)
+        return response
+
+
+class BrowseTests(NewReplayPages):
+    URL = '/replays/'
+
+    def names(self, query='', **kw):
+        return [row['rs'].id for row in self.page(self.URL + query, **kw).context['rows']]
+
+    def test_who_sees_what(self):
+        response = self.page(self.URL)
+        self.assertTemplateUsed(response, 'main/ui/replays_browse.html')
+        self.assertContains(response, 'Winners Semi-Final')
+        self.assertNotContains(response, 'Charlie')             # hidden, so staff only
+        self.assertNotContains(response, reverse('replay_upload'))
+        self.assertEqual(self.names(), [self.rs.id])            # Michigan first, like the old page
+        self.assertEqual(self.page(f'/replays/rs/{self.side.id}/peek/', 404).status_code, 404)
+        self.client.force_login(self.staff)
+        self.assertCountEqual(self.names(), [self.rs.id, self.side.id])
+        self.assertContains(self.page(f'/replays/rs/{self.side.id}/peek/'), 'Hidden')
+
+    def test_switches_decide_like_before(self):
+        self._level(replays_public='login')
+        for url in (self.URL, f'/replays/rs/{self.rs.id}/peek/'):
+            self.assertEqual(self.page(url, 302).url.split('?')[0], '/accounts/login/')
+        self.client.force_login(self.user)
+        self.page(self.URL)
+        self._level(replays_public='off')
+        self.page(self.URL, 404)
+
+    def test_old_look_is_unchanged(self):
+        self._level(new_look='off')
+        self.assertTemplateUsed(self.page(self.URL), 'main/replays/browser.html')
+        self.page(f'/replays/rs/{self.rs.id}/peek/', 404)
+
+    def test_every_filter(self):
+        both = [self.other_rs.id, self.rs.id]
+        for query, wanted in (
+                ('?region=all', both), ('?region=all&sort=oldest', both[::-1]), ('?q=bravo', [self.rs.id]), ('?q=nobody', []),
+                (f'?tournament={self.other_t.id}', [self.other_rs.id]), ('?character=2', [self.rs.id]), ('?character=20', []),
+                ('?character=2&vs=9', [self.rs.id]), ('?character=9&vs=2&stage=31', [self.rs.id]), ('?character=2&vs=2', []),
+                ('?stage=8', []), ('?min_damage=60', [self.rs.id]), ('?min_damage=80', []), ('?date_from=2026-03-15', []),
+                ('?date_to=2026-03-15', [self.rs.id]), ('?date_from=rubbish&page=x&sort=zzz&stage=a', [self.rs.id])):
+            self.assertEqual(self.names(query), wanted, query)
+        for sort in ('upset', 'elo', 'long', 'games'):
+            self.assertCountEqual(self.names(f'?region=all&sort={sort}'), both)
+        self.assertContains(self.page(self.URL + '?q=nobody'), 'No replays match')
+        self.assertContains(self.page(self.URL + '?character=2&vs=9'), 'Fox won 1, Marth won 1.')
+
+    def test_character_filters_look_at_single_games(self):
+        """Fox against Marth on a stage only finds sets where that very game was played there."""
+        game = self.games[0]
+        game.players.filter(character_id=9).update(character_id=20)      # game 1, on Battlefield: Fox against Falco
+        self.assertEqual(self.names('?character=2&vs=9&stage=31'), [])
+        self.assertEqual(self.names('?character=2&vs=9'), [self.rs.id])
+
+    def test_elo_off_never_mentions_it(self):
+        from main.models import SetRating
+        SetRating.objects.create(set=self.set, date='2026-03-14', player1_before=1500, player1_after=1520, player2_before=1600, player2_after=1580,
+                                 player1_expected=.36, tournament_k=1, margin_k=1)
+        self.assertContains(self.page(self.URL), '36%')
+        self.assertContains(self.page(f'/replays/rs/{self.rs.id}/peek/'), 'who had a 36% chance')
+        self._level(elo_page='off')
+        for url in (self.URL, f'/replays/rs/{self.rs.id}/peek/', self.URL + '?sort=upset'):
+            self.assertNotContains(self.page(url), 'Elo', msg_prefix=url)
+
+    def test_winner_comes_first_whatever_the_side(self):
+        ReplaySet.objects.filter(pk=self.rs.pk).update(p1_score=1, p2_score=2)
+        row = self.page(self.URL).context['rows'][0]
+        self.assertEqual((row['win']['name'], row['win']['score'], row['lose']['name']), ('Bravo', 2, 'Alpha'))
+        games = self.page(f'/replays/rs/{self.rs.id}/peek/').context['games']
+        self.assertEqual([g['who']['name'] for g in games], ['Alpha', 'Bravo'])
+
+    def test_show_more_carries_on_under_the_same_heading(self):
+        for n in range(25):
+            ReplaySet.objects.create(tournament=self.t, bracket='Melee Singles', round_code='WR1', p1_tag=f'P{n}', p2_tag='Q', is_published=True)
+        first = self.page(self.URL)
+        self.assertEqual(len(first.context['rows']), 20)
+        self.assertContains(first, 'Show more')
+        self.assertContains(first, '26 sets')
+        more = self.page(f"{self.URL}?page=2&after={first.context['next_after']}", HTTP_HX_REQUEST='true', HTTP_HX_TARGET='more')
+        self.assertEqual(len(more.context['rows']), 6)
+        self.assertNotContains(more, 'rs-ev')
+
+    def test_downloads_follow_their_own_switch(self):
+        event = f'{self.URL}?tournament={self.t.id}'
+        zips = (reverse('replay_download_tournament', args=[self.t.id]), reverse('replay_download_set', args=[self.rs.id]))
+        self._level(replay_downloads='public')
+        self.assertContains(self.page(event), zips[0])
+        self.assertContains(self.page(f'/replays/rs/{self.rs.id}/peek/'), zips[1])
+        self._level(replay_downloads='login')
+        self.assertContains(self.page(event), 'Log in to download')
+        self._level(replay_downloads='off')
+        for url, link in ((event, zips[0]), (f'/replays/rs/{self.rs.id}/peek/', zips[1])):
+            self.assertNotContains(self.page(url), link)
+            self.assertNotContains(self.page(url), 'Log in to download')
