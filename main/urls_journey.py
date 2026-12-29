@@ -4,10 +4,12 @@ import re
 from django.conf import settings
 from django.urls import path, re_path
 
-from . import views_journey
+from . import views_journey, views_journey_page
 
 urlpatterns = [
     path('journey/api/', views_journey.journey_api, name='journey_api'),
+    path('journey/trips/', views_journey_page.journey_trips, name='journey_trips'),
+    path('journey/players/', views_journey_page.journey_players, name='journey_players'),
 ]
 
 # Map files (basemap, fonts, sprites) at MAP_FILES_URL. The view only answers when

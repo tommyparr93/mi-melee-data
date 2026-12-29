@@ -1,0 +1,11 @@
+<details class="more opt"><summary>Options</summary><div class="menu">
+  <form class="home" id="home"><label for="zip">Home zip code</label><div><input class="field" id="zip" inputmode="numeric" maxlength="10" autocomplete="postal-code" placeholder="48104"><button class="btn">Set</button><button type="button" class="btn" id="home-x" hidden>Clear</button></div><p id="home-s" role="status"></p></form>
+  <div class="o-row"><span id="o-s">Speed</span><div class="seg" role="group" aria-labelledby="o-s"><button type="button" data-speed="1">1×</button><button type="button" data-speed="2">2×</button><button type="button" data-speed="3">3×</button></div></div>
+  <div class="o-row"><span id="o-c">Camera</span><div class="seg" role="group" aria-labelledby="o-c"><button type="button" data-camera="calm">Calm</button><button type="button" data-camera="cinematic">Moving</button></div></div>
+  <label class="check"><input type="checkbox" id="o-3d">3D towers</label>
+  <label class="check"><input type="checkbox" id="o-globe">Globe</label>
+  <label class="check"><input type="checkbox" id="o-dark">Dark map</label>
+  <label class="check"><input type="checkbox" id="o-card">Hide the player card</label>
+  <button type="button" class="btn" id="o-full" aria-pressed="false">Full screen</button>
+  <ul class="key"><li><i class="k-w"></i>Won more sets there than lost</li><li><i class="k-l"></i>Lost more</li><li><i class="k-g"></i>Won an event there</li>{% if show_elo %}<li><i class="k-up"></i>Gained Elo at the end of the trip</li><li><i class="k-dn"></i>Lost Elo</li>{% endif %}<li><i class="k-d"></i>Trip still to come</li></ul>
+</div></details>

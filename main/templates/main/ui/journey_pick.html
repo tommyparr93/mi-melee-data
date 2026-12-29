@@ -1,0 +1,6 @@
+{% load ui %}<section class="card start">
+  <h1>Journey map</h1>
+  <p>{% if missing %}No such player. Try another name.{% else %}Pick a player and follow them from event to event.{% endif %}</p>
+  {% include 'main/ui/journey_search.html' with label='Type a name' %}
+  {% if ranked %}<div class="picks">{% for row in ranked %}<a href="?player={{ row.player_id }}">{% include 'main/ui/_char.html' with char=row.player.main_char %}<b>{{ row.player|show_name }}</b></a>{% endfor %}</div>{% endif %}
+</section>
