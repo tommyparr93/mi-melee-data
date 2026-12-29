@@ -8,6 +8,7 @@ The map and playback engine in static/js/journey/ is shared with the old page. S
 (views_journey.build_journey_api_payload), except that records here follow records.py.
 """
 import json
+import mimetypes
 
 from django.core.cache import cache
 from django.http import HttpResponse, JsonResponse
@@ -22,6 +23,10 @@ from .search import find_players
 from .site_settings import feature_enabled, feature_required
 from .templatetags.ui import initials, show_name
 from .views_journey import _chosen_layout, _url_template, build_journey_api_payload, map_config
+
+# Some Windows computers call .js files plain text, and browsers refuse to run such a module from the
+# development server. In production the web server sends these files.
+mimetypes.add_type('text/javascript', '.js')
 
 CACHE_SECONDS = 900
 FULL_SIZE = 'cinematic'     # the old layout that filled the screen

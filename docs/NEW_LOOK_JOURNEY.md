@@ -3,10 +3,10 @@
 Job: `NEW_LOOK_PARTS.md`, "Journey". Mockup: `design/blend/journey-list.html`.
 
 ## Next step
-Server, templates and `journey.css` exist. Write `static/site/journey.js` (imports the engine, fills the ids in `journey_page.html`).
+All pieces exist and load. Compare with the mockup at 1440, 1920, 390; then tests in `main/tests_new_journey.py`, `check_pages.py`, click every control.
 
 ## Checklist
-- [ ] server: page, `/journey/trips/` (JSON), `/journey/players/` (search box), switches
+- [x] server: page, `/journey/trips/` (JSON), `/journey/players/` (search box), switches
 - [ ] page and css, wide and phone
 - [ ] js: map, play bar, log, towns, big moments, event card, home zip, map options
 - [ ] works without the street map

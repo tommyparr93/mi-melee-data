@@ -19,23 +19,15 @@
   .top-w { display: flex; gap: 14px; align-items: center } .who h1 { font-size: 25px; line-height: 1.15; overflow-wrap: anywhere }
   .elo { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 18px; font-weight: 700; white-space: nowrap } .elo:not(:has(*)) { display: none } .elo small { font-size: 14px; font-weight: 500; margin-left: 2px } .elo .prtag { font-size: 13px }
   .who dl { margin: 12px 0 14px } .who dl > div { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; border-top: 1px solid var(--line) } .who dt { flex: none; color: var(--muted) } .who dd { margin: 0; text-align: right; font-weight: 600 } .who dd small { font-weight: 400 }
-  .act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px } .act .btn, .act .field { padding-inline: 14px }
+  .act { display: grid; gap: 8px } .act .btn, .act .field { padding-inline: 14px }
   .no-card .who { display: none }
 
   /* --- the map --- */
   .mapc { position: relative; grid-area: 1 / 1; scroll-margin-top: calc(var(--top-h) + 16px) }
   .maph { position: relative; z-index: 6; display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 10px 16px } .cur { flex: 1; min-width: 0 } .cur b, .cur small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .cur a { color: var(--ink) }
   .jr-zoom { flex: none } .jr-zoom button { min-height: 34px; white-space: nowrap }
-  .jr-map { position: relative; overflow: hidden; height: clamp(500px, calc(100vh - var(--top-h) - 210px), 960px); background: var(--sunk) }
-  .jl .maplibregl-ctrl-top-left { left: auto; right: 0 } .jl .maplibregl-ctrl-bottom-left { left: auto; right: 0 } .maplibregl-ctrl-attrib { font-size: 11px }
-  .map-note { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 4px; max-width: none; margin: 0; padding: 20px; text-align: center; color: var(--muted) } .no-map .map-note { padding-left: 330px }
+  .jr-map { position: relative; overflow: hidden; height: clamp(540px, calc(100vh - var(--top-h) - 210px), 960px); background: var(--sunk) }
   .jr-toast { position: absolute; z-index: 5; top: 76px; left: 50%; translate: -50% 0; max-width: min(420px, 80%); margin: 0; padding: 10px 20px; border-radius: var(--r-s); background: var(--card); box-shadow: var(--pop); text-align: center } .jr-toast b, .jr-toast span { display: block } .jr-toast span { color: var(--muted); font-size: 15px }
-  /* what the engine puts on the map */
-  .jv-player { width: 20px; height: 20px; border: 3px solid var(--card); border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 2px 8px #0005 }
-  .jv-home { width: 24px; height: 24px; border: 2px solid #fff; border-radius: 50% 50% 50% 0; background: var(--ink); box-shadow: 0 2px 6px #0006 }
-  .jv-vcount { color: #fff; font-size: 12px; font-weight: 750; line-height: 1; text-shadow: 0 1px 2px #000a; pointer-events: none }
-  .jv-state-label { color: var(--muted); font-size: 12px; font-weight: 650; opacity: 0; pointer-events: none } .jv-z-states .jv-state-label { opacity: .8 }
-  .jv-pop .maplibregl-popup-content { padding: 9px 14px; border-radius: var(--r-s); font: 15px/1.4 var(--font); box-shadow: var(--pop) } .jv-pop .jv-gold { color: var(--gold) }
 
   /* --- the play bar --- */
   .jr-bar { display: flex; align-items: flex-end; gap: 10px; padding: 8px 16px 8px } .jr-bar > button, .jr-count { margin-bottom: 9px }
@@ -83,16 +75,16 @@
   #rows { position: relative; flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin }
   .yh { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; gap: 12px; padding: 7px 16px; background: var(--bg); font-size: 14px; font-weight: 650; letter-spacing: 0; line-height: 1.5 } .yh span { color: var(--muted); font-weight: 400 }
   .trip { display: grid; grid-template-columns: 36px minmax(0, 1fr) 40px 74px; gap: 12px; align-items: center; width: 100%; min-height: 56px; padding: 6px 16px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer } .no-elo .trip { grid-template-columns: 36px minmax(0, 1fr) 46px 46px } .yh + .trip { border-top: 0 } .trip:hover, .trip.lit { background: var(--hover) } .trip[aria-current] { background: var(--accent-soft) }
-  .trip .art { width: 36px; height: 36px; border-radius: 9px; font-size: 12px } .trip b, .trip small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .trip b { font-weight: 600 } .trip .r { white-space: nowrap } .trip .delta { padding: 2px 9px; font-size: 15px } .trip[aria-current] b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--gold) }
+  .trip .art { width: 36px; height: 36px; border-radius: 9px; font-size: 12px } .trip b, .trip small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .trip b { font-weight: 600 } .trip .r { white-space: nowrap } .trip .delta { padding: 2px 9px; font-size: 15px } .trip[aria-current] .grow > b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--gold) }
 
   /* --- the map at full screen --- */
   .full-map { overflow: hidden } .full-map .mapc { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; border-radius: 0 } .full-map .jr-map { flex: 1; height: auto; min-height: 0 } .full-map .who { position: fixed; top: 0; left: 0; z-index: 72 } .full-map .opt > .menu { z-index: 80 }
 
-  @media (max-width: 1500px) { .jl { grid-template-columns: minmax(0, 1fr) 390px } .who { width: 270px } .no-map .map-note { padding-left: 300px } .ms { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+  @media (max-width: 1500px) { .jl { grid-template-columns: minmax(0, 1fr) 390px } .who { width: 270px } .ms { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
   @media (max-width: 1180px) {
     .jl { grid-template-columns: minmax(0, 1fr) 340px; gap: 18px } .mid { gap: 18px }
     /* Too narrow to lay it over the map: the player goes above it. */
-    .who, .mapc { grid-area: auto } .who { width: auto; margin: 0; box-shadow: var(--shadow) } .who dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 26px } .no-map .map-note { padding-left: 20px } .full-map .who { display: none }
+    .who, .mapc { grid-area: auto } .who { width: auto; margin: 0; box-shadow: var(--shadow) } .who dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 26px } .full-map .who { display: none }
   }
   @media (max-width: 960px) {
     /* One column. The map stays on screen while the rest scrolls under it. */
@@ -107,3 +99,15 @@
     .trip { gap: 10px; min-height: 60px; padding-inline: 14px } .towns .hide-s { display: none } .towns button { min-height: 42px } .start { margin: 10px auto; padding: 30px 18px } .here { grid-template-columns: minmax(0, 1fr) auto } .here span:first-child { display: none } .now-f { gap: 10px 24px }
   }
 }
+
+/* Outside the layers on purpose: MapLibre's own stylesheet has no layer, so it would win over these. */
+.jl .maplibregl-ctrl-top-left { left: auto; right: 0 } .jl .maplibregl-ctrl-bottom-left { left: auto; right: 0 } .maplibregl-ctrl-attrib { font-size: 11px }
+.jl .map-note { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 4px; max-width: none; margin: 0; padding: 20px; text-align: center; color: var(--muted) } 
+.jl .map-note { font: 400 16px/1.5 var(--font) } .jl .map-note.chip { inset: auto 12px 40px auto; padding: 6px 14px; border-radius: var(--r-s); background: var(--card); box-shadow: var(--shadow) }
+@media (min-width: 1181px) { .no-map .map-note { padding-left: 330px } }
+/* what the engine puts on the map */
+.jv-player { width: 20px; height: 20px; border: 3px solid var(--card); border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 2px 8px #0005 }
+.jv-home { width: 24px; height: 24px; border: 2px solid #fff; border-radius: 50% 50% 50% 0; background: var(--ink); box-shadow: 0 2px 6px #0006 }
+.jv-vcount { color: #fff; font-size: 12px; font-weight: 750; line-height: 1; text-shadow: 0 1px 2px #000a; pointer-events: none }
+.jv-state-label { color: var(--muted); font-size: 12px; font-weight: 650; opacity: 0; pointer-events: none } .jv-z-states .jv-state-label { opacity: .8 }
+.jv-pop .maplibregl-popup-content { padding: 9px 14px; border-radius: var(--r-s); font: 15px/1.4 var(--font); box-shadow: var(--pop) } .jv-pop .jv-gold { color: var(--gold) }
