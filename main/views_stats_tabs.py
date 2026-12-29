@@ -1,7 +1,14 @@
 """What each tab of the Stats page shows. Every function gets the request and the page's context (the season or
 year and its numbers) and returns what its template needs. `own` holds the tab's filters that are in use."""
+import calendar
+import math
+
+from . import stats_book
 from .event_page import ordinal
-from .models import Player, Tournament, TournamentSeries
+from .models import Character, Player, Tournament, TournamentSeries
+from .views_browse import _places
+
+TOWNS = 8       # in the list beside the map
 
 
 def with_names(records):
@@ -33,3 +40,46 @@ def records_tab(request, page):
     records = page['numbers']['book']['all' if everyone else 'mi']
     return {'records': with_names([r for r in records if page['show_elo'] or not r['elo']]), 'everyone': everyone,
             'own': {'region': 'all' if everyone else None}}
+
+
+def share(part, whole):
+    return round(100 * part / whole, 1) if whole else 0
+
+
+def scene_tab(request, page):
+    """When and where Michigan plays, how sets end, who is new."""
+    scene, season, year = page['scene'], page['season'], page['year']
+    most = max([n for _, _, n in page['by_month']], default=0) or 1
+
+    def chosen(y, month):
+        if season:
+            return bool(season.start_date) and (season.start_date.year, season.start_date.month) <= (y, month) and (
+                not season.end_date or (y, month) <= (season.end_date.year, season.end_date.month))
+        return not year or y == year
+    months, seen = [], None
+    for y, month, n in page['by_month']:
+        months.append({'name': f'{calendar.month_name[month]} {y}', 'n': n, 'height': share(n, most), 'on': chosen(y, month),
+                       'year': y if y != seen else None})
+        seen = y
+    busiest = max([day['events'] for day in scene['week']], default=0)
+    week = [{**day, 'name': calendar.day_name[i], 'width': share(day['events'], busiest)} for i, day in enumerate(scene['week'])]
+
+    held, spots = {city: n for city, n, _ in scene['towns']}, []
+    key_of = {}
+    for place in _places():
+        key_of.update(dict.fromkeys(place['cities'], place['key']))
+        n = sum(held.get(city, 0) for city in place['cities'])
+        if n:
+            spots.append({**place, 'count': n, 'size': round(6 + math.sqrt(n) * 1.3, 1)})
+    most_held = scene['towns'][0][1] if scene['towns'] else 0
+    towns = [{'name': city, 'n': n, 'width': share(n, most_held), 'key': key_of.get(city)} for city, n, _ in scene['towns']]
+
+    fresh = stats_book.new_players()
+    most_new = max([n for _, n, _ in fresh], default=0)
+    chars, active = stats_book.mains()
+    named = Character.objects.in_bulk([char for char, _ in chars])
+    return {
+        'months': months, 'most': most, 'week': week, 'spots': spots, 'towns': towns[:TOWNS], 'more_towns': towns[TOWNS:],
+        'fresh': [{'year': y, 'n': n, 'width': share(n, most_new), 'back': round(share(back, n)), 'dim': bool(year) and y != year}
+                  for y, n, back in fresh],
+        'mains': [(named[char], n) for char, n in chars if char in named], 'known': sum(n for _, n in chars), 'active': active}

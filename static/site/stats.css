@@ -16,8 +16,21 @@
   .bk:has([data-expand])::after { content: ""; grid-column: -2; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -2px } .bk:has([aria-expanded=true])::after { rotate: 225deg; translate: 0 2px }
   .bk-more { background: var(--hover) } .bk-more .bk { min-height: 42px } .bk-more .bk-t { color: var(--muted); font-weight: 400; text-align: right }
 
+  /* the scene: cards two by two, bars, months, the map */
+  .st .pad { padding: 20px 20px 24px } .pad > h2 { margin-bottom: 12px; font-size: 18px; line-height: 26px } .pad > h2 small { margin-left: 6px; color: var(--muted); font-size: 14px; font-weight: 400; letter-spacing: 0 } .pad > h3 { margin: 10px 0 2px; color: var(--muted); font-size: 14px; font-weight: 600; letter-spacing: 0 }
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px } .st-body > * + .two, .st-body > .card + .card, .two + .card { margin-top: 24px }
+  .hb { display: grid; grid-template-columns: 100px minmax(40px, 1fr) 168px; gap: 14px; align-items: center; min-height: 32px; color: var(--ink) } .hb > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .hb > i { height: 10px; border-radius: 99px; background: var(--bg); overflow: hidden } .hb u { display: block; height: 100%; border-radius: 99px; background: var(--accent); text-decoration: none } .hb b { font-weight: 650; white-space: nowrap } .hb small { margin-left: 8px; color: var(--muted); font-size: 14px; font-weight: 400 }
+  a.hb:hover { text-decoration: none } a.hb:hover > span { color: var(--accent) } a.hb:hover u { background: var(--accent-d) } .hb.both > i > u { background: color-mix(in srgb, var(--accent) 35%, #fff) } .hb.dim > * { opacity: .55 }
+  .odd { display: grid; grid-template-columns: 52px minmax(60px, 1fr) 52px; gap: 14px; align-items: center; min-height: 32px } .odd.h { grid-template-columns: 1fr auto; color: var(--muted); font-size: 14px } .odd > b { text-align: right; font-weight: 650 } .odd > i { position: relative; height: 10px; border-radius: 99px; background: var(--bg) } .odd u { display: block; height: 100%; border-radius: 99px; background: var(--accent); text-decoration: none } .odd s { position: absolute; top: -5px; width: 3px; height: 20px; border-radius: 2px; background: var(--ink); translate: -1px 0 }
+  .mo { display: flex; gap: 3px; height: 190px; padding-bottom: 26px } .mo > span { position: relative; display: flex; flex: 1; align-items: flex-end; min-width: 0 } .mo i { width: 100%; min-height: 2px; border-radius: 3px 3px 0 0; background: color-mix(in srgb, var(--accent) 28%, #fff) } .mo .on i { background: var(--accent) } .mo > span:hover i { background: var(--ink) } .mo em { position: absolute; top: calc(100% + 4px); left: 0; color: var(--muted); font-size: 13px; font-style: normal }
+  .mapc { display: grid; grid-template-columns: minmax(0, 200px) minmax(0, 1fr); gap: 20px; align-items: center } .mapc .hb, .towns .hb { grid-template-columns: 116px minmax(30px, 1fr) 40px; gap: 10px } :is(.mapc, .towns) .hb b { text-align: right }
+  .stmap { display: block; width: 100%; height: auto } .stmap .land { fill: var(--sunk); stroke: var(--field-line); stroke-width: 1.5 } .stmap circle { fill: var(--accent); fill-opacity: .6; stroke: var(--card); stroke-width: 2 } .stmap a:hover circle { fill-opacity: 1 } .stmap a:focus-visible { outline: none } .stmap a:focus-visible circle { stroke: var(--ink); stroke-width: 5 }
+  .towns { columns: 2; column-gap: 28px; padding-top: 12px } .towns > * { break-inside: avoid } .towns[hidden] { display: none } .showall.in { margin-bottom: -24px }
+  .mains { display: flex; flex-wrap: wrap; gap: 12px 26px } .mains span { display: inline-flex; align-items: center; gap: 8px; color: var(--muted) } .mains b { color: var(--ink); font-weight: 600 }
+
   @media (max-width: 1400px) { .bk { grid-template-columns: 210px minmax(0, 1.05fr) 170px minmax(0, 1fr) 12px } .bk-d { display: none } }
   @media (max-width: 1280px) { .st { grid-template-columns: 200px minmax(0, 1fr); gap: 22px } .bk { grid-template-columns: 196px minmax(0, 1.05fr) 160px minmax(0, 1fr) 12px } }
+  @media (max-width: 1100px) { .two { grid-template-columns: minmax(0, 1fr) } }
   @media (max-width: 960px) {
     .st { grid-template-columns: minmax(0, 1fr); gap: 16px } .st-side { position: static; padding: 0 }
     .yrs { flex-direction: row; gap: 6px; margin: 14px calc(var(--gap) * -1) 12px; padding: 0 var(--gap); overflow-x: auto; scrollbar-width: none } .yrs a { align-items: center; min-height: 44px; margin: 0; background: var(--card) } .yrs span { display: none }
@@ -27,5 +40,8 @@
   @media (max-width: 700px) {
     .bk { grid-template-columns: minmax(0, 1fr) auto 12px; gap: 2px 10px; padding: 11px 16px } .bk-h, .bk-w { display: none } .bk-g { padding-inline: 16px } .bk-t { grid-column: 1 / -1; color: var(--muted); font-weight: 400 } .bk-p { flex-wrap: wrap; gap: 0 8px } .bk:has([data-expand])::after { grid-column: 3; grid-row: 2 }
     .bk-more .bk { grid-template-columns: 34px minmax(0, 1fr) auto 12px } .bk-more .bk-t { grid-column: auto; text-align: left }
+    .st .pad { padding: 16px 16px 20px } .two { gap: 16px } .st-body > * + .two, .st-body > .card + .card, .two + .card { margin-top: 16px }
+    .hb { grid-template-columns: 92px minmax(40px, 1fr) 118px; gap: 10px } .hb:has(small) { min-height: 48px } .hb small { display: block; margin: 0; line-height: 1.2 } .mo { gap: 1px; height: 150px } .mo > span:first-child em { display: none }
+    .mapc { grid-template-columns: minmax(0, 1fr) } .stmap { max-width: 260px; margin: 0 auto } :is(.mapc, .towns) .hb { min-height: 44px } .towns { columns: 1; padding-top: 0 } .showall.in { margin-bottom: -20px }
   }
 }

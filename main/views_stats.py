@@ -16,6 +16,7 @@ from .views_compare import _address, _number
 
 TABS = (    # key, label, the switch it needs, what it shows
     ('records', 'Records', None, views_stats_tabs.records_tab),
+    ('scene', 'The scene', None, views_stats_tabs.scene_tab),
 )
 
 
