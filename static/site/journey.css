@@ -1,0 +1,79 @@
+/* The Journey page: a wide map with the trip log on the right. journey.js fills it in. */
+@layer page {
+  main, .foot { max-width: 2200px }
+  .jl { display: grid; grid-template-columns: minmax(0, 1fr) 440px; gap: var(--gap); align-items: start } .jl > *, .mid > * { min-width: 0 }
+  .mid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--gap) }
+
+  /* --- no player picked yet --- */
+  .start { max-width: 860px; margin: 40px auto; padding: 48px 40px; text-align: center } .start > p { margin: 10px auto 22px; color: var(--muted) }
+  .start .pickbox { max-width: 460px; margin: 0 auto } .start .pickbox .field { height: 50px }
+  .picks { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin-top: 26px } .picks a { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: var(--round); background: var(--bg); color: var(--ink) } .picks a:hover { background: var(--accent-soft); text-decoration: none } .picks b { font-weight: 600 }
+
+  /* --- the search box for a player --- */
+  .pickbox { position: relative; min-width: 0 } .pickbox .field { width: 100%; background: var(--bg) }
+  .pop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 30; min-width: 250px; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--pop); text-align: left } .pop:empty, .pickbox:not(:focus-within) .pop { display: none }
+  .pop a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: var(--r-s); color: var(--ink) } .pop a:is(:hover, :focus) { background: var(--accent-soft); text-decoration: none }
+
+  /* --- the player, laid over the map --- */
+  .who { grid-area: 1 / 1; z-index: 4; align-self: start; width: 300px; margin: 78px 0 0 16px; padding: 16px 18px; box-shadow: var(--pop) }
+  .top-w { display: flex; gap: 14px; align-items: center } .who h1 { font-size: 25px; line-height: 1.15; overflow-wrap: anywhere }
+  .elo { display: flex; align-items: center; gap: 8px; margin-top: 3px; font-size: 18px; font-weight: 700; white-space: nowrap } .elo:not(:has(*)) { display: none } .elo small { font-size: 14px; font-weight: 500; margin-left: 2px } .elo .prtag { font-size: 13px }
+  .who dl { margin: 12px 0 14px } .who dl > div { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; border-top: 1px solid var(--line) } .who dt { flex: none; color: var(--muted) } .who dd { margin: 0; text-align: right; font-weight: 600 } .who dd small { font-weight: 400 }
+  .act { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px } .act .btn, .act .field { padding-inline: 14px }
+  .no-card .who { display: none }
+
+  /* --- the map --- */
+  .mapc { position: relative; grid-area: 1 / 1; scroll-margin-top: calc(var(--top-h) + 16px) }
+  .maph { position: relative; z-index: 6; display: flex; align-items: center; gap: 12px; min-height: 62px; padding: 10px 16px } .cur { flex: 1; min-width: 0 } .cur b, .cur small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .cur a { color: var(--ink) }
+  .jr-zoom { flex: none } .jr-zoom button { min-height: 34px; white-space: nowrap }
+  .jr-map { position: relative; overflow: hidden; height: clamp(500px, calc(100vh - var(--top-h) - 210px), 960px); background: var(--sunk) }
+  .jl .maplibregl-ctrl-top-left { left: auto; right: 0 } .jl .maplibregl-ctrl-bottom-left { left: auto; right: 0 } .maplibregl-ctrl-attrib { font-size: 11px }
+  .map-note { position: absolute; inset: 0; z-index: 2; display: grid; place-content: center; justify-items: center; gap: 4px; max-width: none; margin: 0; padding: 20px; text-align: center; color: var(--muted) } .no-map .map-note { padding-left: 330px }
+  .jr-toast { position: absolute; z-index: 5; top: 76px; left: 50%; translate: -50% 0; max-width: min(420px, 80%); margin: 0; padding: 10px 20px; border-radius: var(--r-s); background: var(--card); box-shadow: var(--pop); text-align: center } .jr-toast b, .jr-toast span { display: block } .jr-toast span { color: var(--muted); font-size: 15px }
+  /* what the engine puts on the map */
+  .jv-player { width: 20px; height: 20px; border: 3px solid var(--card); border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 2px var(--gold), 0 2px 8px #0005 }
+  .jv-home { width: 24px; height: 24px; border: 2px solid #fff; border-radius: 50% 50% 50% 0; background: var(--ink); box-shadow: 0 2px 6px #0006 }
+  .jv-vcount { color: #fff; font-size: 12px; font-weight: 750; line-height: 1; text-shadow: 0 1px 2px #000a; pointer-events: none }
+  .jv-state-label { color: var(--muted); font-size: 12px; font-weight: 650; opacity: 0; pointer-events: none } .jv-z-states .jv-state-label { opacity: .8 }
+  .jv-pop .maplibregl-popup-content { padding: 9px 14px; border-radius: var(--r-s); font: 15px/1.4 var(--font); box-shadow: var(--pop) } .jv-pop .jv-gold { color: var(--gold) }
+
+  /* --- the play bar --- */
+  .jr-bar { display: flex; align-items: flex-end; gap: 10px; padding: 8px 16px 8px } .jr-bar > button, .jr-count { margin-bottom: 9px }
+  .jr-play, .jr-step { display: inline-grid; place-items: center; flex: none; height: 40px; border: 0; border-radius: var(--round); cursor: pointer }
+  .jr-play { width: 64px; background: var(--accent); color: #fff } .jr-play:hover { background: var(--accent-d) } .jr-play svg { width: 24px; height: 24px; fill: currentColor }
+  .jr-step { width: 40px; background: var(--bg) } .jr-step:hover { background: var(--sunk) } .jr-step:disabled { opacity: .4; cursor: default } .jr-step svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round }
+  .jr-track { position: relative; flex: 1; min-width: 0; margin-left: 8px; padding-bottom: 18px }
+  .jr-line { height: 44px; margin: 0 9px; cursor: pointer; touch-action: pan-y } .jr-line:empty { display: none } .jr-line svg { display: block; width: 100%; height: 100%; overflow: visible } .jr-line path { fill: none; stroke: var(--accent); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke } .jr-line .rest { stroke: var(--field-line) }
+  .jr-line { position: relative } .jr-line i { position: absolute; width: 9px; height: 9px; translate: -50% -50%; rotate: 45deg; background: var(--gold); border: 1.5px solid var(--card) } .jr-line i.dot { width: 13px; height: 13px; border-radius: 50%; border-width: 2.5px; box-shadow: 0 0 0 1px var(--gold) }
+  .jr-track input { --f: 1; appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 24px; margin: 0; background: none; border-radius: var(--round); cursor: pointer }
+  .jr-track input::-webkit-slider-runnable-track { height: 6px; border-radius: 99px; background: linear-gradient(var(--accent), var(--accent)) 0 / calc(9px + var(--f) * (100% - 18px)) 100% no-repeat var(--sunk) }
+  .jr-track input::-moz-range-track { height: 6px; border-radius: 99px; background: var(--sunk) } .jr-track input::-moz-range-progress { height: 6px; border-radius: 99px; background: var(--accent) }
+  .jr-track input::-webkit-slider-thumb { -webkit-appearance: none; width: 18px; height: 18px; margin-top: -6px; border: 3px solid var(--card); border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 1px var(--gold) }
+  .jr-track input::-moz-range-thumb { width: 12px; height: 12px; border: 3px solid var(--card); border-radius: 50%; background: var(--gold); box-shadow: 0 0 0 1px var(--gold) }
+  .jr-years { position: absolute; left: 9px; right: 9px; bottom: 0; height: 18px; color: var(--muted); font-size: 13px; line-height: 18px } .jr-years span { position: absolute; left: calc(var(--f) * 100%); translate: -9px 0 }
+  .jr-count { min-width: 84px; line-height: 40px; color: var(--muted); text-align: right; white-space: nowrap } .jr-count b { color: var(--ink) }
+
+  /* --- the Options menu --- */
+  .opt > summary { display: inline-flex; align-items: center; min-height: 40px; border: 1px solid var(--field-line) } .opt > .menu { left: auto; right: 0; display: grid; gap: 8px; width: 310px; max-width: calc(100vw - 32px); max-height: min(640px, calc(100vh - 150px)); overflow: auto; padding: 16px }
+  .opt .menu .btn { width: auto; justify-content: center; border: 1px solid var(--field-line); border-radius: var(--round); text-align: center } .opt .seg button { width: auto; padding: 6px 13px; border-radius: var(--round); text-align: center } .opt .seg button[aria-pressed=true] { background: var(--card) }
+  .o-row { display: flex; align-items: center; justify-content: space-between; gap: 12px }
+  .home label { display: block; margin-bottom: 4px } .home div { display: flex; gap: 6px } .home .field { flex: 1; min-width: 0; width: 80px; padding: 0 14px } .home .btn { padding: 0 14px } .home p { margin: 6px 0 0; color: var(--muted); font-size: 15px } .home p:empty { display: none } .home .bad { color: var(--down) }
+  .key { display: grid; gap: 4px; margin: 4px 0 0; padding: 10px 0 0; border-top: 1px solid var(--line); list-style: none; color: var(--muted); font-size: 14px } .key li { display: flex; align-items: center; gap: 10px } .key i { flex: none; width: 14px; height: 14px; border-radius: 50% }
+  .k-w { background: #0b6a4b } .k-l { background: #a33f2c } .k-g { border: 3px solid #d99a00 } .key .k-up, .key .k-dn, .key .k-d { width: 20px; height: 0; margin: 0 -3px; border-radius: 0; border-top: 3px solid #0b6a4b } .key .k-dn { border-color: #a33f2c } .key .k-d { border-top: 2px dashed var(--muted) }
+
+  /* --- the event the map is at --- */
+  .now { display: grid; grid-template-columns: 76px minmax(0, 1fr); gap: 4px 18px; align-items: center; padding: 18px } .now h2 { font-size: 20px; overflow-wrap: anywhere } .now h2 a { color: var(--ink) } .now h2 + p { margin: 2px 0 0; color: var(--muted) }
+  .now-f { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px 34px; margin: 10px 0 0 } .now-f dt { color: var(--muted); font-size: 14px } .now-f dd { margin: 0; font-weight: 650 } .now-f .delta { padding: 1px 9px; margin-left: 4px } .now-f a { font-weight: 650 }
+  .now details, .odds { grid-column: 1 / -1 } .now details { margin-top: 8px; border-top: 1px solid var(--line) } .now details + details { margin-top: 0 } .now summary { padding: 11px 0; color: var(--accent); font-weight: 600; cursor: pointer }
+  .odds { margin: 8px 0 0; padding: 0; list-style: none } .odds li { padding: 3px 0 } .odds .delta { padding: 1px 9px }
+  .js { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto 50px; gap: 12px; align-items: center; min-height: 44px; border-top: 1px solid var(--line) } .js small { display: block } .js > b { text-align: right; white-space: nowrap } .js .name { font-weight: 600 }
+  .here { display: grid; grid-template-columns: 110px minmax(0, 1fr) auto; gap: 12px; align-items: center; width: 100%; min-height: 44px; padding: 0 8px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer } .here:hover { background: var(--hover) } .here[aria-current] { background: var(--accent-soft) } .here b { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+
+  /* --- big moments and towns --- */
+  .moments { padding: 16px 0 10px } .moments h2, .tcard h2 { padding: 0 18px; font-size: 18px }
+  .ms { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 2px 8px; padding: 8px 8px 0 }
+  .m { display: grid; grid-template-columns: 52px minmax(0, 1fr); gap: 14px; align-items: center; padding: 10px; border: 0; border-radius: var(--r-s); background: none; text-align: left; cursor: pointer } .m:hover { background: var(--hover) } .m[aria-current] { background: var(--accent-soft) }
+  .m .art { width: 52px; height: 52px } .m .rank { background: var(--accent-soft); color: var(--accent); font-size: 20px } .m b, .m span span { display: block } .m b { font-weight: 650 } .m .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .m .n2 { color: var(--muted); font-size: 14px }
+  .tcard { padding-top: 16px; overflow: clip } .towns { width: 100%; border-collapse: collapse } .towns th { height: 42px; padding: 0 10px; color: var(--muted); font-size: 14px; font-weight: 400; text-align: left } .towns .r { text-align: right }
+  .towns td { height: 42px; padding: 0 10px; border-top: 1px solid var(--line); white-space: nowrap } .towns :is(td, th):first-child { padding-left: 18px } .towns :is(td, th):last-child { padding-right: 18px } .towns tbody tr { cursor: pointer } .towns tbody tr:hover { background: var(--hover) } .towns tr[aria-selected=true] { background: var(--accent-soft) } .towns button { padding: 8px 0; border: 0; background: none; font-weight: 600; text-align: left; white-space: normal; cursor: pointer }
+}
