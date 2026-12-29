@@ -61,3 +61,29 @@ css and js live in `static/site/`, templates in `main/templates/main/ui/` with y
 - You clicked every control in a real browser with a Playwright script and saw it work, at 1440 and at 390.
 - Known false alarms of the checker: sticky headers over text, and wide tables that scroll inside their own box.
 - Your report: what works, what you left out and why, what you could not check, and any change you need in a shared file.
+
+## The job for each part
+
+**Stats.** `/analytics/` matching `stats-list.html` (read `stats.css` and `stats.js` too), with nothing lost from today's tabs: general,
+records, PR, Elo, stages and characters. Old code: `AnalyticsView`, `AnalyticsRecordsView` and `AnalyticsPRView` in `views.py`, `views_elo.py`,
+`views_stages.py`, `elo_queries.py`, `partials/analytics_*.html`. Keep the character matchup grid, the PR charts, every filter and every
+`?tab=`. Three-player head to head (`?tab=h2h&p3=`) gets a new-look page, or a reason why not. `/elo/?season=` and `?year=` get
+one too. `views_stats.py` is a stub that shows the old page. Label numbers truthfully: the mockup called the best eight players' average
+"average Elo". Cache heavy numbers by data version; the server is small.
+
+**Journey.** `/journey/` matching `journey-list.html` (read `journey.css`, `journey.js`, `journey-land.js` too), keeping the existing MapLibre
+engine in `static/js/journey/`, `views_journey.py` and `main/journey/`. Do not edit engine files the old page uses. Nothing lost: zoom, home zip
+code, event card, playback, every filter, the features of the three old layouts, old addresses. Pick players with a type-to-search
+box (`views_compare.compare_players`), not a dropdown. If the street map can't load, the page still works and says so. Switches:
+`journey_access`, `journey_v2`, `elo_journey`, `journey_default_layout`. `views_journey_page.py` is a stub.
+
+**Replays.** Browse, watch, upload, upload list and review matching the mockups, and a Replays tab on the player page. Keep the viewer engine and
+every filter, download, permission check, address and action (match, swap, publish, unpublish, retry). The switches keep deciding who
+sees what; nothing becomes more public. Fix the take-over bug in `REVIEW.md` (`main/replays/ingest.py`): a second upload never moves,
+takes over, hides or unpublishes another person's set. It skips that game and says so; only staff can move it. Prove it with tests.
+Upload shows percent, time left if known, and "keep this tab open". No resumable uploads yet. Test with small files; the disk is nearly full.
+
+**Staff.** No mockup: match the finished pages, light and roomy. Series edit and review; season list, add, edit and manage (add player, search,
+rank changes, removal); add an event; join duplicates; Ask Tom; error pages 404, 403, failed form check and 500 (the 500 page works
+with no database). HTMX fragments need new versions too. Keep every permission check, CSRF and what each action does to the data. Merging and
+removing can't be undone: say what will happen and ask once. Test actions in unit tests only. Never call start.gg or the paid chat service.
