@@ -28,6 +28,11 @@ urlpatterns = [
     path('accounts/', include('allauth.urls')),
 ]
 
+# Friendly error pages on the new look (used when DEBUG is off).
+handler404 = 'main.views_errors.not_found'
+handler403 = 'main.views_errors.no_access'
+handler500 = 'main.views_errors.server_error'
+
 # Uploads are served by nginx in production; this is the local-dev fallback.
 if settings.DEBUG:
     urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)

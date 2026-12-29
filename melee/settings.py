@@ -569,3 +569,5 @@ SESSION_COOKIE_SECURE = env.bool('SESSION_COOKIE_SECURE', default=False)
 CSRF_COOKIE_SECURE = env.bool('CSRF_COOKIE_SECURE', default=False)
 # Needed behind a TLS proxy, e.g. https://mimeleestats.com,https://www.mimeleestats.com
 CSRF_TRUSTED_ORIGINS = env.list('CSRF_TRUSTED_ORIGINS', default=[])
+# The page for a form that fails the CSRF check (new look only; the old look keeps Django's).
+CSRF_FAILURE_VIEW = 'main.views_errors.csrf_failure'

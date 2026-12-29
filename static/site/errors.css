@@ -1,0 +1,7 @@
+/* The 404, 403, failed form check and 500 pages. */
+@layer page {
+  .oops { max-width: 680px; margin: clamp(8px, 9vh, 100px) auto; padding: 44px 48px; text-align: center } .oops p { margin: 12px auto 0; font-size: 18px }
+  .oops form { display: flex; gap: 10px; margin: 28px 0 0 } .oops .field { flex: 1; min-width: 0; height: 48px; background: var(--bg) } .oops form .btn { min-height: 48px }
+  .oops .oops-b { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; max-width: none; margin-top: 24px; font-size: 16px }
+  @media (max-width: 600px) { .oops { padding: 30px 18px } }
+}

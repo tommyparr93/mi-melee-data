@@ -1,0 +1,9 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}{{ title }} | MI Melee Stats{% endblock %}
+{% block preview_title %}{{ title }}{% endblock %}
+{% block head %}<meta name="robots" content="noindex"><link rel="stylesheet" href="{% asset 'site/errors.css' %}">{% endblock %}
+{% block content %}
+<section class="card oops"><h1>{{ title }}</h1><p>{{ text }}</p>
+  <form action="{% url 'global_search' %}" role="search" aria-label="Search the site"><input class="field" type="search" name="q" required placeholder="Search players, events, series" aria-label="Search players, events and series" autocomplete="off"><button class="btn">Search</button></form>
+  <p class="oops-b">{% if back %}<a class="btn btn-main" href="{{ back }}">Go back</a>{% endif %}<a class="btn{% if not back %} btn-main{% endif %}" href="{% url 'home' %}">Home</a><a class="btn" href="{% url 'players' %}">Players</a><a class="btn" href="{% url 'tournaments' %}">Events</a></p></section>
+{% endblock %}
