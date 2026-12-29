@@ -4,7 +4,7 @@ One URL, several tabs: /player/<id>/?tab=results. A tab link is an ordinary link
 turns into a swap of #pmain, so it works without JavaScript and can be shared.
 
 To add a tab: write a function that returns its context, a template, a line in TABS, and in
-_open_tabs() when it shows. (For replays, also take 'replays' out of OLD_TABS.)
+_open_tabs() when it shows.
 """
 from types import SimpleNamespace
 from urllib.parse import urlencode
@@ -12,7 +12,7 @@ from urllib.parse import urlencode
 from django.shortcuts import get_object_or_404, render
 from django.utils.cache import patch_vary_headers
 
-from . import elo, game_stats
+from . import elo, game_stats, views_replays_new
 from .elo_queries import player_board_rank
 from .models import MICHIGAN_REGION_CODE, Player, PlayerRating, PRSeason
 from .player_page import FIRST, NO_SERIES, SORTS, Career
@@ -20,7 +20,7 @@ from .site_settings import feature_enabled
 from .views import _completed_pr_results, _pr_rank_label, _replay_set_ids
 
 # Tab names used by older pages, so shared links still open the right thing.
-OLD_TABS = {'elo': 'overview', 'tournaments': 'results', 'series': 'results', 'replays': 'results', 'stages': 'characters'}
+OLD_TABS = {'elo': 'overview', 'tournaments': 'results', 'series': 'results', 'stages': 'characters'}
 YEAR_CHARACTERS = 6     # characters listed for each year
 
 
@@ -46,9 +46,11 @@ def player_page(request, pk):
     season_id = _number(params.get('season') or params.get('pr_season'))
     pr_only = bool(params.get('pr') or params.get('pr_view'))
     history = _pr_history(player)
-    tabs = [(key, TABS[key][0]) for key in _open_tabs(show_elo, history, user)]
+    tabs = [(key, TABS[key][0]) for key in _open_tabs(show_elo, history, user, player)]
     tab = OLD_TABS.get(params.get('tab'), params.get('tab'))
-    if tab not in [key for key, _ in tabs]:
+    if tab == 'replays' and tab not in dict(tabs):
+        tab = 'results'
+    if tab not in dict(tabs):
         # An old link with only a season or PR filter meant the head-to-head list.
         tab = 'h2h' if (season_id or pr_only) and not params.get('tab') else 'overview'
 
@@ -79,7 +81,7 @@ def player_page(request, pk):
 
     _, context['tab_template'], fill = TABS[tab]
     context.update(fill(career, SimpleNamespace(
-        params=params, season_id=season_id, pr_only=pr_only, show_all=bool(params.get('all')), history=history)))
+        params=params, season_id=season_id, pr_only=pr_only, show_all=bool(params.get('all')), history=history, user=user)))
     if swap:
         return _vary(render(request, 'main/ui/_player_main.html', context))
 
@@ -166,19 +168,25 @@ def _characters(career, ask):
             'years': years if len(years) > 1 else [], 'coverage': game_stats.coverage(scope, player_id=player_id)}
 
 
+def _replays(career, ask):
+    return views_replays_new.player_replays(career.player, ask.user, ask.params)
+
+
 TABS = {    # key: (label, template, what fills it)
     'overview': ('Overview', 'main/ui/_tab_overview.html', _overview),
     'results': ('Results', 'main/ui/_tab_results.html', _results),
     'h2h': ('Head to head', 'main/ui/_tab_h2h.html', _head_to_head),
     'wins': ('Best wins', 'main/ui/_tab_wins.html', _best_wins),
     'rankings': ('Power rankings', 'main/ui/_tab_rankings.html', _rankings),
+    'replays': ('Replays', 'main/ui/replays_player_tab.html', _replays),
     'characters': ('Characters and stages', 'main/ui/_tab_characters.html', _characters),
 }
 
 
-def _open_tabs(show_elo, history, user):
+def _open_tabs(show_elo, history, user, player):
     """The tabs this visitor gets for this player, in the order of TABS."""
-    shown = {'wins': show_elo, 'rankings': bool(history), 'characters': feature_enabled('stage_analytics', user)}
+    shown = {'wins': show_elo, 'rankings': bool(history),
+             'replays': views_replays_new.has_replays(player, user), 'characters': feature_enabled('stage_analytics', user)}
     return [key for key in TABS if shown.get(key, True)]
 
 
