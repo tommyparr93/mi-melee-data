@@ -4,11 +4,11 @@ The brief is `NEW_LOOK_PARTS.md`. Mockup: http://127.0.0.1:8010/blend/stats-list
 
 ## Exact next step
 
-Write `main/stats_book.py` (records, scene and number-one numbers), then the Records tab.
+Write `views_stats.py` (period, tabs), `stats.html`, `stats_records.html`, `stats.css`, `stats.js`: the frame and the Records tab.
 
 ## Checklist
 
-- [ ] `main/stats_book.py`: records, scene, number one, cached by data version
+- [x] `main/stats_book.py`: records, scene, number one, cached by data version
 - [ ] Frame: years on the left, tabs, `views_stats.py`, `stats.html`, `stats.css`, `stats.js`
 - [ ] Tab Records (`?tab=records`, also the old `?tab=general`)
 - [ ] Tab The scene (`?tab=scene`)
