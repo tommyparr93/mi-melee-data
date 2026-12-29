@@ -5,7 +5,7 @@ three players (?p3=), which this one doesn't do.
 """
 from urllib.parse import urlencode
 
-from django.shortcuts import redirect, render
+from django.shortcuts import render
 from django.urls import reverse
 
 from .elo_queries import h2h_prediction, player_board_rank
@@ -13,7 +13,7 @@ from .models import Player, PRSeason
 from .player_page import Career, record
 from .search import find_players
 from .site_settings import feature_enabled, feature_required
-from .views import AnalyticsView, _replay_set_ids
+from .views import _replay_set_ids
 
 SETS_FIRST, OTHERS_FIRST, SUGGESTED = 10, 12, 12
 
@@ -25,14 +25,6 @@ def _number(text):
 def _address(p1, p2, season=None):
     kept = {'p1': p1, 'p2': p2, 'season': season}
     return f"{reverse('compare')}?{urlencode({k: v for k, v in kept.items() if v})}"
-
-
-def stats(request):
-    """/analytics/ on the new look: the old page, except that its head-to-head tab moved here."""
-    params = request.GET
-    if params.get('tab') == 'h2h' and not params.get('p3'):
-        return redirect(_address(_number(params.get('p1')), _number(params.get('p2')), _number(params.get('season'))))
-    return AnalyticsView.as_view()(request)
 
 
 @feature_required('analytics_access')
