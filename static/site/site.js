@@ -25,7 +25,8 @@
       const first = $('button, a', box);
       if (first) first.focus({ preventScroll: true });
     }
-    $$('details.more[open]').forEach(menu => { if (!menu.contains(event.target) && !(phone.matches && menu === moreLinks)) menu.open = false; });
+    /* isTrusted: a list picks its first row with a click of its own, which must not shut the menu. */
+    $$('details.more[open]').forEach(menu => { if (event.isTrusted && !menu.contains(event.target) && !(phone.matches && menu === moreLinks)) menu.open = false; });
   });
 
   /* A list beside the page starts at the open item. */
