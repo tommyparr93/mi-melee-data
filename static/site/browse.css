@@ -27,6 +27,8 @@
   .peek h3 { padding: 16px 24px 8px } .peek-b { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 14px 24px } .peek-b .btn-main { flex: 1 }
   .top3 { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 46px; margin: 0 24px; border-top: 1px solid var(--line) } h3 + .top3 { border-top: 0 } .up1 { margin: 0; padding: 0 24px }
   .mini-e { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 58px; padding: 6px 24px; border-top: 1px solid var(--line); color: var(--ink) } .mini-e:hover { background: var(--hover); text-decoration: none } .mini-e b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 } .mini-e small { display: block }
+  /* as many results as fit without a scroll bar in the panel */
+  @media (max-height: 1010px) { .peek .mini-e:nth-of-type(n+5) { display: none } } @media (max-height: 895px) { .peek .mini-e:nth-of-type(n+4) { display: none } } @media (max-height: 820px) { .peek .mini-e:nth-of-type(n+3) { display: none } }
 
   /* one series */
   .series .pic { grid-template-columns: 76px minmax(0, 1fr) } .series .pic > .art { width: 76px; height: 76px } .pic .char { vertical-align: -6px } .series [data-all] { display: none } .about { padding: 22px var(--pad) } .about p:last-child { margin: 0 } .bar-read { color: var(--muted); font-size: 17px } .bar-read b { color: var(--ink) }
