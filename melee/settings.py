@@ -507,6 +507,9 @@ AUTHENTICATION_BACKENDS = [
     'django.contrib.auth.backends.ModelBackend',            # Django admin login
     'allauth.account.auth_backends.AuthenticationBackend',  # username or email
 ]
+# Sign-up is closed: staff make accounts. The sign-up settings below only matter if
+# this line is removed (main/templates/account/ then also needs a signup.html).
+ACCOUNT_ADAPTER = 'main.adapters.ClosedSignupAdapter'
 ACCOUNT_LOGIN_METHODS = {'username', 'email'}
 ACCOUNT_SIGNUP_FIELDS = ['username*', 'email*', 'password1*', 'password2*']
 ACCOUNT_UNIQUE_EMAIL = True

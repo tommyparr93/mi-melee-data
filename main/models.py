@@ -664,7 +664,7 @@ class ReplayPlayerGame(models.Model):
 
 
 # --- Viewer accounts --------------------------------------------------------------
-# Sign-up and login are django-allauth. A profile is created on first need.
+# Login is django-allauth; staff make the accounts. A profile is created on first need.
 
 class UserProfile(models.Model):
     user = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='profile')

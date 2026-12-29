@@ -8,7 +8,7 @@ This is for the next working session (human or agent) that brings this work into
 
 ## Where the work is
 - **Branch:** `feature/elo-journey-replays` (about 55 commits), based on `offline-work`. It comes home in `melee-return-<date>.zip` from `offline/melee.sh pack`; bring it in with `bring_back.py`.
-- **Merging:** nothing has been merged to `main` or pushed. The branch merges into `main` as one unit. Migrations 0055–0062 run in order and only add tables or nullable columns (0058 also fills data).
+- **Merging:** nothing has been merged to `main` or pushed. The branch merges into `main` as one unit. Migrations 0055–0062 run in order and only add tables or columns (0058 also fills data). Two of the new tournament columns have no database default, so old code can't add tournaments afterwards; see section 9 of the deploy guide.
 - **Tests:** 534 pass with `python manage.py test main --settings=melee.test_settings`. The suite runs on SQLite; the Postgres-only paths (the `tournament_results` raw SQL, advisory locks) are not covered.
 - **Review:** a medium-depth code review ran on the branch before packing (commit `bdee7fe` has the fixes):
   - the merge tool now moves replay, game, alias and profile links
@@ -31,7 +31,7 @@ This is for the next working session (human or agent) that brings this work into
 | Elo pages | `/elo/` board (Michigan by default), player Elo tile and tab, analytics Elo tab, H2H odds. Charts drawn in the journey style: top-10 hardest wins, a Per event / Timeline switch, a season chart on the analytics and PR season pages. | `main/elo_queries.py`, `main/views_elo.py`, `static/js/elo/elo-timeline.js` |
 | Journey v2 | MapLibre + PMTiles. Calm and Cinematic cameras (both north-up), 3D venue columns, chapters, "Beat the odds", tournament pictures, a playback bar on the map. Three layouts; Timeline is the lead. The Leaflet page remains behind `journey_v2=Off`. | `static/js/journey/`, `main/views_journey.py`, `main/templates/main/journey/` |
 | Replays | Upload → ingest (slippi-js via Node) → match to sets → review → publish. Watch page with an embedded Slippi Lab, a replay browser, downloads and daily limits. | `main/replays/`, `main/views_replays.py`, `main/views_replay_upload.py`, `frontend/slippilab/`, `tools/replay-analyzer/` |
-| Accounts | django-allauth sign-up and login, honeypot and rate limits, account page, `UserProfile` ("this is me", model only). | `main/accounts.py`, `main/views_accounts.py`, `main/templates/account/` |
+| Accounts | django-allauth login with rate limits (sign-up was closed on 2026-12-28; staff make accounts), account page, `UserProfile` ("this is me", model only). | `main/accounts.py`, `main/views_accounts.py`, `main/templates/account/` |
 | Stage and character data | A `Game` table filled from replays and start.gg. Stages & Characters analytics tab and player tab. | `main/games_import.py`, `main/game_stats.py`, `main/views_stages.py` |
 | Series | Grouping command with staff review. Public series pages show only confirmed details; managers (TOs) edit them at `/series/<slug>/manage/`. Tournaments page filters; "This week in Michigan" on the home page. | `main/series.py`, `main/views_series.py` |
 | PR notable | Computed from the active season; recalculates automatically (signals and hooks) and from an admin button. "Ranked elsewhere" is used in the H2H PR view. | `main/pr_notable.py`, `main/signals.py` |

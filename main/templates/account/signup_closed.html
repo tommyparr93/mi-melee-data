@@ -1,0 +1,7 @@
+{% extends 'account/site_base.html' %}
+{% block head_title %}Accounts{% endblock %}
+{% block card %}
+<h1>New accounts are closed</h1>
+<p>Accounts are made by the site's staff. If you help run a Michigan event and need one, ask a site admin.</p>
+<p class="mb-0">Already have an account? <a href="{% url 'account_login' %}">Log in</a></p>
+{% endblock %}

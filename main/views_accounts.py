@@ -1,5 +1,5 @@
 """Viewer account pages that allauth doesn't provide: the account overview and
-delete-my-account. allauth handles login, signup, passwords and email."""
+delete-my-account. allauth handles login, passwords and email."""
 from django import forms
 from django.contrib import messages
 from django.contrib.auth import logout

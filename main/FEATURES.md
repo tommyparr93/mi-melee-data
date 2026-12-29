@@ -31,10 +31,10 @@ stable API; change it only together with everyone who uses it.
   - Never wrap anything that varies by user or login state with `cached_partial`.
 
 ### Accounts (django-allauth)
-- Viewer accounts sign up and log in through allauth (`/accounts/...`).
+- Viewer accounts log in through allauth (`/accounts/...`). **Sign-up is closed** (`main/adapters.py`, `ACCOUNT_ADAPTER`): superusers make accounts at `/admin/auth/user/add/` with a temporary password, and the person changes it at `/accounts/password/change/`.
 - `UserProfile` (user → optional `player`, `player_verified`) is the "this is me" link. For now only the model and admin exist.
 - `DailyUsage` holds the per-day counters.
-- Pages: `/accounts/login/` (username or email), `/accounts/signup/`, `/accounts/logout/` (POST), `/accounts/profile/` (account page: email, today's usage against the limits, linked player, delete), `/accounts/delete/`, `/accounts/email/`, `/accounts/password/change/`, `/accounts/password/reset/`.
+- Pages: `/accounts/login/` (username or email), `/accounts/signup/` (only says accounts are closed), `/accounts/logout/` (POST), `/accounts/profile/` (account page: email, today's usage against the limits, linked player, delete), `/accounts/delete/`, `/accounts/email/`, `/accounts/password/change/`, `/accounts/password/reset/`.
 - `settings.LOGIN_URL` is `/accounts/login/`. `/admin/login/` still works for staff.
 - Admin-only pages (`superuser_required` in `main/views.py`, `/pr-table/`, the `/seasons/` views, Ask Tom) send logged-out visitors to the login page and give logged-in non-superusers **403**. Don't use `user_passes_test` for staff checks: it sends logged-in users to the login page, and allauth sends them straight back to `?next=`, which loops.
 - Python: `from main.accounts import get_profile` returns the user's `UserProfile`, creating it the first time (None for anonymous). Never do `user.profile` directly, because it may not exist yet.
@@ -46,7 +46,7 @@ stable API; change it only together with everyone who uses it.
   {% endif %}
   ```
   - Optional: `next='/some/page/'` (the default is the current page) and `compact=True` (a single line for table cells).
-  - `{% login_url_next %}` and `{% signup_url_next %}` give a bare URL with `?next=` set to the current page, for example `<a href="{% login_url_next %}">`. `{% login_url_next '/replays/' %}` sets an explicit `next`.
+  - `{% login_url_next %}` gives a bare URL with `?next=` set to the current page, for example `<a href="{% login_url_next %}">`. `{% login_url_next '/replays/' %}` sets an explicit `next`.
   - Inside an HTMX fragment, `next` is the page in the address bar (`HX-Current-URL`), not the fragment's own URL.
 - Tournament Organizers: add a user to that group in `/admin/auth/user/` to let them upload replays.
 - Production settings (env vars):
@@ -59,8 +59,7 @@ stable API; change it only together with everyone who uses it.
     - restart gunicorn
   - After that change, accounts without a verified email (including staff made with `createsuperuser`) are asked to confirm one when they log in at `/accounts/login/`. `/admin/login/` is not affected.
 - Bot and abuse protection:
-  - A honeypot field (`website`) on the signup form.
-  - allauth rate limits (`ACCOUNT_RATE_LIMITS` in settings), such as 5 failed logins per account every 5 minutes and 5 signups per minute per IP.
+  - allauth rate limits (`ACCOUNT_RATE_LIMITS` in settings), such as 5 failed logins per account every 5 minutes.
   - The counts are kept in the per-process LocMem cache.
 
 ### Per-game data (`Stage`, `Game`, `Character.melee_id` / `startgg_id`)

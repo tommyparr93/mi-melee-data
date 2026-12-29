@@ -2691,15 +2691,38 @@ class AccountTestBase(TestCase):
         cache.clear()
 
 
-class AccountSignupLoginTests(AccountTestBase):
-    def test_signup_creates_user_and_profile_on_first_access(self):
+class AccountLoginTests(AccountTestBase):
+    def test_signup_is_closed(self):
+        before = self.User.objects.count()
+        resp = self.client.get(reverse('account_signup'))
+        self.assertContains(resp, 'New accounts are closed')
+        self.assertNotContains(resp, 'name="password1"')
+        # Valid data, posted straight to the address: no user, no email row, not logged in.
+        resp = self._signup()
+        self.assertContains(resp, 'New accounts are closed')
+        self.assertTemplateUsed(resp, 'account/signup_closed.html')
+        self.assertEqual(self.User.objects.count(), before)
+        self.assertFalse(self.User.objects.filter(username='newbie').exists())
+        from allauth.account.models import EmailAddress
+        self.assertFalse(EmailAddress.objects.exists())
+        self.assertNotIn('_auth_user_id', self.client.session)
+
+    def test_the_signup_test_data_is_valid(self):
+        # Guards the test above: with sign-up open, the same post does make a user.
+        with _mock.patch('main.adapters.ClosedSignupAdapter.is_open_for_signup', return_value=True):
+            self.assertEqual(self._signup().status_code, 302)
+        self.assertTrue(self.User.objects.filter(username='newbie').exists())
+
+    def test_no_page_offers_signup(self):
+        for url in ('/', reverse('account_login'), reverse('account_signup'), reverse('account_reset_password')):
+            html = self.client.get(url).content.decode().lower()
+            for text in ('/accounts/signup/', 'sign up', 'free account'):
+                self.assertNotIn(text, html, url)
+
+    def test_profile_is_made_on_first_access(self):
         from main.accounts import get_profile
         from main.models import UserProfile
-        resp = self._signup()
-        self.assertEqual(resp.status_code, 302)
-        user = self.User.objects.get(username='newbie')
-        self.assertEqual(user.email, 'newbie@example.com')
-        self.assertFalse(user.is_staff)
+        user = self._make_user()
         self.assertFalse(UserProfile.objects.filter(user=user).exists())
         profile = get_profile(user)
         self.assertEqual(profile.user, user)
@@ -2710,20 +2733,17 @@ class AccountSignupLoginTests(AccountTestBase):
         self.client.get(reverse('account_profile'))
         self.assertTrue(UserProfile.objects.filter(user=other).exists())
 
-    def test_signup_asks_for_password_twice(self):
-        resp = self._signup(password2='something-else-9!')
-        self.assertEqual(resp.status_code, 200)
-        self.assertFalse(self.User.objects.filter(username='newbie').exists())
-
-    def test_signup_page_explains_why(self):
-        resp = self.client.get(reverse('account_signup'))
-        self.assertContains(resp, 'Why an account?')
-        self.assertContains(resp, 'name="website"')     # honeypot present, off-screen
-
-    def test_honeypot_rejects_bot(self):
-        resp = self._signup(website='http://spam.example')
-        self.assertIn(resp.status_code, (200, 302))
-        self.assertFalse(self.User.objects.filter(username='newbie').exists())
+    def test_user_made_by_staff_in_admin_can_log_in(self):
+        self.client.force_login(self.User.objects.create_superuser('boss', 'boss@example.com', self.password))
+        data = {'username': 'organizer', 'password1': self.password, 'password2': self.password,
+                'usable_password': 'true',
+                'profile-TOTAL_FORMS': '1', 'profile-INITIAL_FORMS': '0', 'profile-0-player': ''}
+        self.client.post('/admin/auth/user/add/', data)
+        self.assertTrue(self.User.objects.filter(username='organizer').exists())
+        self.client.logout()
+        resp = self.client.post(reverse('account_login'), {'login': 'organizer', 'password': self.password})
+        self.assertEqual(resp.status_code, 302)
+        self.assertIn('_auth_user_id', self.client.session)
 
     @_override_settings(ALLAUTH_TRUSTED_CLIENT_IP_HEADER='X-Real-IP')
     def test_login_works_behind_nginx_unix_socket(self):
@@ -2810,7 +2830,7 @@ class AccountFeatureGateTests(AccountTestBase):
         out = tpl.render(Context({'request': request, **site_features(request)}))
         self.assertIn('Log in to watch replays', out)
         self.assertIn('/accounts/login/?next=%2Fplayer%2F5%2F%3Ftab%3Dreplays', out)
-        self.assertIn('/accounts/signup/?next=', out)
+        self.assertNotIn('/accounts/signup/', out)
         self.assertIn('|/accounts/login/?next=%2Freplays%2F', out)
         # In an HTMX fragment, next is the page in the address bar.
         request = RequestFactory().get('/player/5/replays/', HTTP_HX_REQUEST='true',
@@ -2862,10 +2882,10 @@ class AccountAdminPagesTests(AccountTestBase):
 
 
 class AccountNavTests(AccountTestBase):
-    def test_anonymous_sees_login_and_signup_but_no_admin(self):
+    def test_anonymous_sees_login_but_no_signup_or_admin(self):
         resp = self.client.get('/')
         self.assertContains(resp, 'id="nav-login"')
-        self.assertContains(resp, 'id="nav-signup"')
+        self.assertNotContains(resp, 'id="nav-signup"')
         self.assertNotContains(resp, 'id="nav-admin"')
 
     def test_plain_user_sees_account_menu_not_admin(self):
@@ -3608,6 +3628,13 @@ class _ReplayFixture(TestCase):
             setattr(self.settings_row, k, v)
         self.settings_row.save()
 
+    def _get(self, url):
+        """client.get for file responses the test doesn't read. The open file is closed
+        before the temp folder goes: Windows can't delete a file that is still open."""
+        response = self.client.get(url)
+        self.addCleanup(response.close)
+        return response
+
 
 class ReplayFileViewTests(_ReplayFixture):
     def test_serves_gzip_as_stored(self):
@@ -3628,11 +3655,11 @@ class ReplayFileViewTests(_ReplayFixture):
 
     def test_unpublished_is_staff_only(self):
         url = reverse('replay_file', args=[self.side_game.id])
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self._get(url).status_code, 404)
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self._get(url).status_code, 404)
         self.client.force_login(self.staff)
-        response = self.client.get(url)
+        response = self._get(url)
         self.assertEqual(response.status_code, 200)
         self.assertIn('no-store', response['Cache-Control'])
 
@@ -3655,22 +3682,22 @@ class ReplayFileViewTests(_ReplayFixture):
         self._level(replay_daily_game_limit=1)
         url = reverse('replay_file', args=[self.games[0].id])
         # Anonymous viewers of a public feature are not counted.
-        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self._get(url).status_code, 200)
         self.assertFalse(DailyUsage.objects.exists())
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(url).status_code, 200)
-        over = self.client.get(url)
+        self.assertEqual(self._get(url).status_code, 200)
+        over = self._get(url)
         self.assertEqual(over.status_code, 429)
         self.assertIn(b'limit', over.content)
         self.client.force_login(self.staff)
-        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self._get(url).status_code, 200)
 
     def test_login_level_sends_anonymous_to_login(self):
         self._level(replays_public='login')
-        response = self.client.get(reverse('replay_file', args=[self.games[0].id]))
+        response = self._get(reverse('replay_file', args=[self.games[0].id]))
         self.assertEqual(response.status_code, 302)
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(reverse('replay_file', args=[self.games[0].id])).status_code, 200)
+        self.assertEqual(self._get(reverse('replay_file', args=[self.games[0].id])).status_code, 200)
 
 
 class ReplayAssetsTests(_ReplayFixture):
@@ -3893,12 +3920,12 @@ class ReplayDownloadTests(_ReplayFixture):
 
     def test_levels(self):
         url = reverse('replay_download_set', args=[self.rs.id])
-        self.assertEqual(self.client.get(url).status_code, 302)  # login level, anonymous
+        self.assertEqual(self._get(url).status_code, 302)  # login level, anonymous
         self._level(replay_downloads='off')
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self._get(url).status_code, 404)
         self._level(replay_downloads='login')
-        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self._get(url).status_code, 200)
 
     def test_one_game_is_a_plain_slp(self):
         self.client.force_login(self.user)
@@ -3932,11 +3959,11 @@ class ReplayDownloadTests(_ReplayFixture):
     def test_download_quota(self):
         self._level(replay_daily_download_limit=1)
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(reverse('replay_download_game', args=[self.games[0].id])).status_code, 200)
-        over = self.client.get(reverse('replay_download_set', args=[self.rs.id]))
+        self.assertEqual(self._get(reverse('replay_download_game', args=[self.games[0].id])).status_code, 200)
+        over = self._get(reverse('replay_download_set', args=[self.rs.id]))
         self.assertEqual(over.status_code, 429)
         self.client.force_login(self.staff)
-        self.assertEqual(self.client.get(reverse('replay_download_set', args=[self.rs.id])).status_code, 200)
+        self.assertEqual(self._get(reverse('replay_download_set', args=[self.rs.id])).status_code, 200)
 
     def test_download_buttons_follow_the_level(self):
         watch = reverse('replay_set_watch', args=[self.set.id])
@@ -4608,7 +4635,12 @@ class JourneyMapFilesTests(TestCase):
         target = _os.path.join(self.tmp.name, 'big.pmtiles')
         with open(target, 'wb') as fh:
             fh.write(b'abc')
-        _os.symlink(target, _os.path.join(self.root, 'linked.pmtiles'))
+        try:
+            _os.symlink(target, _os.path.join(self.root, 'linked.pmtiles'))
+        except OSError as e:
+            if getattr(e, 'winerror', None) != 1314:    # Windows: no right to create symlinks
+                raise
+            self.skipTest('This Windows account may not create symlinks')
         self.assertEqual(self._get('/maps/linked.pmtiles', 'bytes=1-1')[1], b'b')
 
     def test_only_when_debug(self):
@@ -5862,4 +5894,4 @@ class BadFilterValuesTests(_ReplayFixture):
             with _mock.patch('main.views.TournamentResults'):
                 html = self.client.get(player).content.decode()
             self.assertEqual(reverse('replay_login') in html, link, level)
-            self.assertEqual('Accounts are free.' in html, teaser, level)
+            self.assertEqual('class="login-teaser' in html, teaser, level)

@@ -8,14 +8,13 @@ Usage:
     {% include 'main/partials/login_teaser.html' with message='Log in to watch replays' %}
   {% endif %}
 {% endcomment %}
-{% if next %}{% login_url_next next as login_href %}{% signup_url_next next as signup_href %}{% else %}{% login_url_next as login_href %}{% signup_url_next as signup_href %}{% endif %}
+{% if next %}{% login_url_next next as login_href %}{% else %}{% login_url_next as login_href %}{% endif %}
 {% if compact %}
 <span class="login-teaser small">&#128274; <a href="{{ login_href }}">{{ message|default:"Log in to watch replays" }}</a></span>
 {% else %}
 <div class="login-teaser d-flex align-items-center flex-wrap gap-2 p-3 my-2 border rounded bg-light">
   <span aria-hidden="true" style="font-size: 1.25rem;">&#128274;</span>
-  <span class="me-auto">{{ message|default:"Log in to watch replays" }}. <span class="text-secondary small">Accounts are free.</span></span>
+  <span class="me-auto">{{ message|default:"Log in to watch replays" }}. <span class="text-secondary small">Accounts are made by the site's staff.</span></span>
   <a class="btn btn-primary btn-sm" href="{{ login_href }}">Log in</a>
-  <a class="btn btn-outline-primary btn-sm" href="{{ signup_href }}">Sign up</a>
 </div>
 {% endif %}
