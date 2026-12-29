@@ -214,7 +214,7 @@ class PlayerPageTests(NewLookBase):
     def test_plays_at(self):
         response = self.page('/player/1/?tab=series')
         self.assertEqual([(s['series'].name, s['went'], s['total']) for s in response.context['series']], [('Lake Weekly', 1, 1)])
-        self.assertEqual(response.context['home'], self.series)
+        self.assertEqual(response.context['tab'], 'results')
 
 
 class EventPageTests(NewLookBase):

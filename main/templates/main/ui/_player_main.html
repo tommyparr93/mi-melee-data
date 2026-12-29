@@ -1,9 +1,3 @@
 {% load ui %}{% comment %}The tabs and the open tab. Swapped as one piece, so the tabs always show where you are.{% endcomment %}
 <nav class="tabs" aria-label="{{ player|show_name }}" hx-target="#pmain" hx-push-url="true">{% for key, label in tabs %}<a id="tab-{{ key }}" href="?tab={{ key }}{% if kept %}&amp;{{ kept }}{% endif %}" hx-get="{{ request.path }}?tab={{ key }}{% if kept %}&amp;{{ kept }}{% endif %}"{% if key == tab %} aria-current="page"{% endif %}>{{ label }}</a>{% endfor %}</nav>
-{% if tab == 'overview' %}{% include 'main/ui/_tab_overview.html' %}
-{% elif tab == 'results' %}{% include 'main/ui/_tab_results.html' %}
-{% elif tab == 'h2h' %}{% include 'main/ui/_tab_h2h.html' %}
-{% elif tab == 'wins' %}<section class="card"><div class="ch"><h2>Best wins</h2>{% include 'main/ui/_season_form.html' %}</div>{% include 'main/ui/_wins.html' %}{% if wins %}<p class="note">The wins with the longest odds, from both Elo ratings before the set.</p>{% endif %}</section>
-{% elif tab == 'series' %}{% include 'main/ui/_tab_series.html' %}
-{% elif tab == 'rankings' %}<section class="card"><div class="ch"><h2>Power rankings</h2></div><table class="lt"><tbody>{% for h in history %}<tr><td class="n">{% if h.is_michigan %}<a href="{% url 'pr_season_details' h.season.id %}">{{ h.season.name }}</a>{% else %}{{ h.season.name }} (national){% endif %}</td><td class="r"><b>{% if h.label == 'HM' %}Honorable mention{% elif h.label == 'IM' %}Inactive{% else %}{{ h.label }}{% endif %}</b></td></tr>{% endfor %}</tbody></table></section>
-{% elif tab == 'characters' %}{% include 'main/ui/_tab_characters.html' %}{% endif %}
+{% include tab_template %}

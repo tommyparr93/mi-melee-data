@@ -4,23 +4,27 @@
     career.events            their events, newest first, with place, record and Elo
     career.opponents(...)    head to head
     career.best_wins(...)    wins with the longest odds
-    career.series_rows()     which series they go to
+    career.series_rows()     which series they go to, and how it went there
     career.chart()           the points for the Elo chart
 
 Every record uses the one rule in records.py (DQs never count).
 """
 import datetime
+import math
 from collections import defaultdict
 
 from django.db.models import Count, Q
 
 from .elo_queries import TREND_DAYS, key_win_ids, player_placements
 from .event_page import ordinal
-from .models import PlayerRating, Set, Tournament
+from .models import MICHIGAN_REGION_CODE, PlayerRating, Set, Tournament
 from .views_event import side_of
 
 FIRST = 20      # rows before "Show all"
 BEST_WINS = 20
+NO_SERIES = 'none'      # in ?series= and ?at=, like on the events list
+LINE_PLACES = 20        # places in the small line of a series row
+MIN_LINE = 3            # fewer places than this don't make a line
 SORTS = {       # key: (label, value of a row, biggest first)
     'sets': ('Most sets', lambda r: r['wins'] + r['losses'], True),
     'name': ('Name', lambda r: (r['player'].name or '').lower(), False),
@@ -38,6 +42,17 @@ def record(rows):
 
 def percent(wins, losses):
     return round(100 * wins / (wins + losses)) if wins + losses else None
+
+
+def small_line(places):
+    """The small line of places in a series row: SVG points, and where the wins are. 1st is at the
+    top, and like in a bracket the step from 1st to 2nd is as big as from 9th to 17th."""
+    if len(places) < MIN_LINE:
+        return None
+    deepest = math.log2(max(*places, 4))
+    dots = [(round(4 + i / (len(places) - 1) * 122, 1), round(5 + math.log2(place) / deepest * 20, 1))
+            for i, place in enumerate(places)]
+    return {'points': ' '.join(f'{x},{y}' for x, y in dots), 'wins': [dot for dot, place in zip(dots, places) if place == 1]}
 
 
 class Career:
@@ -97,6 +112,7 @@ class Career:
                   if r['delta'] is not None and r['event'].date and r['event'].date > since]
         played = [e for e in self.events if not e['only_dqs']]
         return {'wins': wins, 'losses': losses, 'percent': percent(wins, losses), 'events': len(played),
+                'away': sum(e['event'].region_code_id not in (None, MICHIGAN_REGION_CODE) for e in played),
                 'trend': sum(recent) if recent else None, 'last_played': played[0]['event'].date if played else None}
 
     # --- filters ---------------------------------------------------------------------
@@ -157,24 +173,47 @@ class Career:
 
     # --- series -------------------------------------------------------------------------
 
-    def series_rows(self):
-        """Confirmed series they've been to, most visited first."""
-        by_series = defaultdict(list)
+    def series_rows(self, season=None, others=False):
+        """Confirmed series they've been to, most visited first. With others=True a last row
+        holds the events that belong to no series, so the rows add up to all their events."""
+        by_series, loose = defaultdict(list), []
         for e in self.events:
+            if e['only_dqs'] or (season and e['event'].pr_season_id != season):
+                continue
             series = e['event'].series
-            if series and series.status == 'confirmed' and not e['only_dqs']:
+            if series and series.status == 'confirmed':
                 by_series[series.id].append(e)
-        totals = dict(Tournament.objects.filter(series_id__in=list(by_series)).order_by()
-                      .values_list('series_id').annotate(n=Count('id')))
-        out = []
-        for series_id, events in by_series.items():
-            places = [e['place'] for e in events if e['place']]
-            deltas = [e['delta'] for e in events if e['delta'] is not None]
-            out.append({'series': events[0]['event'].series, 'went': len(events), 'total': totals.get(series_id, len(events)),
-                        'won': places.count(1), 'best': ordinal(min(places)) if places else None,
-                        'best_place': min(places) if places else None, 'net': sum(deltas) if deltas else None})
+            else:
+                loose.append(e)
+        held = Tournament.objects.filter(series_id__in=list(by_series))
+        if season:
+            held = held.filter(pr_season_id=season)
+        totals = dict(held.order_by().values_list('series_id').annotate(n=Count('id')))
+        out = [self._visits(events, events[0]['event'].series, totals.get(series_id, len(events)))
+               for series_id, events in by_series.items()]
         out.sort(key=lambda r: (-r['went'], r['series'].name))
+        if others and loose:
+            out.append(self._visits(loose, None, None))
         return out
+
+    @staticmethod
+    def _visits(events, series, total):
+        """One row of the list by series. `events` are newest first."""
+        places = [e['place'] for e in events if e['place']]
+        deltas = [e['delta'] for e in events if e['delta'] is not None]
+        return {'series': series, 'key': series.slug if series else NO_SERIES, 'events': events,
+                'went': len(events), 'total': total, 'last': events[0]['event'].date,
+                'wins': sum(e['wins'] for e in events), 'losses': sum(e['losses'] for e in events),
+                'won': places.count(1), 'best': ordinal(min(places)) if places else None,
+                'best_place': min(places) if places else None, 'net': sum(deltas) if deltas else None,
+                'line': small_line(places[:LINE_PLACES][::-1]) if series else None}
+
+    @staticmethod
+    def place_points(events):
+        """[[date, place, event id, event name, players], ...] oldest first, for the chart of places."""
+        points = [[e['event'].date.isoformat(), e['place'], e['event'].id, e['event'].name, e['event'].entrant_count]
+                  for e in reversed(events) if e['place'] and e['event'].date]
+        return points if len(points) >= MIN_LINE else []
 
     # --- chart ---------------------------------------------------------------------------
 

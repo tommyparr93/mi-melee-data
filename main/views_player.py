@@ -2,22 +2,26 @@
 
 One URL, several tabs: /player/<id>/?tab=results. A tab link is an ordinary link that HTMX
 turns into a swap of #pmain, so it works without JavaScript and can be shared.
+
+To add a tab: write a function that returns its context, a template, a line in TABS, and in
+_open_tabs() when it shows. (For replays, also take 'replays' out of OLD_TABS.)
 """
+from types import SimpleNamespace
 from urllib.parse import urlencode
 
 from django.shortcuts import get_object_or_404, render
 from django.utils.cache import patch_vary_headers
 
-from . import elo
+from . import elo, game_stats
 from .elo_queries import player_board_rank
 from .models import MICHIGAN_REGION_CODE, Player, PlayerRating, PRSeason
-from .player_page import FIRST, SORTS, Career
-from .records import RULE_TEXT
+from .player_page import FIRST, NO_SERIES, SORTS, Career
 from .site_settings import feature_enabled
 from .views import _completed_pr_results, _pr_rank_label, _replay_set_ids
 
-# Tab names used by the old page, so shared links still open the right thing.
-OLD_TABS = {'elo': 'overview', 'tournaments': 'results', 'replays': 'results', 'stages': 'characters'}
+# Tab names used by older pages, so shared links still open the right thing.
+OLD_TABS = {'elo': 'overview', 'tournaments': 'results', 'series': 'results', 'replays': 'results', 'stages': 'characters'}
+YEAR_CHARACTERS = 6     # characters listed for each year
 
 
 def _number(text):
@@ -42,17 +46,7 @@ def player_page(request, pk):
     season_id = _number(params.get('season') or params.get('pr_season'))
     pr_only = bool(params.get('pr') or params.get('pr_view'))
     history = _pr_history(player)
-    series = career.series_rows()
-
-    tabs = [('overview', 'Overview'), ('results', 'Results'), ('h2h', 'Head to head')]
-    if show_elo:
-        tabs.append(('wins', 'Best wins'))
-    if series:
-        tabs.append(('series', 'Plays at'))
-    if history:
-        tabs.append(('rankings', 'Power rankings'))
-    if feature_enabled('stage_analytics', user):
-        tabs.append(('characters', 'Characters and stages'))
+    tabs = [(key, TABS[key][0]) for key in _open_tabs(show_elo, history, user)]
     tab = OLD_TABS.get(params.get('tab'), params.get('tab'))
     if tab not in [key for key, _ in tabs]:
         # An old link with only a season or PR filter meant the head-to-head list.
@@ -66,7 +60,7 @@ def player_page(request, pk):
     kept = {k: v for k, v in {'season': season_id, 'pr': 1 if pr_only else None}.items() if v}
     context = {
         'player': player, 'show_elo': show_elo, 'tab': tab, 'tabs': tabs, 'kept': urlencode(kept),
-        'season_id': season_id, 'season_list': season_list, 'pr_only': pr_only, 'rule': RULE_TEXT,
+        'season_id': season_id, 'season_list': season_list, 'pr_only': pr_only,
     }
     swap = request.headers.get('HX-Request') and not request.headers.get('HX-History-Restore-Request')
 
@@ -76,56 +70,116 @@ def player_page(request, pk):
         context.update(rows=rows, opponent=get_object_or_404(Player, pk=opponent_id),
                        replay_set_ids=_replay_set_ids([r['id'] for r in rows]))
         return _vary(render(request, 'main/ui/_h2h_sets.html', context))
+    if swap and params.get('at'):   # a series row was opened
+        row = next((r for r in career.series_rows(season_id, others=True) if r['key'] == params['at']), None)
+        events = row['events'] if row else []
+        context.update(row=row, runs=events[:FIRST], more_runs=events[FIRST:],
+                       points=career.place_points(events) if row and row['series'] else [])
+        return _vary(render(request, 'main/ui/_series_events.html', context))
 
-    show_all = bool(params.get('all'))
-    if tab == 'overview':
-        context.update(chart=career.chart() if show_elo else [], runs=career.events[:5],
-                       wins=career.best_wins(5) if show_elo else [], total=len(career.events))
-    elif tab == 'results':
-        chosen = params.get('series') or ''
-        runs = [e for e in career.events if (not season_id or e['event'].pr_season_id == season_id)
-                and (not chosen or (e['event'].series and e['event'].series.slug == chosen))]
-        deltas = [e['delta'] for e in runs if e['delta'] is not None]
-        context.update(
-            runs=runs if show_all else runs[:FIRST], total=len(runs), chosen=chosen, series=series,
-            summary={'wins': sum(e['wins'] for e in runs), 'losses': sum(e['losses'] for e in runs),
-                     'net': sum(deltas) if deltas else None} if season_id or chosen else None)
-    elif tab == 'h2h':
-        find, sort = (params.get('find') or '').strip()[:60], params.get('sort')
-        sort = sort if sort in SORTS and (show_elo or sort not in ('elo', 'net')) else 'sets'
-        rows = career.opponents(season_id, pr_only, find, sort)
-        context.update(
-            opponents=rows if show_all or find else rows[:FIRST], total=len(rows), find=find, sort=sort,
-            wins=sum(r['wins'] for r in rows), losses=sum(r['losses'] for r in rows),
-            sorts=[(key, value[0]) for key, value in SORTS.items() if show_elo or key not in ('elo', 'net')])
-    elif tab == 'wins':
-        wins = career.best_wins(season=season_id)
-        context.update(wins=wins, replay_set_ids=_replay_set_ids([r['id'] for r in wins]))
-    elif tab == 'series':
-        context['series'] = series
-    elif tab == 'rankings':
-        context['history'] = history
-    elif tab == 'characters':
-        context['trio'] = _characters_and_stages(player.id)
+    _, context['tab_template'], fill = TABS[tab]
+    context.update(fill(career, SimpleNamespace(
+        params=params, season_id=season_id, pr_only=pr_only, show_all=bool(params.get('all')), history=history)))
     if swap:
         return _vary(render(request, 'main/ui/_player_main.html', context))
 
     rating = PlayerRating.objects.select_related('player').filter(pk=player.id).first() if show_elo else None
     context.update(
-        facts=career.facts(), rating=rating, home=series[0]['series'] if series else None,
+        facts=career.facts(), rating=rating,
         is_new=bool(rating and rating.sets_played < elo.PROVISIONAL_SETS), new_sets=elo.PROVISIONAL_SETS,
         rank=player_board_rank(player.id, rating=rating) if rating else None)
     return _vary(render(request, 'main/ui/player.html', context))
 
 
-def _characters_and_stages(player_id):
-    from .game_stats import player_character_usage, player_stage_records, player_vs_characters
-    usage = player_character_usage(player_id)
-    return {
-        'as': [{'character': r['character'], 'games': r['games'], 'percent': r['pct']} for r in usage['overall'][:8]],
-        'against': player_vs_characters(player_id)[:8],
-        'stages': [dict(r, label=r['stage'].name if r['stage'] else r['label']) for r in player_stage_records(player_id)[:8]],
-    }
+# --- the tabs: each function gives its template what it needs ----------------------------
+
+def _overview(career, ask):
+    return {'chart': career.chart() if career.show_elo else [], 'runs': career.events[:5],
+            'wins': career.best_wins(5) if career.show_elo else [], 'total': len(career.events)}
+
+
+def _series_key(run):
+    series = run['event'].series
+    return series.slug if series and series.status == 'confirmed' else NO_SERIES
+
+
+def _results(career, ask):
+    """The same events in two ways: one by one, or by series (?by=series)."""
+    params, season_id, series = ask.params, ask.season_id, career.series_rows()
+    by_series = bool(series) and (params.get('by') == 'series' or params.get('tab') == 'series')
+    context = {'by_series': by_series, 'series': series}
+    if by_series:
+        rows = career.series_rows(season_id, others=True)
+        runs = [e for row in rows for e in row['events']]
+        context.update(groups=rows if ask.show_all else rows[:FIRST], group_total=len(rows), total=len(runs))
+    else:
+        chosen = params.get('series') or ''
+        runs = [e for e in career.events if (not season_id or e['event'].pr_season_id == season_id)
+                and (not chosen or _series_key(e) == chosen)]
+        context.update(runs=runs if ask.show_all else runs[:FIRST], total=len(runs), chosen=chosen,
+                       loose=sum(_series_key(e) == NO_SERIES for e in career.events))
+    if season_id or context.get('chosen'):
+        deltas = [e['delta'] for e in runs if e['delta'] is not None]
+        context['summary'] = {'wins': sum(e['wins'] for e in runs), 'losses': sum(e['losses'] for e in runs),
+                              'net': sum(deltas) if deltas else None}
+    return context
+
+
+def _head_to_head(career, ask):
+    find, sort = (ask.params.get('find') or '').strip()[:60], ask.params.get('sort')
+    sort = sort if sort in SORTS and (career.show_elo or sort not in ('elo', 'net')) else 'sets'
+    rows = career.opponents(ask.season_id, ask.pr_only, find, sort)
+    return {'opponents': rows if ask.show_all or find else rows[:FIRST], 'total': len(rows), 'find': find, 'sort': sort,
+            'wins': sum(r['wins'] for r in rows), 'losses': sum(r['losses'] for r in rows),
+            'sorts': [(key, value[0]) for key, value in SORTS.items() if career.show_elo or key not in ('elo', 'net')]}
+
+
+def _best_wins(career, ask):
+    wins = career.best_wins(season=ask.season_id)
+    return {'wins': wins, 'replay_set_ids': _replay_set_ids([r['id'] for r in wins])}
+
+
+def _rankings(career, ask):
+    return {'history': ask.history}
+
+
+def _characters(career, ask):
+    player_id = career.player.id
+    scope = game_stats.make_scope(season=ask.season_id, pr_only=ask.pr_only, region='all')
+    usage = game_stats.player_character_usage(player_id, scope)
+
+    def record(rows):
+        return [dict(r, percent=r['win_pct'], end=f"{r['wins']}–{r['losses']}") for r in rows]
+    stages = record(game_stats.player_stage_records(player_id, scope))
+    for row in stages:
+        row['label'] = row['stage'].name if row['stage'] else row['label']
+    lists = [('Plays as', [dict(r, percent=r['pct'], end=r['games']) for r in usage['overall']]),
+             ('Against', record(game_stats.player_vs_characters(player_id, scope))), ('Stages', stages)]
+
+    years = []
+    for year in sorted(usage['years'], reverse=True):
+        games = [(r['character'], usage['by_year'].get(r['id'], {}).get(year, 0)) for r in usage['overall']]
+        total = sum(n for _, n in games)
+        most = sorted((pair for pair in games if pair[0] and pair[1]), key=lambda pair: -pair[1])[:YEAR_CHARACTERS]
+        years.append({'year': year, 'total': total, 'characters': [(c, 100 * n / total) for c, n in most]})
+    return {'lists': [{'title': title, 'rows': rows} for title, rows in lists if rows],
+            'years': years if len(years) > 1 else [], 'coverage': game_stats.coverage(scope, player_id=player_id)}
+
+
+TABS = {    # key: (label, template, what fills it)
+    'overview': ('Overview', 'main/ui/_tab_overview.html', _overview),
+    'results': ('Results', 'main/ui/_tab_results.html', _results),
+    'h2h': ('Head to head', 'main/ui/_tab_h2h.html', _head_to_head),
+    'wins': ('Best wins', 'main/ui/_tab_wins.html', _best_wins),
+    'rankings': ('Power rankings', 'main/ui/_tab_rankings.html', _rankings),
+    'characters': ('Characters and stages', 'main/ui/_tab_characters.html', _characters),
+}
+
+
+def _open_tabs(show_elo, history, user):
+    """The tabs this visitor gets for this player, in the order of TABS."""
+    shown = {'wins': show_elo, 'rankings': bool(history), 'characters': feature_enabled('stage_analytics', user)}
+    return [key for key in TABS if shown.get(key, True)]
 
 
 def _vary(response):
