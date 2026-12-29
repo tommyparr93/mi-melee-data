@@ -2,7 +2,7 @@
 <div class="mo" role="img" aria-label="Events each month in Michigan, {{ most }} at most">{% for m in months %}<span class="{% if m.on %}on{% endif %}" title="{{ m.name }}: {{ m.n }} event{{ m.n|pluralize }}"><i style="height:{{ m.height }}%"></i>{% if m.year %}<em>{{ m.year }}</em>{% endif %}</span>{% endfor %}</div></section>
 <div class="two">
 <section class="card pad"><h2>Day of the week</h2>
-{% for d in week %}<div class="hb"><span>{{ d.name }}</span><i><u style="width:{{ d.width }}%"></u></i><b>{{ d.events|commas }}{% if d.players %}<small>about {{ d.players }} players</small>{% endif %}</b></div>{% endfor %}</section>
+{% for d in week %}<div class="hb"><span>{{ d.name }}</span><i><u style="width:{{ d.width }}%"></u></i><b>{{ d.events|commas }}{% if d.players %}<small>about {{ d.players }} player{{ d.players|pluralize }}</small>{% endif %}</b></div>{% endfor %}</section>
 <section class="card pad"><h2>Towns</h2>
 {% if towns %}<div class="mapc"><svg class="stmap" viewBox="0 10 600 655" role="group" aria-label="Where Michigan events are held">{% include 'main/ui/_michigan.html' %}{% for p in spots %}<a href="{% url 'event_map' %}?place={{ p.key }}" aria-label="{{ p.name }}, {{ p.count }} event{{ p.count|pluralize }}"><title>{{ p.name }}, {{ p.count }} event{{ p.count|pluralize }}</title><circle cx="{{ p.x }}" cy="{{ p.y }}" r="{{ p.size }}"/></a>{% endfor %}</svg>
 <div>{% for t in towns %}{% include 'main/ui/stats_town.html' %}{% endfor %}</div></div>

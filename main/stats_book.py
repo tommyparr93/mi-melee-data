@@ -92,6 +92,18 @@ def placements(event_ids):
     return [(event, found[event]) for event in event_ids if event in found]
 
 
+ONE = {'cities': 'city'}
+
+
+def unit(n, words):
+    """'sets' for 2, 'set' for 1."""
+    return words if n != 1 or not words.endswith('s') else ONE.get(words, words[:-1])
+
+
+def count(n, words):
+    return f'{n:,} {unit(n, words)}'
+
+
 def month(date):
     return date.strftime('%b %Y')
 
@@ -272,7 +284,7 @@ def book(tally, titles, people, full):
     add('Under pressure', 'clutch', f'Best in last-game sets ({need}+)', 'won',
         [one(player, round(100 * share), f'{won}–{lost}') for share, won, lost, player in close])
     add('Under pressure', 'dog', 'Most wins as the underdog', 'wins',
-        [one(player, n, f'of {tally.underdog[player][1]} tries')
+        [one(player, n, f'of {tally.underdog[player][1]:,} ' + ('try' if tally.underdog[player][1] == 1 else 'tries'))
          for n, player in most({p: row[0] for p, row in tally.underdog.items()})], elo=True)
 
     pairs = [(a, b, *row) for (a, b), row in tally.pairs.items() if mine(a) and mine(b)]
@@ -281,7 +293,7 @@ def book(tally, titles, people, full):
         a, b, won, lost, last = row
         if lost > won:
             a, b, won, lost = b, a, lost, won
-        return one(a, f'{won}–{lost}', f'{won + lost} sets, last met {month(last)}', vs=b)
+        return one(a, f'{won}–{lost}', f"{count(won + lost, 'sets')}, last met {month(last)}", vs=b)
     met = lambda row: (row[2] + row[3], row[4])     # noqa: E731
     add('Rivalries', 'rivals', 'Most played rivalry', '', [duo(r) for r in top(pairs, met)])
     add('Rivalries', 'close', 'Closest rivalry', '',
@@ -291,11 +303,11 @@ def book(tally, titles, people, full):
 
     cities = {player: len(found) for player, found in tally.cities.items()}
     add('On the road', 'cities', 'Most cities played in', 'cities',
-        [one(player, n, f'{tally.events[player]} events') for n, player in most(cities, 2)])
+        [one(player, n, count(tally.events[player], 'events')) for n, player in most(cities, 2)])
     add('On the road', 'events', 'Most events entered', 'events',
-        [one(player, n, f'{cities.get(player, 0)} cities') for n, player in most(tally.events)])
+        [one(player, n, count(cities.get(player, 0), 'cities')) for n, player in most(tally.events)])
     add('On the road', 'sets', 'Most sets played', 'sets',
-        [one(player, n, f'{tally.events[player]} events') for n, player in most(tally.sets)])
+        [one(player, n, count(tally.events[player], 'events')) for n, player in most(tally.sets)])
     busy = top([(n, year, mon, player) for (player, year, mon), n in tally.months.items() if mine(player)], lambda r: r[:3])
     add('On the road', 'month', 'Busiest month', 'events',
         [one(player, n, datetime.date(year, mon, 1).strftime('%B %Y')) for n, year, mon, player in busy])
@@ -308,7 +320,7 @@ def book(tally, titles, people, full):
     add('Events', 'big', 'Biggest event', 'players',
         [one(None, n, info[event][3] or '', event) for n, event in top([(n, event) for event, n in size.items() if n])])
     add('Events', 'field', 'Strongest field', 'top-eight average',
-        [one(None, round(average), f'{size.get(event) or 0:,} players', event) for average, event in top(tally.fields)], elo=True)
+        [one(None, round(average), count(size.get(event) or 0, 'players'), event) for average, event in top(tally.fields)], elo=True)
     return out
 
 

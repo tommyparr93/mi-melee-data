@@ -37,6 +37,7 @@ def with_names(records):
             if row.get('place'):
                 sub = f"{ordinal(row['place'])}" + (f' of {event.entrant_count:,} players' if event and event.entrant_count else ' place')
             top.append({**row, 'number': ordinal(number), 'who': who, 'vs': vs, 'event': event, 'sub': sub,
+                        'unit': stats_book.unit(row['value'], record['unit']),
                         'series': series.get(row.get('series'))})
         if top:
             out.append({**record, 'first': top[0], 'rest': top[1:]})
