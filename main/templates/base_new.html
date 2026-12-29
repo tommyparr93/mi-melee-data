@@ -38,10 +38,7 @@ Base for the new look. Pages fill `title`, `description`, `preview_title`, `prev
       {% if features.analytics_access %}<a href="{% url 'analytics' %}">Stats and records</a>{% endif %}
       {% if features.journey_access %}<a href="{% url 'journey' %}">Journey map</a>{% endif %}
       {% if features.analytics_access %}<a href="{% url 'compare' %}">Compare two players</a>{% endif %}
-      <a href="{% url 'series_list' %}">Series</a>
-      <a href="{% url 'pr_eligible_players' %}">PR shortlist</a>
-      <a href="{% url 'pr_table' %}">PR head to head</a>
-      {% if features.elo_page %}<a href="{% url 'how_elo_works' %}">How Elo works</a>{% endif %}
+      <a href="{% url 'pr_eligible_players' %}">PR nominations</a>
     </div></details>
   </nav>
   <form class="search" id="search" action="{% url 'global_search' %}" role="search">

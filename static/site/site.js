@@ -100,6 +100,17 @@
     button.addEventListener('click', () => shut(!form.classList.contains('shut')));
   });
 
+  /* "More filters" says how many of the filters inside it are in use. */
+  $$('form .more-f').forEach(menu => {
+    const boxes = $$('select, [type=checkbox]', menu), badge = document.createElement('b');
+    const count = () => {
+      const used = boxes.filter(box => box.type === 'checkbox' ? box.checked : box.selectedIndex > 0).length;
+      badge.textContent = used; badge.setAttribute('aria-label', used + ' in use');
+      if (used) $('summary', menu).append(badge); else badge.remove();
+    };
+    menu.addEventListener('change', count); count();
+  });
+
   /* Bar charts: the line above names the bar under the pointer, and the busiest one otherwise. */
   $$('[data-bars]').forEach(chart => {
     const bars = $$('[data-read]', chart), read = $('.bar-read', chart);

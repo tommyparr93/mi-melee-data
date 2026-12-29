@@ -89,6 +89,9 @@
   .btn-main { background: var(--accent); border-color: var(--accent); color: #fff } .btn-main:hover { background: var(--accent-d) }
   .field { height: 42px; max-width: 100%; padding: 0 16px; border: 1px solid var(--field-line); border-radius: var(--round); background: var(--card) }
   .check { display: inline-flex; align-items: center; gap: 9px; min-height: 40px; cursor: pointer } .check input { width: 20px; height: 20px; accent-color: var(--accent) }
+  /* "More filters": <details class="more more-f"><summary>More filters</summary><div class="menu">selects and checks</div></details> inside form.filters */
+  .more-f > summary { display: inline-flex; align-items: center; min-height: 42px; border: 1px solid var(--field-line); background: var(--card) } .more-f > summary b { display: inline-grid; place-items: center; min-width: 22px; height: 22px; margin-left: 8px; border-radius: var(--round); background: var(--accent); color: #fff; font-size: 13px }
+  .more-f > .menu { display: grid; gap: 10px; width: 300px; max-width: calc(100vw - 32px); padding: 16px } .more-f .menu .field { width: 100%; max-width: none }
   .seg { display: inline-flex; padding: 3px; background: var(--sunk); border-radius: var(--round) }
   .seg > * { padding: 6px 13px; border: 0; border-radius: var(--round); background: none; color: var(--muted); font-weight: 550; cursor: pointer } .seg > :hover { text-decoration: none; color: var(--ink) }
   .seg > [aria-current], .seg > [aria-pressed=true] { background: var(--card); color: var(--ink); box-shadow: 0 1px 3px #0002 }
