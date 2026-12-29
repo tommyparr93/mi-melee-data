@@ -502,6 +502,10 @@ class SiteSettings(models.Model):
         default=200, help_text='Replay games one account can watch per day (staff are not limited). 0 means no limit.')
     replay_daily_download_limit = models.PositiveIntegerField(
         default=20, help_text='Replay downloads (a game, set or tournament zip each count as one) per account per day. 0 means no limit.')
+    new_look = models.CharField(
+        max_length=10, choices=[('off', 'Nobody'), ('staff', 'Staff who turn it on'), ('public', 'Everyone')],
+        default='staff', db_default='staff',
+        help_text='The redesigned pages. Set this back to "Staff who turn it on" to return everyone to the old site at once.')
     updated_at = models.DateTimeField(auto_now=True)
 
     def save(self, *args, **kwargs):

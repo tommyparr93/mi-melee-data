@@ -25,7 +25,7 @@
       const first = $('button, a', box);
       if (first) first.focus({ preventScroll: true });
     }
-    $$('details.more[open]').forEach(menu => { if (!menu.contains(event.target)) menu.open = false; });
+    $$('details.more[open]').forEach(menu => { if (!menu.contains(event.target) && !(phone.matches && menu === moreLinks)) menu.open = false; });
   });
 
   /* A list beside the page starts at the open item. */
@@ -40,6 +40,18 @@
     if (!button.matches('[data-expand]')) return;
     panel.innerHTML = '<p class="empty">That didn’t load. <a href="">Reload the page</a> to try again.</p>';
   }));
+
+  /* Phones: one button opens the menu, one opens the search box over the bar. */
+  const top = $('.top'), menuButton = $('[data-open-menu]'), searchButton = $('[data-open-search]');
+  const openMenu = on => { top.classList.toggle('menu-open', on); menuButton.setAttribute('aria-expanded', on); };
+  const moreLinks = $('.mainnav details');
+  const phone = matchMedia('(max-width: 960px)');
+  const fit = () => { moreLinks.open = phone.matches; if (!phone.matches) { openMenu(false); top.classList.remove('searching'); } };  // on a phone the extra links are just listed
+  phone.addEventListener('change', fit); fit();
+  menuButton.addEventListener('click', () => openMenu(!top.classList.contains('menu-open')));
+  searchButton.addEventListener('click', () => { openMenu(false); top.classList.add('searching'); $('.search input').focus(); });
+  $('.search-x').addEventListener('click', () => { top.classList.remove('searching'); searchButton.focus(); });
+  document.addEventListener('click', event => { if (!top.contains(event.target)) { openMenu(false); top.classList.remove('searching'); } });
 
   /* Search in the top bar: "/" jumps to it, arrows walk the results, Enter opens the picked one
      (or the full results page when none is picked). */
@@ -71,6 +83,9 @@
   });
   document.addEventListener('keydown', event => {
     if (event.key === '/' && !event.target.closest('input, textarea, select, [contenteditable]')) { event.preventDefault(); input.focus(); }
-    if (event.key === 'Escape') $$('details.more[open]').forEach(menu => { menu.open = false; $('summary', menu).focus(); });
+    if (event.key !== 'Escape') return;
+    if (top.classList.contains('menu-open')) { openMenu(false); menuButton.focus(); }
+    if (top.classList.contains('searching')) { top.classList.remove('searching'); searchButton.focus(); }
+    $$('details.more[open]').forEach(menu => { if (phone.matches && menu === moreLinks) return; menu.open = false; $('summary', menu).focus(); });
   });
 })();

@@ -1,0 +1,39 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}{{ event.name }} | MI Melee Stats{% endblock %}
+{% block description %}{{ event.name }}{% if event.date %}, {{ event.date|date:"F j, Y" }}{% endif %}{% if event.city %} in {{ event.city }}{% endif %}. Standings, sets and upsets.{% endblock %}
+{% block preview_title %}{{ event.name }}{% endblock %}
+{% block preview_text %}{{ event.date|date:"F j, Y" }}{% if event.city %} in {{ event.city }}{% endif %}{% if standings_count %}. {{ standings_count }} player{{ standings_count|pluralize }}{% endif %}{% for row in podium %}{% if forloop.first %}. Won by {{ row.player|show_name }}{% endif %}{% endfor %}.{% endblock %}
+{% block preview_image %}{% art_url event as art %}{% if art %}<meta property="og:image" content="{% absolute art %}">{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/event.css' %}">{% endblock %}
+{% block content %}
+<div class="split{% if not nearby %} alone{% endif %}">
+{% if nearby %}<nav class="card pane pics" aria-label="Other events">
+  <div class="pics-h"><h2>{% if in_series %}{{ series.name }}{% else %}Events{% endif %}</h2>{% if series %}<div class="seg"><a href="?"{% if not in_series %} aria-current="true"{% endif %}>All</a><a href="?list=series"{% if in_series %} aria-current="true"{% endif %}>This series</a></div>{% endif %}</div>
+  {% for other in nearby %}{% ifchanged other.month %}<h3>{{ other.month }}</h3>{% endifchanged %}<a class="pic" href="{% url 'tournament_details' other.id %}{% if in_series %}?list=series{% endif %}"{% if other.id == event.id %} aria-current="page"{% endif %}>{% event_art other %}<span class="grow"><span class="pic-n">{{ other.name }}</span><span class="pic-m">{{ other.date|date:"M j" }}{% if other.city %} · {{ other.city }}{% endif %}{% if other.entrant_count %} · {{ other.entrant_count }} player{{ other.entrant_count|pluralize }}{% endif %}</span>{% if other.won_by %}<span class="pic-w"><b>{{ other.won_by|show_name }}</b> won</span>{% endif %}</span></a>{% endfor %}
+  {% if in_series %}<a class="showall" href="{% url 'series_detail' series.slug %}">All {{ series.name }} events</a>{% endif %}
+</nav>{% endif %}
+<article class="detail">
+  <header class="open-h">{% event_art event 'art-l' %}<div><h1>{{ event.name }}</h1>
+    <p class="lead">{{ event.date|date:"l, F j, Y" }}{% if event.city %} in {{ event.city }}{% if event.state and event.state != 'MI' %}, {{ event.state }}{% endif %}{% endif %}{% if event.online %} (online){% endif %}<br>{% firstof event.entrant_count standings_count as players_n %}{% if event.entrant_count or standings_count %}{{ players_n }} player{% if players_n != '1' %}s{% endif %}{% endif %}{% if event.pr_season %}, <a href="{% url 'pr_season_details' event.pr_season_id %}">{{ event.pr_season.name }}</a>{% endif %}{% if replay_count %}, <a href="{% url 'replay_browser' %}?tournament={{ event.id }}">{{ replay_count }} set{{ replay_count|pluralize }} to watch</a>{% endif %}</p>
+    {% if event.venue_name %}<p class="muted">{{ event.venue_name }}</p>{% endif %}</div>
+    <div class="links">{% if series %}<a class="btn" href="{% url 'series_detail' series.slug %}">{% series_art series 'art-xs' %}All {{ series.name }} events</a>{% endif %}{% if event.slug %}<a class="btn" href="https://www.start.gg/tournament/{{ event.slug }}" target="_blank" rel="noopener">Bracket on start.gg</a>{% endif %}{% if previous %}<a class="btn" href="{% url 'tournament_details' previous.id %}{% if in_series %}?list=series{% endif %}" title="{{ previous.name }}">← Previous<span class="sr"> in the series: {{ previous.name }}</span></a>{% endif %}{% if next %}<a class="btn" href="{% url 'tournament_details' next.id %}{% if in_series %}?list=series{% endif %}" title="{{ next.name }}">Next<span class="sr"> in the series: {{ next.name }}</span> →</a>{% endif %}{% if user.is_staff %}<a class="btn end" href="{% url 'admin:main_tournament_change' event.id %}">Edit</a>{% endif %}</div>
+  </header>
+  {% if standings_count %}
+  <section aria-labelledby="h-st">
+    <div class="sec-t"><h2 id="h-st">Standings</h2>
+      <form class="tools" hx-get="{{ request.path }}" hx-target="#standings" hx-swap="outerHTML" hx-trigger="input delay:200ms, submit" hx-sync="this:replace">
+        {% if michigan_count and michigan_count < standings_count %}<label class="check"><input type="checkbox" name="michigan_view"{% if michigan_only %} checked{% endif %}> Michigan players only ({{ michigan_count }})</label>{% endif %}
+        {% if standings_count > 11 %}<input class="field" type="search" name="find" value="{{ find }}" placeholder="Find a player" aria-label="Find a player in the standings" autocomplete="off">{% endif %}
+        <noscript><button class="btn">Show</button></noscript>
+      </form></div>
+    {% include 'main/ui/_standings.html' %}
+  </section>
+  {% if upsets or gains %}<div class="two">
+    {% if upsets %}<section><div class="sec-t"><h2>Biggest upsets</h2></div><div class="card rows">{% for u in upsets %}<div class="li"><p>{% include 'main/ui/_player.html' with player=u.winner %}<span>beat {{ u.loser|show_name }}{% if u.score %} {{ u.score }}{% endif %}</span></p><small>{% if u.percent < 1 %}Under 1{% else %}{{ u.percent }}{% endif %}% chance before the set {% include 'main/ui/_replay_link.html' with set_id=u.set_id %}</small>{{ u.delta|delta }}</div>{% endfor %}</div></section>{% endif %}
+    {% if gains %}<section><div class="sec-t"><h2>Most Elo gained</h2></div><div class="card rows">{% for row in gains %}<div class="li"><p>{% include 'main/ui/_player.html' with player=row.player %}</p><small>{% if row.place_label and has_places %}{{ row.place_label }}, {% endif %}{{ row.before|floatformat:0 }} to {{ row.after|floatformat:0 }}</small>{{ row.delta|delta }}</div>{% endfor %}</div></section>{% endif %}
+  </div>{% endif %}
+  {% if show_elo %}<p class="muted fine">Elo comes from results. It is not the power ranking. <a href="{% url 'how_elo_works' %}">How Elo works</a></p>{% endif %}
+  {% else %}<div class="card empty"><h2>No results here</h2><p>We have no finished Melee singles sets for this event.</p></div>{% endif %}
+</article>
+</div>
+{% endblock %}

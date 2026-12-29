@@ -5,6 +5,7 @@
   .links { grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px } .links .art { width: 24px; height: 24px; border-radius: 6px; margin-left: -6px } .links .end { margin-left: auto }
   .tools .field { width: 210px } .under { margin: 12px 4px 0 }
 
+  .fine { margin: -18px 4px 0; font-size: 15px }
   .podium { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 16px; margin-bottom: 16px }
   .pod { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; padding: 22px } .pod:has(.hit):hover { background: var(--hover) } .pod:has([aria-expanded=true]) { background: var(--accent-soft) }
   .pod-n { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -.01em } .pod[data-pl="1"] .pod-n { font-size: 30px; letter-spacing: -.02em }
@@ -28,19 +29,20 @@
 
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px }
   .li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 16px; align-items: center; padding: 16px var(--pad); border-top: 1px solid var(--line) }
-  .li p { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0; font-size: 17px } .li .player { font-weight: 700 } .li p > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .li small { grid-column: 1 } .li .char-none { display: none } .li .delta { grid-column: 2; grid-row: 1 / 3 }
+  .li p { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0; font-size: 17px } .li .player { font-weight: 700 } .li p > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .li small { grid-column: 1 } .li .delta { grid-column: 2; grid-row: 1 / 3 }
 
   .duels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px }
   .duel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; justify-items: center; gap: 2px 8px; padding: 20px 14px 16px; color: var(--ink); text-align: center } .duel:hover { background: var(--hover); text-decoration: none }
   .duel .sc { font-size: 26px; font-weight: 750; letter-spacing: -.02em } .duel .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500 } .duel .nm.w { font-weight: 700 } .duel small { grid-column: 1 / -1; margin-top: 6px }
 
-  /* Best win and Lost to need a wide screen. */
+  /* Best win, Lost to and three cards in a row need a wide screen: between 1280 and 1500 they overlap. */
   @media (max-width: 1499px) {
+    .podium { grid-template-columns: 1fr 1fr } .pod[data-pl="1"] { grid-column: 1 / -1 }
     .bw, .lt2 { display: none }
     .run, .cols { --c: 52px minmax(0, 1fr) 60px 130px 92px 12px } .noelo .run, .noelo .cols { --c: 52px minmax(0, 1fr) 60px 12px }
     .noplace .run, .noplace .cols { grid-template-columns: 0 minmax(0, 1fr) 60px 130px 92px 12px } .noplace.noelo .run, .noplace.noelo .cols { grid-template-columns: 0 minmax(0, 1fr) 60px 12px }
   }
-  @media (max-width: 1280px) { .two { grid-template-columns: minmax(0, 1fr) } .podium { grid-template-columns: 1fr 1fr } .pod[data-pl="1"] { grid-column: 1 / -1 } }
+  @media (max-width: 1280px) { .two { grid-template-columns: minmax(0, 1fr) } }
   @media (max-width: 960px) {
     .pics { display: none } .open-h { gap: 0 18px; align-items: start } .open-h h1 { font-size: var(--h1) } .lead { font-size: 17px }
     .links .end { margin-left: 0; flex-basis: 100% } .duels { grid-template-columns: minmax(0, 1fr); gap: 10px }

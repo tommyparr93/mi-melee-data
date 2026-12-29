@@ -1,0 +1,6 @@
+{% load ui %}{% if query %}
+{% if players %}<div class="sg-t">Players</div>{% for p in players %}<a role="option" id="s-p{{ p.id }}" href="{% url 'player_detail' p.id %}">{% include 'main/ui/_char.html' with char=p.main_char %}<span class="s-n">{{ p|show_name }}{% if p.other_tag %} <small>also {{ p.other_tag }}</small>{% endif %}</span><span class="s-m">{% if show_elo and p.rating %}{{ p.rating.rating|floatformat:0 }} Elo{% elif p.region_code %}{{ p.region_code.name }}{% endif %}</span></a>{% endfor %}{% endif %}
+{% if series_found %}<div class="sg-t">Series</div>{% for s in series_found %}<a role="option" id="s-s{{ s.id }}" href="{% url 'series_detail' s.slug %}">{% series_art s 'art-xs' %}<span class="s-n">{{ s.name }}</span></a>{% endfor %}{% endif %}
+{% if events %}<div class="sg-t">Events</div>{% for e in events %}<a role="option" id="s-e{{ e.id }}" href="{% url 'tournament_details' e.id %}">{% event_art e 'art-xs' %}<span class="s-n">{{ e.name }}</span><span class="s-m">{{ e.date|date:"M j, Y" }}</span></a>{% endfor %}{% endif %}
+{% if players or series_found or events %}<a role="option" id="s-all" class="s-all" href="{% url 'global_search' %}?q={{ query|urlencode }}">See all results for “{{ query }}”</a>{% else %}<p class="s-none">Nothing matches “{{ query }}”. Try a shorter part of the name.</p>{% endif %}
+{% endif %}

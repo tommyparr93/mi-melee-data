@@ -1,0 +1,2 @@
+{% load ui %}{% for row in rows %}{% include 'main/ui/_set.html' %}{% empty %}<p class="empty">No sets recorded.</p>{% endfor %}
+<a class="run-more" href="{% url 'player_detail' player.id %}">Go to {{ player|show_name }}’s page</a>

@@ -1,0 +1,10 @@
+{% load ui %}{% comment %}One set from one player's side. `row` comes from views_event.side_of().{% endcomment %}
+<div class="set {% if row.result == 'W' %}won{% elif row.result == 'L' %}lost{% endif %}">
+  <span class="set-res"{% if row.result == 'DQ' %} title="Disqualified or no-show. Doesn't count in the record"{% endif %}>{{ row.result|default:'–' }}</span>
+  <span class="set-round">{{ row.round }}</span>
+  <span class="set-opp">{% if row.opponent %}{% include 'main/ui/_player.html' with player=row.opponent %}{% if row.opponent_elo %}<small title="Elo before the set">{{ row.opponent_elo|floatformat:0 }}</small>{% endif %}{% else %}<span class="muted">Unknown player</span>{% endif %}</span>
+  <span class="set-score">{{ row.score|default:'' }}</span>
+  <span class="set-odds">{% if row.odds is not None %}<span title="Chance of winning before the set, from both Elo ratings">{% if row.odds < 1 %}Under 1{% else %}{{ row.odds }}{% endif %}% chance</span>{% elif show_elo and row.result != 'DQ' %}Not rated{% endif %}</span>
+  <span class="set-delta">{{ row.delta|delta }}</span>
+  <span class="set-links">{% include 'main/ui/_replay_link.html' with set_id=row.id %}{% if user.is_staff %} <a class="quiet" href="{% url 'admin:main_set_change' row.id %}">Edit</a>{% endif %}</span>
+</div>

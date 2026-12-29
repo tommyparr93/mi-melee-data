@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db.models import F
 
 from .models import PRSeason, MICHIGAN_REGION_CODE
@@ -17,6 +18,12 @@ def active_pr_instance(request):
         'current_pr': active_instance,
         'current_mi_pr_season': current_mi_pr_season,
     }
+
+
+def site_look(request):
+    """`new_look` (is this the new look) and `can_switch_look` (staff may flip it)."""
+    from .look import can_switch, new_look
+    return {'new_look': new_look(request), 'can_switch_look': can_switch(request), 'contact_email': settings.CONTACT_EMAIL}
 
 
 def site_features(request):

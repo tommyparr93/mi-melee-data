@@ -68,6 +68,11 @@
      {% if user.is_staff %}
      <li class="btn-group dropdown ms-auto ml-auto" id="nav-admin">
         <a href="/admin/" class="btn btn-danger">Admin</a>
+       {% if can_switch_look %}
+       <form method="post" action="{% url 'set_look' %}" class="m-0">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+         <button type="submit" name="look" value="new" class="btn btn-outline-light">New look</button>
+       </form>
+       {% endif %}
        {% if user.is_superuser %}
        <button type="button" class="btn btn-danger dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Admin tools"></button>
         <ul class="dropdown-menu dropdown-menu-end dropdown-menu-right">

@@ -1,10 +1,7 @@
 import json
 import re
 import requests
-from .event_page import event_results, has_podium, nearby_events
-from .search import quick_search
-from .series import winners_for
-from .site_settings import can_upload_replays, feature_enabled, feature_required
+from .site_settings import feature_required
 from django.db import transaction, models
 from django.http import HttpResponse
 from django.core.paginator import Paginator
@@ -28,7 +25,6 @@ from django.urls import reverse_lazy
 from django.db.models import Count, Sum, Q, F, FloatField, Case, When, Value, Prefetch, Max, IntegerField
 from django.db.models.functions import Cast, Lower
 from django.core.cache import cache
-from django.utils.cache import patch_vary_headers
 from django.utils.decorators import method_decorator
 from functools import wraps
 from urllib.parse import urlencode
@@ -69,11 +65,6 @@ class HomeView(generic.TemplateView):
 
 class GlobalSearchView(generic.TemplateView):
     template_name = 'main/search_results.html'
-
-    def get(self, request, *args, **kwargs):
-        if request.GET.get('bar'):   # typed in the new top bar
-            return render(request, 'main/ui/_search.html', quick_search(request.GET.get('q'), request.user))
-        return super().get(request, *args, **kwargs)
 
     def get_template_names(self):
         if self.request.headers.get('HX-Request'):
@@ -866,78 +857,33 @@ def _season_graphic(request, season):
 
 class TournamentDetailView(DetailView):
     queryset = Tournament.objects.select_related('pr_season', 'series')
-    template_name = 'main/ui/event.html'
+    template_name = 'main/tournament_detail.html'
     standings_per_page = 128
-    rows_first = 8   # rows under the podium before "Show all"
-
-    def _standings_only(self):
-        """True when the find box or the Michigan tick asks for just the standings."""
-        headers = self.request.headers
-        return headers.get('HX-Target') == 'standings' and not headers.get('HX-History-Restore-Request')
-
-    def get_template_names(self):
-        return ['main/ui/_standings.html'] if self._standings_only() else [self.template_name]
-
-    def render_to_response(self, context, **kwargs):
-        response = super().render_to_response(context, **kwargs)
-        patch_vary_headers(response, ['HX-Target'])
-        return response
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        user, params = self.request.user, self.request.GET
-        show_elo = feature_enabled('elo_page', user)
-        placements = dict(TournamentResults.objects.filter(
-            tournament_id=self.object.id).values_list('player_id', 'placement'))
-        results = event_results(self.object.id, placements, show_elo)
-        standings = results['rows']
+        standings = _tournament_standings(self.object.id)
         michigan = [row for row in standings if row['is_michigan']]
-        michigan_view = bool(params.get('michigan_view'))
-        find = (params.get('find') or '').strip()
+        michigan_view = bool(self.request.GET.get('michigan_view'))
         shown = michigan if michigan_view else standings
-        if find:
-            shown = [row for row in shown if find.lower() in (row['player'].name or '').lower()]
 
-        page = Paginator(shown, self.standings_per_page).get_page(params.get('page'))
-        rows = list(page)
-        podium = rows[:3] if page.number == 1 and not (michigan_view or find) and has_podium(rows) else []
-        kept = {'michigan_view': 'on' if michigan_view else '', 'find': find}
-        places = {row['placement'] for row in standings}
+        page = Paginator(shown, self.standings_per_page).get_page(self.request.GET.get('page'))
         context.update({
             'page_obj': page,
-            'page_query': urlencode({key: value for key, value in kept.items() if value}),
-            'podium': podium,
-            'rows': rows[len(podium):],
-            'rows_first': len(rows) if michigan_view or find or page.number > 1 else self.rows_first,
+            'is_paginated': page.has_other_pages(),
+            'page_range': page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1),
+            'page_query': 'michigan_view=on' if michigan_view else '',
             'michigan_view': michigan_view,
-            'find': find,
             'standings_count': len(standings),
             'michigan_count': len(michigan),
-            # Some events come with the same place for everyone; then a place says nothing.
-            'has_placements': len(places - {None}) > 1 or len(standings) == 1,
+            'has_placements': any(row['placement'] is not None for row in standings),
             'unplaced_count': sum(row['placement'] is None for row in standings),
-            'show_elo': show_elo and any(row['delta'] is not None for row in standings),
         })
-        if self._standings_only():
-            return context
-
-        context.update(self._series_nav())
-        in_series = bool(context['series']) and params.get('list') == 'series'
-        nearby = nearby_events(self.object, context['series'] if in_series else None)
-        winners = winners_for([event.id for event in nearby])
-        for event in nearby:
-            event.month = event.date.strftime('%B %Y')
-            won = winners.get(event.id, [])
-            event.won_by = won[0][1] if len(won) == 1 else None   # some events have no single winner
-        upsets = results['upsets']
-        context.update({
-            'nearby': nearby, 'in_series': in_series, 'upsets': upsets, 'gains': results['gains'],
-            'replay_set_ids': _replay_set_ids([upset['set_id'] for upset in upsets]),
-            'can_add_replays': (feature_enabled('replay_upload') and can_upload_replays(user)
-                                and can_manage_tournament(user, self.object)),
-        })
+        from .site_settings import feature_enabled
         if feature_enabled('replays_public'):
-            context['replay_count'], context['replay_cards'] = event_replays(self.object, limit=6)
+            from .models import ReplaySet
+            context['replay_count'] = ReplaySet.objects.filter(tournament=self.object, is_published=True).count()
+        context.update(self._series_nav())
         return context
 
     def _series_nav(self):
@@ -955,13 +901,51 @@ class TournamentDetailView(DetailView):
         return {'series': series, 'series_previous': previous, 'series_next': next_}
 
 
+def _tournament_standings(tournament_id):
+    """Everyone who has a placement or a set at this event, placed players first.
+
+    Uses plain tuples because an event can have thousands of sets on a small server.
+    """
+    records = defaultdict(lambda: {'wins': 0, 'losses': 0, 'has_sets': False})
+    sets = Set.objects.filter(tournament_id=tournament_id).values_list(
+        'player1_id', 'player2_id', 'player1_score', 'player2_score', 'winner_id')
+    for player1, player2, score1, score2, winner in sets:
+        is_dq = score1 == -1 or score2 == -1
+        for player, opponent in ((player1, player2), (player2, player1)):
+            if player is None:
+                continue
+            records[player]['has_sets'] = True
+            if is_dq or winner is None:
+                continue
+            records[player]['wins' if winner == player else 'losses'] += 1
+
+    placements = dict(TournamentResults.objects.filter(
+        tournament_id=tournament_id).values_list('player_id', 'placement'))
+
+    players = Player.objects.filter(id__in=set(records) | set(placements)).select_related('main_char')
+    rows = []
+    for player in players:
+        placement = placements.get(player.id)
+        record = records[player.id]
+        rows.append({
+            'player': player,
+            'placement': placement,
+            'place_label': _ordinal(placement) if placement else None,
+            'wins': record['wins'],
+            'losses': record['losses'],
+            'has_sets': record['has_sets'],
+            'is_michigan': player.region_code_id == MICHIGAN_REGION_CODE,
+        })
+    rows.sort(key=lambda r: (r['placement'] is None, r['placement'] or 0, (r['player'].name or '').lower()))
+    return rows
+
+
 def tournament_player_sets(request, pk, player_id):
     """HTMX fragment: one player's sets at one tournament."""
     tournament = get_object_or_404(Tournament, pk=pk)
     sets = Set.objects.filter(tournament=tournament).filter(
         Q(player1_id=player_id) | Q(player2_id=player_id)
-    ).select_related('player1__main_char', 'player2__main_char', 'rating')
-    show_elo = feature_enabled('elo_page', request.user)
+    ).select_related('player1', 'player2')
 
     rows = []
     for played_set in sets:
@@ -979,30 +963,16 @@ def tournament_player_sets(request, pk, player_id):
         else:
             result = 'W' if played_set.winner_id == player_id else 'L'
 
-        rating = getattr(played_set, 'rating', None) if show_elo else None   # DQs and some events aren't rated
-        odds = delta = opponent_elo = None
-        if rating:
-            before, after = rating.player1_before, rating.player1_after
-            odds, opponent_elo = rating.player1_expected, rating.player2_before
-            if not is_player1:
-                before, after = rating.player2_before, rating.player2_after
-                odds, opponent_elo = 1 - rating.player1_expected, rating.player1_before
-            delta = after - before
-
         rows.append({
             'id': played_set.id,
-            'odds': None if odds is None else round(100 * odds),
-            'delta': delta,
-            'opponent_elo': opponent_elo,
             'round': played_set.location or '',
             'opponent': opponent,
             'score': None if is_dq or mine is None or theirs is None else f'{mine} - {theirs}',
             'result': result,
         })
     rows.sort(key=lambda row: (_round_sort_key(row['round']), row['id']))
-    return render(request, 'main/ui/_player_sets.html', {
-        'rows': rows, 'player': get_object_or_404(Player, pk=player_id), 'show_elo': show_elo,
-        'replay_set_ids': _replay_set_ids([row['id'] for row in rows])})
+    return render(request, 'main/partials/tournament_player_sets.html', {
+        'rows': rows, 'replay_set_ids': _replay_set_ids([row['id'] for row in rows])})
 
 
 class PrEligiblePlayerListView(PlayerListView):

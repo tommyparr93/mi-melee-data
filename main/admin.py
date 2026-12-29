@@ -426,6 +426,7 @@ from .models import (SiteSettings, PlayerTagAlias, ReplayUpload, ReplaySet, Repl
 class SiteSettingsAdmin(admin.ModelAdmin):
     """One row of on/off switches. The list page goes straight to it."""
     fieldsets = (
+        ('Site design', {'fields': ('new_look',)}),
         ('Who can see each feature', {
             'description': 'Off hides it (its pages return Not Found). Logged-in users asks visitors to sign in.',
             'fields': ('elo_player_tile', 'elo_player_tab', 'elo_page', 'elo_journey', 'elo_analytics',

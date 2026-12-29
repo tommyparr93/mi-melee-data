@@ -1,0 +1,85 @@
+{% load static ui %}<!doctype html>
+{% comment %}
+Base for the new look. Pages fill `title`, `description`, `preview_title`, `preview_text`, `preview_image`,
+`head` and `content`. No Bootstrap and no jQuery here: site.css won't work next to them.
+{% endcomment %}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}MI Melee Stats{% endblock %}</title>
+  <meta name="description" content="{% block description %}Results, Elo and head-to-head records for Super Smash Bros. Melee in Michigan.{% endblock %}">
+  <meta property="og:site_name" content="MI Melee Stats">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="{% block preview_title %}MI Melee Stats{% endblock %}">
+  <meta property="og:description" content="{% block preview_text %}Results, Elo and head-to-head records for Super Smash Bros. Melee in Michigan.{% endblock %}">
+  <meta property="og:url" content="{% absolute request.path %}">
+  {% block preview_image %}{% static 'images/mi_melee_icon.jpg' as icon %}<meta property="og:image" content="{% absolute icon %}">{% endblock %}
+  <meta name="twitter:card" content="summary">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" type="image/jpeg" href="{% static 'images/mi_melee_icon.jpg' %}">
+  <link rel="stylesheet" href="{% asset 'site/site.css' %}">
+  <script src="{% static 'vendor/htmx/htmx-1.9.10.min.js' %}" defer></script>
+  <script src="{% asset 'site/site.js' %}" defer></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top">
+  <a class="brand" href="{% url 'home' %}"><img src="{% static 'images/mi_melee_icon.jpg' %}" alt="" width="40" height="40">MI Melee</a>
+  <nav class="mainnav" id="mainnav" aria-label="Main">
+    <a href="{% url 'players' %}" {% nav_on 'players' 'player_detail' %}>Players</a>
+    <a href="{% url 'tournaments' %}" {% nav_on 'tournaments' 'tournament_details' 'series_list' 'series_detail' %}>Events</a>
+    {% if current_mi_pr_season %}<a href="{% url 'pr_season_details' current_mi_pr_season.id %}" {% nav_on 'pr_season_details' %}>Rankings</a>{% endif %}
+    {% if features.replays_public %}<a href="{% url 'replay_browser' %}" {% nav_on 'replay_browser' 'replay_set_watch' %}>Replays</a>{% endif %}
+    <details class="more"><summary>More</summary><div class="menu">
+      {% if features.analytics_access %}<a href="{% url 'analytics' %}">Stats and records</a>{% endif %}
+      {% if features.journey_access %}<a href="{% url 'journey' %}">Journey map</a>{% endif %}
+      <a href="{% url 'series_list' %}">Series</a>
+      <a href="{% url 'pr_eligible_players' %}">PR shortlist</a>
+      {% if features.elo_page %}<a href="{% url 'elo_leaderboard' %}">Elo list</a><a href="{% url 'how_elo_works' %}">How Elo works</a>{% endif %}
+    </div></details>
+  </nav>
+  <form class="search" id="search" action="{% url 'global_search' %}" role="search">
+    <svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5"/><path d="m12 12 4.5 4.5"/></svg>
+    <input type="search" name="q" value="{% block search_value %}{% endblock %}" placeholder="Search players, events, series" aria-label="Search players, events and series" autocomplete="off" autocapitalize="off" spellcheck="false"
+           role="combobox" aria-expanded="false" aria-controls="searchpop" aria-autocomplete="list"
+           hx-get="{% url 'global_search' %}?bar=1" hx-trigger="input changed delay:150ms" hx-target="#searchpop" hx-sync="this:replace">
+    <kbd aria-hidden="true">/</kbd>
+    <button type="button" class="search-x">Close</button>
+    <div class="searchpop" id="searchpop" role="listbox" aria-label="Search results" hidden></div>
+  </form>
+  <div class="acct">
+  {% if user.is_authenticated %}
+    <details class="more"><summary>{{ user.username|truncatechars:16 }}</summary><div class="menu">
+      <a href="{% url 'account_profile' %}">My account</a>
+      {% if user.is_staff %}<hr><a href="/admin/">Admin</a>{% endif %}
+      {% if user.is_superuser %}
+      <a href="{% url 'tournament_form' %}">Add a tournament</a>
+      <a href="{% url 'join_duplicate' %}">Merge duplicate players</a>
+      <a href="{% url 'pr_season_list' %}">Power ranking seasons</a>
+      <a href="{% url 'pr_table' %}">PR head-to-head grid</a>
+      <a href="{% url 'ask_tom' %}">Ask Tom</a>
+      <a href="{% url 'admin:main_sitesettings_changelist' %}">Site switches</a>
+      {% endif %}
+      {% if can_switch_look %}<form method="post" action="{% url 'set_look' %}">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}"><button type="submit" name="look" value="old">Back to the old look</button></form>{% endif %}
+      <hr><form method="post" action="{% url 'account_logout' %}">{% csrf_token %}<button type="submit">Log out</button></form>
+    </div></details>
+  {% else %}
+    <a class="login" href="{% url 'account_login' %}{% if request.path != '/' and not '/accounts/' in request.path %}?next={{ request.get_full_path|urlencode }}{% endif %}">Log in</a>
+  {% endif %}
+  </div>
+  {# Phones: these two open the search box and the menu. #}
+  <button type="button" class="icon-b" data-open-search aria-controls="search" aria-label="Search"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5"/><path d="m12 12 4.5 4.5"/></svg></button>
+  <button type="button" class="icon-b" data-open-menu aria-controls="mainnav" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4.5h14M2 9h14M2 13.5h14"/></svg></button>
+</header>
+<main id="main">
+  {% for message in messages %}<p class="message card {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
+  {% block content %}{% endblock %}
+</main>
+<footer class="foot">
+  <span>{% results_through as through %}{% if through %}Results through {{ through|date:"F j, Y" }}, from start.gg.{% endif %}</span>
+  <span class="foot-l">{% if features.elo_page %}<a href="{% url 'how_elo_works' %}">How Elo works</a>{% endif %}{% if contact_email %}<a href="{% url 'contact' %}">Contact</a>{% endif %}</span>
+</footer>
+</body>
+</html>

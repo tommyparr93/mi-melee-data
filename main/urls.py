@@ -1,16 +1,20 @@
+from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
-from . import views, views_agent
+from . import search, views, views_agent, views_event, views_site
+from .look import by_look, set_look
 from .views import PrEligiblePlayerListView, PRSeasonListView, PRSeasonCreateView, PRSeasonAdminDetailView, PRSeasonUpdateView, HomeView
 
 urlpatterns = [
     path('', HomeView.as_view(), name='home'),
-    path('search/', views.GlobalSearchView.as_view(), name='global_search'),
+    path('search/', by_look(new=search.search, old=views.GlobalSearchView.as_view()), name='global_search'),
     # path('<int:pk>/', player_detail, name='player_detail'),
     path('player', views.PlayerListView.as_view(), name='players'),
     path('player/<int:pk>/', views.PlayerDetailView.as_view(), name='player_detail'),
     path('tournaments', views.TournamentListView.as_view(), name='tournaments'),
-    path('tournaments/<int:pk>', views.TournamentDetailView.as_view(), name='tournament_details'),
-    path('tournaments/<int:pk>/players/<int:player_id>/sets', views.tournament_player_sets, name='tournament_player_sets'),
+    path('tournaments/<int:pk>', by_look(new=views_event.EventPage.as_view(), old=views.TournamentDetailView.as_view()),
+         name='tournament_details'),
+    path('tournaments/<int:pk>/players/<int:player_id>/sets',
+         by_look(new=views_event.player_sets, old=views.tournament_player_sets), name='tournament_player_sets'),
     path('regions', views.PlayerListView.as_view(), name='regions'),
     path('tournament_form', views.put_tournament, name='tournament_form'),
     path('pr_season/<int:pk>', views.PrSeasonDetailView.as_view(), name='pr_season_details'),
@@ -32,6 +36,11 @@ urlpatterns = [
     path('analytics/player-search/', views.AnalyticsPlayerSearchView.as_view(), name='analytics_player_search'),
     path('journey/', views.JourneyView.as_view(), name='journey'),
     path('journey/data/', views.JourneyDataView.as_view(), name='journey_data'),
+    path('look/', set_look, name='set_look'),
+    path('about/elo/', views_site.how_elo_works, name='how_elo_works'),
+    path('contact/', views_site.contact, name='contact'),
+    path('robots.txt', views_site.robots, name='robots'),
+    path('sitemap.xml', sitemap, {'sitemaps': views_site.SITEMAPS}, name='sitemap'),
     path('ask-tom/', views_agent.AskTomView.as_view(), name='ask_tom'),
     path('ask-tom/message/', views_agent.ask_tom_message, name='ask_tom_message'),
     path('ask-tom/report/', views_agent.ask_tom_report, name='ask_tom_report'),

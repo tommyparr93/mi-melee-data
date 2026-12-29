@@ -8,6 +8,7 @@ from django.db.models import Count, Q
 
 from . import elo
 from .models import MICHIGAN_REGION_CODE, Player, SetRating, Set, Tournament
+from .records import counts
 
 LIST_SIZE = 40        # events in the left-hand list
 NEWER_IN_LIST = 12    # how many of them may be newer than the open one
@@ -28,7 +29,7 @@ def event_results(tournament_id, placements, show_elo):
         'rating__player1_before', 'rating__player1_after', 'rating__player2_before', 'rating__player2_after',
         'rating__player1_expected')
     for set_id, p1, p2, score1, score2, winner, b1, a1, b2, a2, expected in sets:
-        is_dq = score1 == -1 or score2 == -1
+        counted = counts(score1, score2, winner, p1, p2)
         rated = show_elo and b1 is not None
         for me, other, before, after, other_before in ((p1, p2, b1, a1, b2), (p2, p1, b2, a2, b1)):
             if me is None:
@@ -39,7 +40,7 @@ def event_results(tournament_id, placements, show_elo):
                 if person['before'] is None:
                     person['before'] = before
                 person['after'] = after
-            if is_dq or winner is None:
+            if not counted:
                 continue
             if winner == me:
                 person['wins'] += 1
@@ -49,7 +50,7 @@ def event_results(tournament_id, placements, show_elo):
                 person['losses'] += 1
                 if other:
                     person['lost_to'][other] += 1
-        if rated and not is_dq and winner in (p1, p2) and p1 and p2:
+        if rated and counted and p1 and p2:
             p1_won = winner == p1
             chance = expected if p1_won else 1 - expected
             if chance < .5:
