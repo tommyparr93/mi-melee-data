@@ -42,7 +42,7 @@ PROBE = """() => {
   // Leaf text boxes that overlap a sibling's text.
   const leaves = [...document.querySelectorAll('main *')].filter(e => seen(e) && !e.children.length && e.textContent.trim() && !e.closest('svg, select')).slice(0, 700)
     .map(e => { const g = document.createRange(); g.selectNodeContents(e); const r = g.getBoundingClientRect(), b = e.getBoundingClientRect(), clip = getComputedStyle(e).overflow !== 'visible';
-      return { e, l: Math.max(r.left, clip ? b.left : -1e9), r: Math.min(r.right, clip ? b.right : 1e9), t: r.top, b: r.bottom } });
+      return { e, l: Math.max(r.left, clip ? b.left : -1e9), r: Math.min(r.right, clip ? b.right : 1e9), t: Math.max(r.top, clip ? b.top : -1e9), b: Math.min(r.bottom, clip ? b.bottom : 1e9) } });
   const hits = [];
   for (let i = 0; i < leaves.length; i++) for (let j = i + 1; j < Math.min(leaves.length, i + 14); j++) {
     const x = leaves[i], y = leaves[j];
@@ -78,7 +78,7 @@ async def main():
     Path(o.out).mkdir(parents=True, exist_ok=True)
     async with async_playwright() as p:
         browser = await p.chromium.launch(channel='chrome')
-        gate = asyncio.Semaphore(6)
+        gate = asyncio.Semaphore(10)
         await asyncio.gather(*[one(browser, gate, path, w) for path in o.paths for w in o.w])
         await browser.close()
 

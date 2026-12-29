@@ -140,7 +140,7 @@
   @media (max-width: 1180px) and (min-width: 961px) { .top { gap: 12px } .mainnav > a, .more > summary { padding: 9px 10px } }
   @media (max-width: 960px) {
     /* One row: brand, account, search button, menu button. The two buttons open what they name. */
-    .top { gap: 4px; padding: 0 8px 0 14px } .brand { margin-right: auto } .brand img { width: 34px; height: 34px; border-radius: 9px }
+    .top { gap: 4px; padding: 0 8px 0 14px } .brand { margin-right: auto; min-height: 44px } .brand img { width: 34px; height: 34px; border-radius: 9px }
     .icon-b { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--round); background: none; cursor: pointer } .icon-b:active, .icon-b[aria-expanded=true] { background: var(--accent-soft) }
     .icon-b svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round }
     .login, .acct .more > summary { display: flex; align-items: center; min-height: 44px; padding: 0 10px }

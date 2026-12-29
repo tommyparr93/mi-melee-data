@@ -9,7 +9,7 @@
   .podium { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 16px; margin-bottom: 16px }
   .pod { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; padding: 22px } .pod:has(.hit):hover { background: var(--hover) } .pod:has([aria-expanded=true]) { background: var(--accent-soft) }
   .pod-n { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -.01em } .pod[data-pl="1"] .pod-n { font-size: 30px; letter-spacing: -.02em }
-  .pod-m { display: block; margin-top: 3px; color: var(--muted); white-space: nowrap } .pod-m .place:not([data-place="1"]) { color: var(--ink) }
+  .pod-m { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin-top: 3px; color: var(--muted); white-space: nowrap } .pod-m .place:not([data-place="1"]) { color: var(--ink) }
   .pod-e { display: flex; flex-direction: column; align-items: flex-end; gap: 5px } .pod-e small { white-space: nowrap }
   .pod-s { order: 1; grid-column: 1 / -1; overflow: hidden } .pod-s h3 { padding: 20px var(--pad) 12px }
 
