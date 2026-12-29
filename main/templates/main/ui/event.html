@@ -32,7 +32,6 @@
     {% if upsets %}<section><div class="sec-t"><h2>Biggest upsets</h2></div><div class="card rows">{% for u in upsets %}<div class="li"><p>{% include 'main/ui/_player.html' with player=u.winner %}<span>beat {{ u.loser|show_name }}{% if u.score %} {{ u.score }}{% endif %}</span></p><small>{% if u.percent < 1 %}Under 1{% else %}{{ u.percent }}{% endif %}% chance before the set {% include 'main/ui/_replay_link.html' with set_id=u.set_id %}</small>{{ u.delta|delta }}</div>{% endfor %}</div></section>{% endif %}
     {% if gains %}<section><div class="sec-t"><h2>Most Elo gained</h2></div><div class="card rows">{% for row in gains %}<div class="li"><p>{% include 'main/ui/_player.html' with player=row.player %}</p><small>{% if row.place_label and has_places %}{{ row.place_label }}, {% endif %}{{ row.before|floatformat:0 }} to {{ row.after|floatformat:0 }}</small>{{ row.delta|delta }}</div>{% endfor %}</div></section>{% endif %}
   </div>{% endif %}
-  {% if show_elo %}<p class="muted fine">Elo comes from results. It is not the power ranking. <a href="{% url 'how_elo_works' %}">How Elo works</a></p>{% endif %}
   {% else %}<div class="card empty"><h2>No results here</h2><p>We have no finished Melee singles sets for this event.</p></div>{% endif %}
 </article>
 </div>

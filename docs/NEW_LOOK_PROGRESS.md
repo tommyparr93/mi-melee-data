@@ -12,7 +12,12 @@ Nothing is pushed or deployed. The plan is `design/BUILD_PLAN.md` on the ui-over
 | 3. Event page | Built and checked |
 | 3. Player page | Built and checked |
 | 4. Home, events, series, players, compare, rankings, log in | Built and checked. Real phones still to try |
-| 5 and later | Not started |
+| Events side panel, PR nominations, PR seasons, player by series | Built and checked |
+| Stats, Journey, Replays, error pages | Built and checked |
+| Add a tournament, merge players, ranking seasons, series editing, Ask Tom | Left on the old look (Tom, 2026-12-28) |
+
+Notes for each part: `NEW_LOOK_RANKINGS.md`, `NEW_LOOK_LISTS.md`, `NEW_LOOK_PLAYER.md`, `NEW_LOOK_STATS.md`,
+`NEW_LOOK_JOURNEY.md`, `NEW_LOOK_REPLAYS.md`. Tom's page notes, sorted into parts: `NEW_LOOK_PARTS.md`.
 
 ## How it fits together
 
@@ -37,17 +42,19 @@ Nothing is pushed or deployed. The plan is `design/BUILD_PLAN.md` on the ui-over
 - Old player links still work: `?tab=elo`, `tournaments`, `stages`, `replays`, `?pr_season=`, `?pr_view=`.
 - "PR sets only" follows the old PR view: sets that count for the PR, against players it looks at.
 - An event where someone only had DQs is listed, but is not in their number of events.
-- Replays have no tab yet (not in the first release). Sets with a public replay still link to it.
+- The player's Replays tab shows only when there is a replay the visitor may see. Sets with a public replay link to it.
 - On every list, the name opens its page. The rest of the bar opens the panel or the row, and on phones the page.
 - Check each page against its mockup in `design/blend/` at 1440 and 1920. Tom wants the same fullness.
 - Home shows start times only for series whose details someone confirmed. Until then it says when each was last held.
-- Not in the mockups: the power ranking top five on Home, and the "Elo is not the power ranking" line.
-- Still the old look: series edit and review, Stats, Journey, replays, season admin and `/elo/?season=`.
+- Not in the mockups: the power ranking top five on Home.
+- No small explaining text on pages (Tom). "How Elo works" is linked in the footer only.
+- Few filters in the bar; the rest go under "More filters".
+- Compare has an "Add a third player" box. Three players open their own Stats page.
 - The contact page and its links stay hidden until `CONTACT_EMAIL` is set.
 
 ## Checks
 
-- Tests: `python manage.py test --settings=melee.test_settings`. The new ones are `main/tests_new_look.py`.
+- Tests: `python manage.py test --settings=melee.test_settings`. The new ones are `main/tests_new_*.py`.
 - Pages: `python tools/check_pages.py http://127.0.0.1:8000 /player/500427/ --out shots` looks for script
   errors, sideways scrolling, small boxes and taps, cut-off and overlapping text at seven widths. Needs Playwright.
 - Old addresses: `python tools/check_addresses.py http://127.0.0.1:8000` opens 54 of them. It needs the new look on for everyone.
@@ -68,5 +75,15 @@ in the copy.
 
 ## Next
 
-1. Try it on a real phone.
-2. Step 5 of the plan.
+1. Tom looks it over, and picks an idea for a player's results by series (`design/blend/player-series.html`; A is built).
+2. Try it on a real phone and in Safari.
+
+Before launch:
+
+- Turn on `journey_v2`.
+- The PR head-to-head grid is open to all on the new look. The old one was for top admins only.
+- Check upload limits and the `.js` file type on the server. Very big replay uploads are untried.
+- The first Stats load after a cache clear took 2 to 4 seconds here.
+- Known old problem: undoing a wrong replay match keeps the name it learned.
+- Waiting on Tom: a fresh production backup, the contact email, the shared-logo decision, an ok for the small
+  migration for the defaults, and a yes to go live.

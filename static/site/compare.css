@@ -5,6 +5,7 @@
   .pp { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 4px 16px; align-items: center } .pp h2 { font-size: 34px; overflow-wrap: anywhere } .pp p { margin: 2px 0 0 } .pp-n:first-child { grid-column: 1 / -1 }
   .pp.p2 { grid-template-columns: minmax(0, 1fr) auto; text-align: right } .pp.p2 .char { order: 2 } .pp.p2 .pickbox { order: 3; justify-self: end }
   .pickbox { position: relative; grid-column: 1 / -1; width: 100%; max-width: 340px; margin-top: 12px } .pickbox .field { width: 100%; background: var(--bg) }
+  .third { width: 260px; margin: 0 0 0 auto }
   .pop { position: absolute; top: calc(100% + 6px); left: 0; right: 0; z-index: 20; padding: 6px; background: var(--card); border: 1px solid var(--line); border-radius: var(--r); box-shadow: var(--pop); text-align: left } .pop:empty, .pickbox:not(:focus-within) .pop { display: none }
   .pop a { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 10px; border-radius: var(--r-s); color: var(--ink) } .pop a:is(:hover, :focus) { background: var(--accent-soft); text-decoration: none }
   .score { text-align: center } .score p { margin: 6px auto 0 } .score .n { display: flex; align-items: baseline; justify-content: center; gap: 14px; margin: 0; font-size: 56px; font-weight: 740; line-height: 1 } .score .n i { color: var(--muted); font-size: .6em; font-style: normal; font-weight: 400 }
@@ -20,6 +21,7 @@
 
   @media (max-width: 1180px) { .cmp-2 { grid-template-columns: minmax(0, 1fr) } }
   @media (max-width: 700px) {
+    .third { width: 100%; max-width: none; margin: 0 }
     .duel { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px 12px; padding: 18px 16px } .score { grid-column: 1 / -1; grid-row: 1 }
     .pp, .pp.p2 { display: flex; flex-direction: column; align-items: flex-start; align-self: end } .pp.p2 { align-items: flex-end } .pp.p2 .char { order: 0 } .pp h2 { font-size: 21px } .pop { right: auto; width: calc(100vw - 64px); max-width: 420px } .p2 .pop { right: 0; left: auto } .odds-t .muted { order: 3; width: 100% }
     .cs { grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 12px 16px } .cs-h, .cs-o, .cs-2 { display: none } .cs-e { grid-column: 1 / -1 } .cs-e .name { white-space: normal; overflow-wrap: anywhere } .cs-w { grid-column: 1 / -1 } .cs-w a { display: inline-flex; align-items: center; min-height: 44px }

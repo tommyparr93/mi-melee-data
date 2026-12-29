@@ -1,7 +1,7 @@
 """Compare two players: /compare/?p1=<id>&p2=<id>&season=<id>.
 
-Takes over from the head-to-head tab of the old Stats page. That page still answers for
-three players (?p3=), which this one doesn't do.
+Takes over from the head-to-head tab of the old Stats page. Three players (?p3= on the old
+address) have their own page, in views_stats_trio.py.
 """
 from urllib.parse import urlencode
 
@@ -76,7 +76,7 @@ def compare(request):
     context.update(
         both=True, first=first, second=second, wins=wins, losses=losses, total=wins + losses,
         leader=first if wins > losses else second if losses > wins else None, last=counted[0] if counted else None,
-        sets=sets[:SETS_FIRST], more_sets=sets[SETS_FIRST:], seasons=seasons, season_id=season_id,
+        sets=sets[:SETS_FIRST], more_sets=sets[SETS_FIRST:], sets_count=len(sets), seasons=seasons, season_id=season_id,
         season=next((s for s in seasons if s.id == season_id), None),
         chance=h2h_prediction(first.id, second.id) if show_elo else None,
         lines=lines if any(len(line['points']) > 1 for line in lines) else None,
@@ -92,12 +92,17 @@ def _shown(player):
 
 @feature_required('analytics_access')
 def compare_players(request):
-    """The names under a "Change player" box. Each is a plain link to the new comparison."""
+    """The names under a "Change player" or "Add a third player" box. Each is a plain link to the new comparison."""
     params = request.GET
     query, key = (params.get('q') or '').strip()[:60], 'p2' if params.get('side') == 'p2' else 'p1'
     other, season = _number(params.get('other')), _number(params.get('season'))
     rows = []
-    if len(query) > 1:
+    if len(query) > 1 and params.get('side') == 'p3':
+        from .views_stats_trio import trio_address
+        two = [_number(params.get('p1')), _number(params.get('p2'))]
+        rows = [(player, trio_address([*two, player.id], season)) for player in find_players(query, 8)
+                if all(two) and player.id not in two]
+    elif len(query) > 1:
         for player in find_players(query, 8):
             if player.id != other:
                 pair = (player.id, other) if key == 'p1' else (other, player.id)

@@ -418,9 +418,19 @@ class ComparePageTests(NewLookBase):
         self.assertContains(response, '/compare/?p1=1&amp;p2=3')
         self.assertNotContains(self.page('/compare/players/?q=ann&other=1'), '<a')      # never against yourself
 
+    def test_adding_a_third_player(self):
+        from main.views_stats_trio import trio_address
+        self.assertContains(self.page('/compare/?p1=1&p2=3'), 'Add a third player')
+        self.assertNotContains(self.page('/compare/?p1=1'), 'Add a third player')
+        name = Player.objects.get(pk=2).name
+        response = self.page(f'/compare/players/?q={name}&side=p3&p1=1&p2=3')
+        self.assertContains(response, trio_address([1, 3, 2]).replace('&', '&amp;'))
+        self.assertNotContains(self.page('/compare/players/?q=ann&side=p3&p1=1&p2=3'), '<a')    # already in it
+        self.assertNotContains(self.page(f'/compare/players/?q={name}&side=p3&p1=1'), '<a')
+
     def test_old_head_to_head_links_come_here(self):
         self.assertRedirects(self.client.get('/analytics/?tab=h2h&p1=1&p2=3&season=5'), '/compare/?p1=1&p2=3&season=5')
-        self.page('/analytics/?tab=h2h&p1=1&p2=3&p3=2')     # three players: the old page still does that
+        self.page('/analytics/?tab=h2h&p1=1&p2=3&p3=2')     # three players have their own page
         self.page('/analytics/')
 
     def test_needs_the_stats_switch(self):
