@@ -3608,6 +3608,13 @@ class _ReplayFixture(TestCase):
             setattr(self.settings_row, k, v)
         self.settings_row.save()
 
+    def _get(self, url):
+        """client.get for file responses the test doesn't read. The open file is closed
+        before the temp folder goes: Windows can't delete a file that is still open."""
+        response = self.client.get(url)
+        self.addCleanup(response.close)
+        return response
+
 
 class ReplayFileViewTests(_ReplayFixture):
     def test_serves_gzip_as_stored(self):
@@ -3628,11 +3635,11 @@ class ReplayFileViewTests(_ReplayFixture):
 
     def test_unpublished_is_staff_only(self):
         url = reverse('replay_file', args=[self.side_game.id])
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self._get(url).status_code, 404)
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self._get(url).status_code, 404)
         self.client.force_login(self.staff)
-        response = self.client.get(url)
+        response = self._get(url)
         self.assertEqual(response.status_code, 200)
         self.assertIn('no-store', response['Cache-Control'])
 
@@ -3655,22 +3662,22 @@ class ReplayFileViewTests(_ReplayFixture):
         self._level(replay_daily_game_limit=1)
         url = reverse('replay_file', args=[self.games[0].id])
         # Anonymous viewers of a public feature are not counted.
-        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self._get(url).status_code, 200)
         self.assertFalse(DailyUsage.objects.exists())
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(url).status_code, 200)
-        over = self.client.get(url)
+        self.assertEqual(self._get(url).status_code, 200)
+        over = self._get(url)
         self.assertEqual(over.status_code, 429)
         self.assertIn(b'limit', over.content)
         self.client.force_login(self.staff)
-        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self._get(url).status_code, 200)
 
     def test_login_level_sends_anonymous_to_login(self):
         self._level(replays_public='login')
-        response = self.client.get(reverse('replay_file', args=[self.games[0].id]))
+        response = self._get(reverse('replay_file', args=[self.games[0].id]))
         self.assertEqual(response.status_code, 302)
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(reverse('replay_file', args=[self.games[0].id])).status_code, 200)
+        self.assertEqual(self._get(reverse('replay_file', args=[self.games[0].id])).status_code, 200)
 
 
 class ReplayAssetsTests(_ReplayFixture):
@@ -3893,12 +3900,12 @@ class ReplayDownloadTests(_ReplayFixture):
 
     def test_levels(self):
         url = reverse('replay_download_set', args=[self.rs.id])
-        self.assertEqual(self.client.get(url).status_code, 302)  # login level, anonymous
+        self.assertEqual(self._get(url).status_code, 302)  # login level, anonymous
         self._level(replay_downloads='off')
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(url).status_code, 404)
+        self.assertEqual(self._get(url).status_code, 404)
         self._level(replay_downloads='login')
-        self.assertEqual(self.client.get(url).status_code, 200)
+        self.assertEqual(self._get(url).status_code, 200)
 
     def test_one_game_is_a_plain_slp(self):
         self.client.force_login(self.user)
@@ -3932,11 +3939,11 @@ class ReplayDownloadTests(_ReplayFixture):
     def test_download_quota(self):
         self._level(replay_daily_download_limit=1)
         self.client.force_login(self.user)
-        self.assertEqual(self.client.get(reverse('replay_download_game', args=[self.games[0].id])).status_code, 200)
-        over = self.client.get(reverse('replay_download_set', args=[self.rs.id]))
+        self.assertEqual(self._get(reverse('replay_download_game', args=[self.games[0].id])).status_code, 200)
+        over = self._get(reverse('replay_download_set', args=[self.rs.id]))
         self.assertEqual(over.status_code, 429)
         self.client.force_login(self.staff)
-        self.assertEqual(self.client.get(reverse('replay_download_set', args=[self.rs.id])).status_code, 200)
+        self.assertEqual(self._get(reverse('replay_download_set', args=[self.rs.id])).status_code, 200)
 
     def test_download_buttons_follow_the_level(self):
         watch = reverse('replay_set_watch', args=[self.set.id])
@@ -4608,7 +4615,12 @@ class JourneyMapFilesTests(TestCase):
         target = _os.path.join(self.tmp.name, 'big.pmtiles')
         with open(target, 'wb') as fh:
             fh.write(b'abc')
-        _os.symlink(target, _os.path.join(self.root, 'linked.pmtiles'))
+        try:
+            _os.symlink(target, _os.path.join(self.root, 'linked.pmtiles'))
+        except OSError as e:
+            if getattr(e, 'winerror', None) != 1314:    # Windows: no right to create symlinks
+                raise
+            self.skipTest('This Windows account may not create symlinks')
         self.assertEqual(self._get('/maps/linked.pmtiles', 'bytes=1-1')[1], b'b')
 
     def test_only_when_debug(self):
