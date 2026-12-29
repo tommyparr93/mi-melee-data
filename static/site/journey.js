@@ -452,7 +452,7 @@ async function open(at) {
   begin(at, noMap);                               // the page works at once; the map joins when it has loaded
   if (await loadMap() && mine === turn) { const playing = run.playing; begin(run.lastStop, view.jmap); if (playing) run.play(); }
 }
-function empty(text) { page.innerHTML = `<section class="card empty"><h2>${text}</h2><p><a href="${esc(fillUrl(cfg.player_url, cfg.player))}">Player page</a></p></section>`; page.style.display = 'block'; }
+function empty(text) { const search = $('who').querySelector('.pickbox'); page.innerHTML = `<section class="card start"><h1>${text}</h1><p><a href="${esc(fillUrl(cfg.player_url, cfg.player))}">Player page</a></p></section>`; page.firstChild.append(search); page.style.display = 'block'; }
 
 (async () => {
   page.classList.toggle('no-elo', !cfg.elo);
