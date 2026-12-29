@@ -8,7 +8,7 @@ This is for the next working session (human or agent) that brings this work into
 
 ## Where the work is
 - **Branch:** `feature/elo-journey-replays` (about 55 commits), based on `offline-work`. It comes home in `melee-return-<date>.zip` from `offline/melee.sh pack`; bring it in with `bring_back.py`.
-- **Merging:** nothing has been merged to `main` or pushed. The branch merges into `main` as one unit. Migrations 0055–0062 run in order and only add tables or nullable columns (0058 also fills data).
+- **Merging:** nothing has been merged to `main` or pushed. The branch merges into `main` as one unit. Migrations 0055–0062 run in order and only add tables or columns (0058 also fills data). Two of the new tournament columns have no database default, so old code can't add tournaments afterwards; see section 9 of the deploy guide.
 - **Tests:** 534 pass with `python manage.py test main --settings=melee.test_settings`. The suite runs on SQLite; the Postgres-only paths (the `tournament_results` raw SQL, advisory locks) are not covered.
 - **Review:** a medium-depth code review ran on the branch before packing (commit `bdee7fe` has the fixes):
   - the merge tool now moves replay, game, alias and profile links
