@@ -1,5 +1,5 @@
 """The Replays tab on a player's page: views_player.py shows it, views_replays_new.py fills it."""
-from main.tests_new_replays import NewReplayPages
+from main.tests_new_replays import NewReplayPages, organizer
 
 
 class ReplaysTabOnPlayerPage(NewReplayPages):
@@ -27,11 +27,14 @@ class ReplaysTabOnPlayerPage(NewReplayPages):
 
 class MenuTests(NewReplayPages):
     def test_uploads_link_is_only_for_people_who_may_upload(self):
+        self._level(replay_upload=True)
         link = 'href="/replays/uploads/"'
         self.assertNotContains(self.page('/pr-table/'), link)
         self.client.force_login(self.user)
         self.assertNotContains(self.page('/pr-table/'), link)
         self.client.force_login(self.staff)
+        self.assertContains(self.page('/pr-table/'), link)
+        self.client.force_login(organizer('tina'))
         self.assertContains(self.page('/pr-table/'), link)
         self._level(replay_upload=False)
         self.assertNotContains(self.page('/pr-table/'), link)
