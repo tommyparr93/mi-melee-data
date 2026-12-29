@@ -76,4 +76,34 @@
   .m .art { width: 52px; height: 52px } .m .rank { background: var(--accent-soft); color: var(--accent); font-size: 20px } .m b, .m span span { display: block } .m b { font-weight: 650 } .m .nm { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .m .n2 { color: var(--muted); font-size: 14px }
   .tcard { padding-top: 16px; overflow: clip } .towns { width: 100%; border-collapse: collapse } .towns th { height: 42px; padding: 0 10px; color: var(--muted); font-size: 14px; font-weight: 400; text-align: left } .towns .r { text-align: right }
   .towns td { height: 42px; padding: 0 10px; border-top: 1px solid var(--line); white-space: nowrap } .towns :is(td, th):first-child { padding-left: 18px } .towns :is(td, th):last-child { padding-right: 18px } .towns tbody tr { cursor: pointer } .towns tbody tr:hover { background: var(--hover) } .towns tr[aria-selected=true] { background: var(--accent-soft) } .towns button { padding: 8px 0; border: 0; background: none; font-weight: 600; text-align: left; white-space: normal; cursor: pointer }
+
+  /* --- the trip log --- */
+  .log { position: sticky; top: calc(var(--top-h) + 20px); display: flex; flex-direction: column; max-height: calc(100vh - var(--top-h) - 44px); overflow: clip }
+  .tbar { flex: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 14px 16px } .tbar .field { min-width: 0; width: 100% } .tbar #find { grid-column: 1 / -1 } .tbar select { padding-inline: 14px 4px }
+  #rows { position: relative; flex: 0 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-width: thin }
+  .yh { position: sticky; top: 0; z-index: 2; display: flex; justify-content: space-between; gap: 12px; padding: 7px 16px; background: var(--bg); font-size: 14px; font-weight: 650; letter-spacing: 0; line-height: 1.5 } .yh span { color: var(--muted); font-weight: 400 }
+  .trip { display: grid; grid-template-columns: 36px minmax(0, 1fr) 40px 74px; gap: 12px; align-items: center; width: 100%; min-height: 56px; padding: 6px 16px; border: 0; border-top: 1px solid var(--line); background: none; text-align: left; cursor: pointer } .no-elo .trip { grid-template-columns: 36px minmax(0, 1fr) 46px 46px } .yh + .trip { border-top: 0 } .trip:hover, .trip.lit { background: var(--hover) } .trip[aria-current] { background: var(--accent-soft) }
+  .trip .art { width: 36px; height: 36px; border-radius: 9px; font-size: 12px } .trip b, .trip small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .trip b { font-weight: 600 } .trip .r { white-space: nowrap } .trip .delta { padding: 2px 9px; font-size: 15px } .trip[aria-current] b::before { content: ""; display: inline-block; width: 10px; height: 10px; margin-right: 7px; border-radius: 50%; background: var(--gold) }
+
+  /* --- the map at full screen --- */
+  .full-map { overflow: hidden } .full-map .mapc { position: fixed; inset: 0; z-index: 70; display: flex; flex-direction: column; border-radius: 0 } .full-map .jr-map { flex: 1; height: auto; min-height: 0 } .full-map .who { position: fixed; top: 0; left: 0; z-index: 72 } .full-map .opt > .menu { z-index: 80 }
+
+  @media (max-width: 1500px) { .jl { grid-template-columns: minmax(0, 1fr) 390px } .who { width: 270px } .no-map .map-note { padding-left: 300px } .ms { grid-template-columns: repeat(2, minmax(0, 1fr)) } }
+  @media (max-width: 1180px) {
+    .jl { grid-template-columns: minmax(0, 1fr) 340px; gap: 18px } .mid { gap: 18px }
+    /* Too narrow to lay it over the map: the player goes above it. */
+    .who, .mapc { grid-area: auto } .who { width: auto; margin: 0; box-shadow: var(--shadow) } .who dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 26px } .no-map .map-note { padding-left: 20px } .full-map .who { display: none }
+  }
+  @media (max-width: 960px) {
+    /* One column. The map stays on screen while the rest scrolls under it. */
+    .jl { grid-template-columns: minmax(0, 1fr); gap: 16px } .mid { display: contents } .act { grid-template-columns: minmax(0, 1fr) auto }
+    .mapc { position: sticky; top: calc(var(--top-h) + 8px); z-index: 20; box-shadow: var(--shadow), 0 0 0 8px var(--bg) } .jr-map { height: 32vh; min-height: 210px } .maph { flex-wrap: wrap; gap: 6px 8px; min-height: 54px; padding: 8px 14px } .cur { flex: 1 0 100% } .opt { margin-left: auto } .opt > summary { min-height: 44px }
+    .jr-bar { padding: 6px 14px 4px } .jr-line { height: 30px } .jr-step { height: 44px } .jr-play { height: 44px }
+    .now { order: 1 } .moments { order: 2 } .log { order: 3; position: static; max-height: none } #rows { overflow: visible } .yh { position: static } .tcard { order: 4 } .home .btn, .opt .seg button { min-height: 44px } .o-row .seg > * { min-height: 40px }
+    .opt > .menu { max-height: 60vh } .now summary, .now-f a { display: list-item; min-height: 44px } .now-f a { display: inline }
+  }
+  @media (max-width: 700px) {
+    .ms { grid-template-columns: minmax(0, 1fr) } .who dl { column-gap: 18px; font-size: 14px } .jr-play { width: 52px } .jr-bar { gap: 6px } .jr-count { min-width: 0; font-size: 14px } .jr-track { margin-left: 0 } .jr-toast { top: 112px }
+    .trip { gap: 10px; min-height: 60px; padding-inline: 14px } .towns .hide-s { display: none } .towns button { min-height: 42px } .start { margin: 10px auto; padding: 30px 18px } .here { grid-template-columns: minmax(0, 1fr) auto } .here span:first-child { display: none } .now-f { gap: 10px 24px }
+  }
 }
