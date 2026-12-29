@@ -34,6 +34,12 @@
     if (current) pane.scrollTop = Math.max(0, current.offsetTop - 170);
   });
 
+  /* Leave empty boxes out of the address when a filter form asks for its results. */
+  document.addEventListener('htmx:configRequest', event => {
+    const sent = event.detail.parameters;
+    if (event.detail.elt.matches('form[data-filters]')) Object.keys(sent).forEach(key => { if (sent[key] === '') delete sent[key]; });
+  });
+
   /* A failed load says so instead of "Loading" forever, and the next click tries again. */
   ['htmx:responseError', 'htmx:sendError'].forEach(name => document.addEventListener(name, event => {
     const button = event.detail.elt, panel = event.detail.target;

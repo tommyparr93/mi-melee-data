@@ -110,14 +110,14 @@ def side_of(played_set, player_id, show_elo=True):
     row = {
         'id': s.id, 'round': s.location or '', 'opponent': s.player2 if first else s.player1, 'result': result,
         'score': None if result == 'DQ' or mine is None or theirs is None else f'{mine}–{theirs}',
-        'before': None, 'after': None, 'delta': None, 'odds': None, 'opponent_elo': None,
+        'before': None, 'after': None, 'delta': None, 'odds': None, 'odds_exact': None, 'opponent_elo': None,
     }
     rating = getattr(s, 'rating', None) if show_elo else None   # DQs and some events aren't rated
     if rating:
         before, after = ((rating.player1_before, rating.player1_after) if first else
                          (rating.player2_before, rating.player2_after))
         chance = rating.player1_expected if first else 1 - rating.player1_expected
-        row.update(before=before, after=after, delta=after - before, odds=round(100 * chance),
+        row.update(before=before, after=after, delta=after - before, odds=round(100 * chance), odds_exact=chance,
                    opponent_elo=rating.player2_before if first else rating.player1_before)
     return row
 
@@ -133,4 +133,5 @@ def player_sets(request, pk, player_id):
     rows.sort(key=lambda row: (_round_sort_key(row['round']), row['id']))
     return render(request, 'main/ui/_player_sets.html', {
         'rows': rows, 'player': player, 'show_elo': show_elo,
+        'event': event, 'on_player_page': bool(request.GET.get('player_page')),
         'replay_set_ids': _replay_set_ids([row['id'] for row in rows])})

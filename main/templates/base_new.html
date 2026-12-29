@@ -16,6 +16,8 @@ Base for the new look. Pages fill `title`, `description`, `preview_title`, `prev
   <meta property="og:url" content="{% absolute request.path %}">
   {% block preview_image %}{% static 'images/mi_melee_icon.jpg' as icon %}<meta property="og:image" content="{% absolute icon %}">{% endblock %}
   <meta name="twitter:card" content="summary">
+  {# Back and Forward ask the server again, so scripts and menus always work. #}
+  <meta name="htmx-config" content='{"historyCacheSize": 0, "scrollIntoViewOnBoost": false}'>
   <meta name="theme-color" content="#ffffff">
   <link rel="icon" type="image/jpeg" href="{% static 'images/mi_melee_icon.jpg' %}">
   <link rel="stylesheet" href="{% asset 'site/site.css' %}">
@@ -73,7 +75,7 @@ Base for the new look. Pages fill `title`, `description`, `preview_title`, `prev
   <button type="button" class="icon-b" data-open-search aria-controls="search" aria-label="Search"><svg viewBox="0 0 18 18" aria-hidden="true"><circle cx="7.5" cy="7.5" r="5.5"/><path d="m12 12 4.5 4.5"/></svg></button>
   <button type="button" class="icon-b" data-open-menu aria-controls="mainnav" aria-expanded="false" aria-label="Menu"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 4.5h14M2 9h14M2 13.5h14"/></svg></button>
 </header>
-<main id="main">
+<main id="main" hx-history-elt>
   {% for message in messages %}<p class="message card {{ message.tags }}" role="status">{{ message }}</p>{% endfor %}
   {% block content %}{% endblock %}
 </main>

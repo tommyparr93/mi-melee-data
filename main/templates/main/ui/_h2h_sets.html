@@ -1,0 +1,6 @@
+{% load ui %}{% for row in rows %}<div class="set vs-set {% if row.result == 'W' %}won{% elif row.result == 'L' %}lost{% endif %}">
+  <span class="set-res">{{ row.result|default:'–' }}</span><span class="set-round">{{ row.round }}</span>
+  <span class="set-opp"><a href="{% url 'tournament_details' row.event.id %}">{{ row.event.name }}</a> <small>{{ row.event.date|date:"M j, Y" }}</small></span>
+  <span class="set-score">{{ row.score|default:'' }}</span><span class="set-odds">{% if row.odds is not None %}{% if row.odds < 1 %}Under 1{% else %}{{ row.odds }}{% endif %}% chance{% elif show_elo and row.result != 'DQ' %}Not rated{% endif %}</span>
+  <span class="set-delta">{{ row.delta|delta }}</span><span class="set-links">{% include 'main/ui/_replay_link.html' with set_id=row.id %}{% if user.is_staff %} <a class="quiet" href="{% url 'admin:main_set_change' row.id %}">Edit</a>{% endif %}</span></div>{% endfor %}
+<a class="run-more" href="{% url 'player_detail' opponent.id %}">Go to {{ opponent|show_name }}’s page</a>

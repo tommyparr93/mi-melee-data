@@ -1,0 +1,6 @@
+{% load ui %}<section class="card"><div class="ch"><h2>Characters and stages</h2><span class="muted">Only games where they were recorded</span></div>
+{% if trio.as or trio.against or trio.stages %}<div class="trio">
+{% if trio.as %}<div><h3>Plays as</h3>{% for r in trio.as %}<div class="g"><span>{% include 'main/ui/_char.html' with char=r.character %}{{ r.character.name|default:'Unknown' }}</span><span class="wl"><i style="width:{{ r.percent }}%"></i></span><b>{{ r.games }}</b></div>{% endfor %}</div>{% endif %}
+{% if trio.against %}<div><h3>Against</h3>{% for r in trio.against %}<div class="g"><span>{% include 'main/ui/_char.html' with char=r.character %}{{ r.character.name|default:'Unknown' }}</span><span class="wl"><i style="width:{{ r.win_pct|default:0 }}%"></i></span><b>{{ r.wins }}–{{ r.losses }}</b></div>{% endfor %}</div>{% endif %}
+{% if trio.stages %}<div><h3>Stages</h3>{% for r in trio.stages %}<div class="g"><span>{{ r.label }}</span><span class="wl"><i style="width:{{ r.win_pct|default:0 }}%"></i></span><b>{{ r.wins }}–{{ r.losses }}</b></div>{% endfor %}</div>{% endif %}
+</div>{% else %}<p class="empty">No characters or stages recorded for this player yet.</p>{% endif %}</section>

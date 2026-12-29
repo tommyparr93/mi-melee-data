@@ -1,6 +1,6 @@
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
-from . import search, views, views_agent, views_event, views_site
+from . import search, views, views_agent, views_event, views_player, views_site
 from .look import by_look, set_look
 from .views import PrEligiblePlayerListView, PRSeasonListView, PRSeasonCreateView, PRSeasonAdminDetailView, PRSeasonUpdateView, HomeView
 
@@ -9,7 +9,8 @@ urlpatterns = [
     path('search/', by_look(new=search.search, old=views.GlobalSearchView.as_view()), name='global_search'),
     # path('<int:pk>/', player_detail, name='player_detail'),
     path('player', views.PlayerListView.as_view(), name='players'),
-    path('player/<int:pk>/', views.PlayerDetailView.as_view(), name='player_detail'),
+    path('player/<int:pk>/', by_look(new=views_player.player_page, old=views.PlayerDetailView.as_view()),
+         name='player_detail'),
     path('tournaments', views.TournamentListView.as_view(), name='tournaments'),
     path('tournaments/<int:pk>', by_look(new=views_event.EventPage.as_view(), old=views.TournamentDetailView.as_view()),
          name='tournament_details'),
