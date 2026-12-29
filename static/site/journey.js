@@ -37,7 +37,7 @@ const delta = d => {    // the same pill as the server's |delta
 };
 
 /* --- the player's history --- */
-let all = [], seasons = [], hasReplays = false;             // everything, as the server sent it
+let all = [], seasons = [];                                  // everything, as the server sent it
 let events = [], towns = [], moments = [], stats = null;    // what is on the map now (one year, or all)
 let year = '', town = '', words = '', home = session.get(), rowsShown = FIRST_ROWS, townsAll = false;
 let run = null, by = '', opening = false;                   // the playback, and what moved it last
@@ -355,3 +355,105 @@ function drag(event) {
   const r = $('line').getBoundingClientRect(), i = Math.round(Math.min(1, Math.max(0, (event.clientX - r.left) / r.width)) * (events.length - 1));
   if (i !== run.lastStop) { by = ''; run.jumpToStop(i); }
 }
+
+/* --- controls beside the map --- */
+$('rows').addEventListener('click', event => {
+  if (event.target.closest('[data-more-trips]')) { const first = $$('.trip', $('rows')).length; rowsShown += FIRST_ROWS; log(); const next = $$('.trip', $('rows'))[first]; if (next) next.focus({ preventScroll: true }); return; }
+  const row = event.target.closest('.trip'); if (row) { by = 'row'; run.jumpToStop(+row.dataset.i); }
+});
+// Up and down walk through the log, and the map follows.
+$('rows').addEventListener('keydown', event => {
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+  const list = $$('.trip', $('rows')), next = list[list.indexOf(document.activeElement) + (event.key === 'ArrowDown' ? 1 : -1)];
+  if (next) { event.preventDefault(); next.focus(); by = 'row'; run.jumpToStop(+next.dataset.i); }
+});
+// Pointing at a trip lights up its place and every trip to it.
+let pointed = null;
+const point = i => { if (i === pointed || !view.ready) return; pointed = i; const at = i ?? (town ? towns.find(t => t.key === town).at[0] : null); view.jmap.setHover(at == null ? null : locKey(events[at]), false); };
+$('rows').addEventListener('mouseover', event => { const row = event.target.closest('.trip'); point(row ? +row.dataset.i : null); });
+$('rows').addEventListener('mouseleave', () => point(null));
+
+$('find').addEventListener('input', event => { words = event.target.value; rowsShown = FIRST_ROWS; log(); });
+$('fy').addEventListener('change', event => { year = event.target.value; town = words = $('find').value = ''; open(null); });
+$('ft').addEventListener('change', event => pickTown(event.target.value));
+$$('[data-zoom]').forEach(b => b.addEventListener('click', () => zoomTo(b.dataset.zoom)));
+['prev', 'next'].forEach(name => page.querySelector(`[data-j=${name}]`).addEventListener('click', () => { by = ''; }));
+// The engine's keys (Space, arrows, [ ], O) must not take over a menu that has the focus.
+document.body.addEventListener('keydown', event => { if (event.key === ' ' && event.target.closest('summary')) event.stopPropagation(); });
+
+const pressCamera = () => $$('[data-camera]').forEach(b => b.setAttribute('aria-pressed', b.dataset.camera === view.camera));
+$$('[data-camera]').forEach(b => b.addEventListener('click', () => { view.camera = b.dataset.camera; keep.set('camera', view.camera); pressCamera(); if (view.ready) view.jmap.setCameraMode(view.camera); }));
+$('o-3d').addEventListener('change', event => { view.towers = event.target.checked; keep.set('threeD', view.towers); if (view.ready) view.jmap.set3D(view.towers); });
+$('o-globe').addEventListener('change', event => { view.globe = event.target.checked; view.globeChosen = true; if (view.ready) view.jmap.setGlobe(view.globe); });
+$('o-dark').addEventListener('change', event => { view.theme = event.target.checked ? 'dark' : 'light'; keep.set('theme', view.theme); if (view.ready) view.jmap.setTheme(view.theme); });
+$('o-card').addEventListener('change', event => { page.classList.toggle('no-card', event.target.checked); pad(); });
+function full(on) {
+  document.documentElement.classList.toggle('full-map', on); $('o-full').setAttribute('aria-pressed', on); $('o-full').textContent = on ? 'Leave full screen' : 'Full screen';
+  if (view.ready) { view.jmap.resize(); pad(); } tidyYears(); remember();
+}
+const isFull = () => document.documentElement.classList.contains('full-map');
+$('o-full').addEventListener('click', () => { full(!isFull()); page.querySelector('.opt').open = false; });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && isFull() && !page.querySelector('.opt[open]')) full(false); }, true);
+
+/* --- the home zip: every event becomes a round trip from there --- */
+function homeSay(text, bad) { $('home-s').textContent = text; $('home-s').classList.toggle('bad', !!bad); }
+function showHome() { $('home-x').hidden = !home; if (home) { $('zip').value = home.zip || ''; homeSay((home.label || '').replace(/ \d+$/, '')); } }
+function setHome(place_) { home = place_; session.set(home); if (!home) { $('zip').value = ''; homeSay(''); } showHome(); open(run ? run.lastStop : null); }
+$('home').addEventListener('submit', async event => {
+  event.preventDefault();
+  const zip = $('zip').value.trim(); if (!zip) { homeSay('Enter a zip code first.', true); return; }
+  homeSay('Looking it up…');
+  try {
+    const found = await (await fetch(`${cfg.zip_url}?zip=${encodeURIComponent(zip)}`)).json();
+    if (found.ok) setHome({ lat: found.lat, lng: found.lng, label: found.label, zip: found.zip }); else homeSay(found.error || 'That zip code wasn’t found.', true);
+  } catch (error) { homeSay('That didn’t work. Try again.', true); }
+});
+$('home-x').addEventListener('click', () => setHome(null));
+
+/* --- open the history, or one year of it --- */
+function remember() {    // the address always leads back to what is on screen
+  if (!run) return;
+  const to = new URL(cfg.page_url, location.href), at = run.lastStop;
+  to.searchParams.set('player', cfg.player); if (year) to.searchParams.set('year', year);
+  if (at !== events.length - 1) to.searchParams.set('at', events[at].tournament_id);
+  if (isFull()) to.searchParams.set('layout', 'cinematic');
+  history.replaceState(null, '', to);
+}
+function begin(at, jmap) { const speed = keep.get('speed', 2); if (run) run.destroy(); run = new Playback(jmap, speed); run.start(at); }
+let turn = 0;
+async function open(at) {
+  const mine = ++turn;
+  if (run) run.pause();
+  events = year ? all.filter(e => e.year === year) : all; towns = townsOf(events); townsAll = false; rowsShown = FIRST_ROWS; by = '';
+  stats = cumulativeStats(events); stats.towns = []; stats.far = [];
+  const been = new Set(), base = home || towns[0]; let far = null;
+  events.forEach((e, i) => { if (e.key) been.add(e.key); if (base && e.key && (!far || haversineMiles(base, e) > haversineMiles(base, far))) far = e; stats.towns[i] = been.size; stats.far[i] = far && haversineMiles(base, far) >= 1 ? far.short : ''; });
+  $('ft').innerHTML = '<option value="">Every town</option>' + towns.map(t => `<option value="${esc(t.key)}">${esc(t.short)} (${t.at.length})</option>`).join('');
+  $('zoom').hidden = !events.some(e => e.state !== 'MI') || !events.some(e => e.state === 'MI');
+  drawMoments(); drawTowns(); drawBar(); log();
+  at = at == null || at >= events.length ? events.length - 1 : at;
+  begin(at, noMap);                               // the page works at once; the map joins when it has loaded
+  if (await loadMap() && mine === turn) { const playing = run.playing; begin(run.lastStop, view.jmap); if (playing) run.play(); }
+}
+function empty(text) { page.innerHTML = `<section class="card empty"><h2>${text}</h2><p><a href="${esc(fillUrl(cfg.player_url, cfg.player))}">Player page</a></p></section>`; page.style.display = 'block'; }
+
+(async () => {
+  page.classList.toggle('no-elo', !cfg.elo);
+  $('o-3d').checked = view.towers; $('o-dark').checked = view.theme === 'dark'; pressCamera(); showHome();
+  let data;
+  try {
+    const answer = await fetch(`${cfg.trips_url}?player=${cfg.player}`);
+    if (!answer.ok) throw new Error(answer.status);
+    data = await answer.json();
+  } catch (error) { empty('This journey didn’t load. Reload the page to try again.'); return; }
+  if (!data.journey.length) { empty('No events with a known place yet.'); return; }
+  seasons = data.pr_seasons; all = prepare(data.journey); moments = momentsOf(all);
+  const years = [...new Set(all.map(e => e.year).filter(Boolean))].reverse();
+  $('fy').innerHTML += years.map(y => `<option value="${y}">${y} (${all.filter(e => e.year === y).length})</option>`).join('');
+  if (years.includes(String(cfg.year))) year = $('fy').value = String(cfg.year);
+  if (cfg.full) full(true);
+  const list = year ? all.filter(e => e.year === year) : all, at = list.findIndex(e => e.tournament_id === cfg.at);
+  open(at < 0 ? null : at);
+  let wait; addEventListener('resize', () => { clearTimeout(wait); wait = setTimeout(() => { pad(); tidyYears(); }, 150); });
+  matchMedia('(max-width: 960px)').addEventListener('change', log);
+})();
