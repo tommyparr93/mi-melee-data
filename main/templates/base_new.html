@@ -8,11 +8,11 @@ Base for the new look. Pages fill `title`, `description`, `preview_title`, `prev
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}MI Melee Stats{% endblock %}</title>
-  <meta name="description" content="{% block description %}Results, Elo and head-to-head records for Super Smash Bros. Melee in Michigan.{% endblock %}">
+  <meta name="description" content="{% block description %}Results{% if features.elo_page %}, Elo{% endif %} and head-to-head records for Super Smash Bros. Melee in Michigan.{% endblock %}">
   <meta property="og:site_name" content="MI Melee Stats">
   <meta property="og:type" content="website">
   <meta property="og:title" content="{% block preview_title %}MI Melee Stats{% endblock %}">
-  <meta property="og:description" content="{% block preview_text %}Results, Elo and head-to-head records for Super Smash Bros. Melee in Michigan.{% endblock %}">
+  <meta property="og:description" content="{% block preview_text %}Results{% if features.elo_page %}, Elo{% endif %} and head-to-head records for Super Smash Bros. Melee in Michigan.{% endblock %}">
   <meta property="og:url" content="{% absolute request.path %}">
   {% block preview_image %}{% static 'images/mi_melee_icon.jpg' as icon %}<meta property="og:image" content="{% absolute icon %}">{% endblock %}
   <meta name="twitter:card" content="summary">
@@ -33,7 +33,7 @@ Base for the new look. Pages fill `title`, `description`, `preview_title`, `prev
     <a href="{% url 'players' %}" {% nav_on 'players' 'player_detail' %}>Players</a>
     <a href="{% url 'tournaments' %}" {% nav_on 'tournaments' 'tournament_details' 'event_map' 'series_list' 'series_detail' %}>Events</a>
     {% if current_mi_pr_season %}<a href="{% url 'pr_season_details' current_mi_pr_season.id %}" {% nav_on 'pr_season_details' %}>Rankings</a>{% endif %}
-    {% if features.replays_public %}<a href="{% url 'replay_browser' %}" {% nav_on 'replay_browser' 'replay_set_watch' %}>Replays</a>{% endif %}
+    {% if features.replays_public %}<a href="{% url 'replay_browser' %}" {% nav_on 'replay_browser' 'replay_set_watch' 'replay_rs_watch' 'replay_upload' 'replay_upload_list' 'replay_upload_detail' %}>Replays</a>{% endif %}
     <details class="more"><summary>More</summary><div class="menu">
       {% if features.analytics_access %}<a href="{% url 'analytics' %}">Stats and records</a>{% endif %}
       {% if features.journey_access %}<a href="{% url 'journey' %}">Journey map</a>{% endif %}
@@ -54,6 +54,7 @@ Base for the new look. Pages fill `title`, `description`, `preview_title`, `prev
   {% if user.is_authenticated %}
     <details class="more"><summary>{{ user.username|truncatechars:16 }}</summary><div class="menu">
       <a href="{% url 'account_profile' %}">My account</a>
+      {% if features.replay_upload %}{% if user.is_staff or perms.main.upload_replays %}<a href="{% url 'replay_upload_list' %}">Replay uploads</a>{% endif %}{% endif %}
       {% if user.is_staff %}<hr><a href="/admin/">Admin</a>{% endif %}
       {% if user.is_superuser %}
       <a href="{% url 'tournament_form' %}">Add a tournament</a>

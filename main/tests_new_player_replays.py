@@ -23,3 +23,15 @@ class ReplaysTabOnPlayerPage(NewReplayPages):
     def test_no_tab_without_replays(self):
         self.rs.delete()
         self.assertNotIn('replays', dict(self.open().context['tabs']))
+
+
+class MenuTests(NewReplayPages):
+    def test_uploads_link_is_only_for_people_who_may_upload(self):
+        link = 'href="/replays/uploads/"'
+        self.assertNotContains(self.page('/pr-table/'), link)
+        self.client.force_login(self.user)
+        self.assertNotContains(self.page('/pr-table/'), link)
+        self.client.force_login(self.staff)
+        self.assertContains(self.page('/pr-table/'), link)
+        self._level(replay_upload=False)
+        self.assertNotContains(self.page('/pr-table/'), link)
