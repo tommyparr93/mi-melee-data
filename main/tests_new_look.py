@@ -186,7 +186,7 @@ class PlayerPageTests(NewLookBase):
             self.assertContains(response, 'class="hit" data-expand')
 
     def test_old_links_open_the_right_tab(self):
-        for old, new in (('?tab=elo', 'elo'), ('?tab=wins', 'elo'), ('?tab=tournaments', 'results'), ('?tab=replays', 'results'),
+        for old, new in (('?tab=elo', 'overview'), ('?tab=tournaments', 'results'), ('?tab=replays', 'results'),
                          (f'?pr_season={self.season.id}', 'h2h'), ('?tab=nonsense', 'overview')):
             self.assertEqual(self.page('/player/1/' + old).context['tab'], new, old)
 
@@ -197,34 +197,19 @@ class PlayerPageTests(NewLookBase):
     def test_no_elo_and_no_sets(self):
         Player.objects.create(id=9, name=None)
         response = self.page('/player/9/')
-        self.assertContains(self.page('/player/9/?tab=elo'), 'No Elo yet')
+        self.assertContains(response, 'No Elo yet')
         self.assertContains(response, 'No name')
-        for tab in ('overview', 'results', 'h2h'):
+        for tab in ('results', 'h2h', 'wins'):
             self.page(f'/player/9/?tab={tab}')
         self.assertEqual(self.client.get('/player/12345/').status_code, 404)
 
     def test_elo_switched_off_shows_no_elo_anywhere(self):
         self.switches(elo_page='off')
-        for tab in ('overview', 'results', 'h2h', 'elo', 'series'):
+        for tab in ('overview', 'results', 'h2h', 'wins', 'series'):
             response = self.page(f'/player/1/?tab={tab}&sort=net')
-            self.assertNotContains(response, '<dt>Elo</dt>')
-            self.assertNotContains(response, 'tab=elo')
+            self.assertNotContains(response, 'class="elo"')
             self.assertNotContains(response, 'Net Elo')
             self.assertNotContains(response, 'class="delta')
-
-    def test_overview_leads_with_results_and_opponents(self):
-        response = self.page('/player/1/')
-        self.assertEqual([r['event'].id for r in response.context['runs']], [102, 101])
-        self.assertEqual([(o['player'].id, o['wins'], o['losses']) for o in response.context['opponents']],
-                         [(3, 1, 1), (2, 1, 0)])
-        self.assertNotContains(response, 'data-chart')
-        self.assertNotContains(response, 'class="delta')
-
-    def test_elo_tab_has_the_number_the_chart_and_the_best_wins(self):
-        response = self.page('/player/1/?tab=elo')
-        self.assertContains(response, 'Not the power ranking')
-        self.assertContains(response, 'data-chart')
-        self.assertContains(response, 'Best wins')
 
     def test_plays_at(self):
         response = self.page('/player/1/?tab=series')

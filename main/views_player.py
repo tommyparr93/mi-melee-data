@@ -16,10 +16,8 @@ from .records import RULE_TEXT
 from .site_settings import feature_enabled
 from .views import _completed_pr_results, _pr_rank_label, _replay_set_ids
 
-ON_OVERVIEW = 8     # results and opponents on the first tab
-
 # Tab names used by the old page, so shared links still open the right thing.
-OLD_TABS = {'wins': 'elo', 'tournaments': 'results', 'replays': 'results', 'stages': 'characters'}
+OLD_TABS = {'elo': 'overview', 'tournaments': 'results', 'replays': 'results', 'stages': 'characters'}
 
 
 def _number(text):
@@ -47,12 +45,12 @@ def player_page(request, pk):
     series = career.series_rows()
 
     tabs = [('overview', 'Overview'), ('results', 'Results'), ('h2h', 'Head to head')]
-    if history:
-        tabs.append(('rankings', 'Power rankings'))
+    if show_elo:
+        tabs.append(('wins', 'Best wins'))
     if series:
         tabs.append(('series', 'Plays at'))
-    if show_elo:    # one tab among the others: Elo isn't what the page is about
-        tabs.append(('elo', 'Elo'))
+    if history:
+        tabs.append(('rankings', 'Power rankings'))
     if feature_enabled('stage_analytics', user):
         tabs.append(('characters', 'Characters and stages'))
     tab = OLD_TABS.get(params.get('tab'), params.get('tab'))
@@ -81,9 +79,8 @@ def player_page(request, pk):
 
     show_all = bool(params.get('all'))
     if tab == 'overview':
-        opponents = career.opponents()
-        context.update(runs=career.events[:ON_OVERVIEW], total=len(career.events),
-                       opponents=opponents[:ON_OVERVIEW], opponent_total=len(opponents))
+        context.update(chart=career.chart() if show_elo else [], runs=career.events[:5],
+                       wins=career.best_wins(5) if show_elo else [], total=len(career.events))
     elif tab == 'results':
         chosen = params.get('series') or ''
         runs = [e for e in career.events if (not season_id or e['event'].pr_season_id == season_id)
@@ -101,24 +98,23 @@ def player_page(request, pk):
             opponents=rows if show_all or find else rows[:FIRST], total=len(rows), find=find, sort=sort,
             wins=sum(r['wins'] for r in rows), losses=sum(r['losses'] for r in rows),
             sorts=[(key, value[0]) for key, value in SORTS.items() if show_elo or key not in ('elo', 'net')])
-    elif tab == 'elo':
+    elif tab == 'wins':
         wins = career.best_wins(season=season_id)
-        context.update(chart=career.chart(), wins=wins, facts=career.facts(), replay_set_ids=_replay_set_ids([r['id'] for r in wins]))
+        context.update(wins=wins, replay_set_ids=_replay_set_ids([r['id'] for r in wins]))
     elif tab == 'series':
         context['series'] = series
     elif tab == 'rankings':
         context['history'] = history
     elif tab == 'characters':
         context['trio'] = _characters_and_stages(player.id)
-    if show_elo and (tab == 'elo' or not swap):
-        rating = PlayerRating.objects.select_related('player').filter(pk=player.id).first()
-        context.update(rating=rating, new_sets=elo.PROVISIONAL_SETS,
-                       is_new=bool(rating and rating.sets_played < elo.PROVISIONAL_SETS))
-        if rating and tab == 'elo':
-            context['rank'] = player_board_rank(player.id, rating=rating)
     if swap:
         return _vary(render(request, 'main/ui/_player_main.html', context))
-    context.update(facts=career.facts(), home=series[0]['series'] if series else None)
+
+    rating = PlayerRating.objects.select_related('player').filter(pk=player.id).first() if show_elo else None
+    context.update(
+        facts=career.facts(), rating=rating, home=series[0]['series'] if series else None,
+        is_new=bool(rating and rating.sets_played < elo.PROVISIONAL_SETS), new_sets=elo.PROVISIONAL_SETS,
+        rank=player_board_rank(player.id, rating=rating) if rating else None)
     return _vary(render(request, 'main/ui/player.html', context))
 
 

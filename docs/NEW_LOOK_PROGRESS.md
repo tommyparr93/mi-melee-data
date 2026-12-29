@@ -21,14 +21,13 @@ Nothing is pushed or deployed. The plan is `design/BUILD_PLAN.md` on the ui-over
   their own counting, so old and new numbers can differ a little.
 - **Event page:** `views_event.py`, `event_page.py`, `static/site/event.css`.
 - **Player page:** `views_player.py`, `player_page.py`, `static/site/player.css`, `chart.js`.
-  The overview shows latest results and top opponents; Elo sits in its own tab (Tom, 2026-12-28).
   Tabs are plain links that HTMX swaps into `#pmain`; the server sends only that part. No React.
 - **Shared:** `base_new.html`, `site.css`, `site.js`, `templatetags/ui.py`, templates in `main/ui/`.
 - Never load Bootstrap on a new-look page.
 
 ## Decisions made while building
 
-- Old player links still work: `?tab=elo`, `wins`, `tournaments`, `stages`, `replays`, `?pr_season=`, `?pr_view=`.
+- Old player links still work: `?tab=elo`, `tournaments`, `stages`, `replays`, `?pr_season=`, `?pr_view=`.
 - "PR sets only" follows the old PR view: sets that count for the PR, against players it looks at.
 - An event where someone only had DQs is listed, but is not in their number of events.
 - Replays have no tab yet (not in the first release). Sets with a public replay still link to it.
@@ -48,6 +47,11 @@ Nothing is pushed or deployed. The plan is `design/BUILD_PLAN.md` on the ui-over
 This worktree's `.env.sandbox` points at its own copy, `melee_newlook`, with migration 0063 applied and the
 switch on public. The shared development database was not changed. Edits made in this site's admin stay
 in the copy.
+
+## Parked
+
+- Tom tried an overview with latest results and top opponents, and Elo in its own tab. Put back for now
+  (2026-12-28), to adjust later. That version is commit `18cb27a`.
 
 ## Next
 

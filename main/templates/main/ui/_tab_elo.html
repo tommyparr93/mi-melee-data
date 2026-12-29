@@ -1,7 +1,0 @@
-{% load ui %}<div class="stack">
-<section class="card"><div class="ch"><h2>Elo</h2><span class="muted">Not the power ranking. <a href="{% url 'how_elo_works' %}">How Elo works</a></span></div>
-{% if rating %}<dl class="nums"><div><dt>Now</dt><dd>{{ rating.rating|floatformat:0 }}</dd></div>{% if rank and not is_new %}<div><dt>In Michigan</dt><dd>#{{ rank }}</dd></div>{% endif %}<div><dt>Best</dt><dd>{{ rating.peak_rating|floatformat:0 }}</dd></div><div><dt>Last 90 days</dt><dd>{% if facts.trend is None %}<span class="muted">No rated sets</span>{% else %}{{ facts.trend|delta }}{% endif %}</dd></div></dl>{% if is_new %}<p class="note">New: fewer than {{ new_sets }} rated sets, so this number can still move a lot.</p>{% endif %}
-{% if chart|length > 1 %}{{ chart|json_script:"elo-points" }}<p class="chart-k muted">◆ marks the hardest event wins</p><div class="chartbox" data-chart="elo-points"></div><div class="year" data-year="elo-points"></div>{% else %}<p class="empty">Not enough rated events for a chart yet.</p>{% endif %}
-{% else %}<p class="empty">No Elo yet: no rated sets.</p>{% endif %}</section>
-{% if rating %}<section class="card"><div class="ch"><h2>Best wins</h2>{% include 'main/ui/_season_form.html' %}</div>{% include 'main/ui/_wins.html' %}{% if wins %}<p class="note">The wins with the longest odds, from both Elo ratings before the set.</p>{% endif %}</section>{% endif %}
-</div>

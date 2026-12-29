@@ -2,7 +2,7 @@
 {% block title %}{{ player|show_name }} | MI Melee Stats{% endblock %}
 {% block description %}{{ player|show_name }}: Melee results, head to head and Elo. {{ facts.wins }}–{{ facts.losses }} in sets over {{ facts.events }} event{{ facts.events|pluralize }}.{% endblock %}
 {% block preview_title %}{{ player|show_name }}{% endblock %}
-{% block preview_text %}{{ facts.wins }}–{{ facts.losses }} in sets over {{ facts.events }} event{{ facts.events|pluralize }}.{% endblock %}
+{% block preview_text %}{% if rating %}{{ rating.rating|floatformat:0 }} Elo. {% endif %}{{ facts.wins }}–{{ facts.losses }} in sets over {{ facts.events }} event{{ facts.events|pluralize }}.{% endblock %}
 {% block head %}<link rel="stylesheet" href="{% asset 'site/player.css' %}"><script src="{% asset 'site/chart.js' %}" defer></script>{% endblock %}
 {% block content %}
 <div class="pl">
@@ -11,16 +11,20 @@
   <h1>{{ player|show_name }}</h1>
   <p class="muted sub">{% if player.main_char %}Plays {{ player.main_char.name }}{% if player.secondary_char %} and {{ player.secondary_char.name }}{% endif %}{% endif %}{% if player.region_code %}{% if player.main_char %} · {% endif %}{{ player.region_code.name }}{% endif %}</p>
   {% if player.main_account %}<p class="line">This is a second account of <a href="{% url 'player_detail' player.main_account_id %}">{{ player.main_account|show_name }}</a>.</p>{% endif %}
+  {% if rating %}<div class="elo">{{ rating.rating|floatformat:0 }} <small>Elo</small></div>
+  <p class="line">{% if is_new %}New: fewer than {{ new_sets }} rated sets{% elif rank %}<b>#{{ rank }}</b> in Michigan by Elo{% endif %}</p>
+  {% elif show_elo %}<p class="line muted">No Elo yet: no rated sets</p>{% endif %}
   <p class="line">{% pr_tag player %}</p>
   <dl>
+    {% if rating %}<div><dt>Last 90 days</dt><dd>{% if facts.trend is None %}No rated sets{% else %}{{ facts.trend|delta }}{% endif %}</dd></div>
+    <div><dt>Best Elo</dt><dd>{{ rating.peak_rating|floatformat:0 }}</dd></div>{% endif %}
     <div><dt>Sets</dt><dd>{{ facts.wins }}–{{ facts.losses }}{% if facts.percent is not None %} <span class="muted">{{ facts.percent }}% won</span>{% endif %}</dd></div>
     <div><dt>Events</dt><dd>{{ facts.events }}</dd></div>
     {% if facts.last_played %}<div><dt>Last played</dt><dd>{{ facts.last_played|date:"M j, Y" }}</dd></div>{% endif %}
     {% if home %}<div><dt>Plays most at</dt><dd><a href="{% url 'series_detail' home.slug %}">{{ home.name }}</a></dd></div>{% endif %}
-    {% if rating %}<div><dt>Elo</dt><dd><a href="?tab=elo" hx-get="{{ request.path }}?tab=elo" hx-target="#pmain" hx-push-url="true">{{ rating.rating|floatformat:0 }}</a></dd></div>{% endif %}
   </dl>
   <p class="prof-l">{% if features.analytics_access %}<a class="btn" href="{% url 'analytics' %}?tab=h2h&amp;p1={{ player.id }}">Compare</a>{% endif %}{% if player.startgg_url %}<a class="btn" href="{{ player.startgg_url }}" target="_blank" rel="noopener">start.gg profile</a>{% endif %}{% if user.is_staff %}<a class="btn" href="{% url 'admin:main_player_change' player.id %}">Edit</a>{% endif %}</p>
-  <p class="fine2 muted">{{ rule }}</p>
+  <p class="fine2 muted">{{ rule }}{% if show_elo %} Elo covers rated sets only, and is not the power ranking. <a href="{% url 'how_elo_works' %}">How Elo works</a>{% endif %}</p>
 </aside>
 <div id="pmain">{% include 'main/ui/_player_main.html' %}</div>
 </div>
