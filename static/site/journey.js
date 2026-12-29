@@ -196,3 +196,79 @@ class Playback extends JourneyController {
   play() { if (!this.playing) { clearFilters(); by = 'play'; } super.play(); }
   pause() { const was = this.playing; super.pause(); if (was) { by = ''; remember(); } }
 }
+
+/* --- where we are: everything on the page that follows the current event --- */
+function show(i) {
+  const e = events[i], place_ = e.placement ? `${ordinal(e.placement)} of ${num(e.entrant_count)}` : '';
+  $('cur').innerHTML = `<b>${link(cfg.event_url, e.tournament_id, e.name, '')}</b><small>${esc([e.town, date(e.date), place_].filter(Boolean).join(', '))}</small>`;
+  $('n').textContent = i + 1; $('total').textContent = events.length;
+  const range = $('range'); range.value = i; range.setAttribute('aria-valuetext', `${e.name}, ${date(e.date)}`);
+  facts(i); card(i); markMoment(e); markTrip(i);
+  clearTimeout(show.wait); if (!run || !run.playing) show.wait = setTimeout(remember, 250);
+}
+
+function facts(i) {
+  const s = stats, best = bestPrBefore(seasons, events[i].date), row = (k, v) => (v ? `<div><dt>${k}</dt><dd>${v}</dd></div>` : '');
+  $('facts').innerHTML = row('Events', num(i + 1)) + row('Record', `${num(s.wins[i])}–${num(s.losses[i])} <small>${many(s.sets[i], 'set')}</small>`)
+    + row('Events won', s.twins[i] && num(s.twins[i])) + row('Highest rank', best && `#${esc(best.rank)} <small>${esc(best.short)}</small>`)
+    + row('Opponents', num(s.opponents[i])) + row('Towns', num(s.towns[i])) + row('Miles', num(run ? run.route.cum[run.route.stopRouteIdx[i]] + (home ? run.route.tripMiles[i] / 2 : 0) : 0))
+    + row('Farthest', esc(s.far[i]));
+  const elo = $('elo'); if (elo) { elo.hidden = s.elo[i] == null; elo.innerHTML = `${num(s.elo[i] || 0)} <small class="muted">Elo</small>`; }
+}
+
+const opened = { sets: false, here: false };
+function card(i) {
+  const e = events[i], box = $('now'), miles = run ? legMiles(run.route, events, i) : 0, rank = prSeasonFor(seasons, e.date);
+  const fact = (k, v) => (v ? `<div><dt>${k}</dt><dd>${v}</dd></div>` : '');
+  const label = rank && (/^\d+$/.test(rank.rank) ? '#' + rank.rank : rank.rank);
+  const beat = cfg.elo
+    ? (e.upsets || []).map(u => `<li>Beat ${person(u.opp_id, u.opp)} with a ${Math.round(u.chance * 100)}% chance ${delta(u.delta)}</li>`)
+      .concat(e.elo_outperformed ? `<li>Won ${e.elo_rated_wins} of ${many(e.elo_rated_sets, 'set')}. Elo expected ${e.elo_expected_wins.toFixed(1)}.</li>` : [])
+    : (e.pr_wins || []).map(w => `<li>Beat ${person(w.opp_id, w.opp)}, #${w.rank} in ${esc(w.season)}</li>`);
+  const others = run ? run.groups.get(locKey(e)).events : [i];
+  box.hidden = false;
+  box.innerHTML = `${art(e, '')}<div><h2>${link(cfg.event_url, e.tournament_id, e.name, '')}</h2><p>${esc(e.town)}, ${date(e.date)}</p></div>
+    <dl class="now-f">${fact('Place', e.placement ? `${place(e.placement)} of ${num(e.entrant_count)}` : e.entrant_count ? many(e.entrant_count, 'player') : '')}${fact('Record', `${e.wins}–${e.losses}`)}
+      ${cfg.elo && e.elo_after != null ? fact('Elo', `${num(e.elo_before)} to ${num(e.elo_after)}${delta(e.elo_delta)}`) : ''}
+      ${rank ? fact('Ranked then', `${link(cfg.season_url, rank.season_id, label, '')}, ${esc(rank.short)}`) : ''}
+      ${fact(home ? 'Round trip' : 'From the last event', i || home ? `${many(miles, 'mile')}` : '')}</dl>
+    ${beat.length ? `<ul class="odds">${beat.join('')}</ul>` : ''}
+    <details data-keep="sets"${opened.sets ? ' open' : ''}><summary>Sets (${e.sets.length})</summary>${e.sets.map(setRow).join('')}</details>
+    ${others.length > 1 ? `<details data-keep="here"${opened.here ? ' open' : ''}><summary>All ${others.length} events at this place</summary>${herePart(others, i, FIRST_ROWS)}</details>` : ''}`;
+  $$('details', box).forEach(d => d.addEventListener('toggle', () => { opened[d.dataset.keep] = d.open; }));
+}
+const person = (id, name) => (id ? link(cfg.player_url, id, name) : esc(name));
+const setRow = s => `<div class="js ${s.result === 'W' ? 'won' : s.result === 'L' ? 'lost' : ''}"><span class="set-res">${s.result || '–'}</span><span>${person(s.opp_id, s.opp)}<small>${esc(s.round)}</small></span><span>${s.has_replay && s.replay_url ? `<a href="${esc(s.replay_url)}" aria-label="Watch the set against ${esc(s.opp)}">Watch</a>` : ''}</span><b>${s.ms == null || s.os == null ? '' : `${s.ms}–${s.os}`}</b></div>`;
+const herePart = (list, i, most) => [...list].reverse().slice(0, most).map(k => `<button type="button" class="here" data-go="${k}"${k === i ? ' aria-current="true"' : ''}><span class="muted">${date(events[k].date)}</span><b>${esc(events[k].name)}</b><span>${events[k].wins}–${events[k].losses}</span></button>`).join('')
+  + (list.length > most ? `<button type="button" class="showall" data-more-here>Show all ${list.length}</button>` : '');
+$('now').addEventListener('click', event => {
+  const go = event.target.closest('[data-go]');
+  if (go) run.jumpToStop(+go.dataset.go);
+  if (event.target.closest('[data-more-here]')) { const d = event.target.closest('details'); $$('.here, .showall', d).forEach(b => b.remove()); d.insertAdjacentHTML('beforeend', herePart(run.groups.get(locKey(events[run.lastStop])).events, run.lastStop, Infinity)); }
+});
+
+/* --- the trip log --- */
+const tripRow = (e, i) => `<button type="button" class="trip" data-i="${i}">${art(e, '')}<span class="grow"><b>${esc(e.name)}</b><small>${day(e.date)}, ${esc(e.short)}</small></span><span class="r">${cfg.elo ? place(e.placement) : `${e.wins}–${e.losses}`}</span><span class="r">${cfg.elo ? delta(e.elo_delta) : place(e.placement)}</span></button>`;
+function log() {
+  const find = words.trim().toLowerCase(), rows = $('rows'), kept = [];
+  events.forEach((e, i) => { if ((!town || e.key === town) && (!find || `${e.name} ${e.town}`.toLowerCase().includes(find))) kept.unshift(i); });
+  const most = small() ? rowsShown : kept.length, count = {}; let last = null, html = '';
+  kept.forEach(i => { count[events[i].year] = (count[events[i].year] || 0) + 1; });
+  kept.slice(0, most).forEach(i => {
+    const e = events[i];
+    if (e.year !== last) { html += `<h3 class="yh">${e.year || 'No date'} <span>${many(count[e.year], 'event')}</span></h3>`; last = e.year; }
+    html += tripRow(e, i);
+  });
+  if (kept.length > most) html += '<button type="button" class="showall" data-more-trips>Show more</button>';
+  rows.innerHTML = html || '<p class="empty">No events match.</p>';
+  if (run) markTrip(run.lastStop);
+}
+function markTrip(i) {
+  const rows = $('rows'), old = rows.querySelector('[aria-current]'), row = rows.querySelector(`[data-i="${i}"]`);
+  if (old) old.removeAttribute('aria-current');
+  if (!row) return;
+  row.setAttribute('aria-current', 'true');
+  if (small() || by === 'row') return;    // on a phone the page itself is the log, so it stays where the reader is
+  const at = row.offsetTop, h = rows.clientHeight;
+  if (by === 'play' || at < rows.scrollTop + 40 || at + 60 > rows.scrollTop + h) rows.scrollTop = i === events.length - 1 ? 0 : at - h / 2 + 28;
+}
