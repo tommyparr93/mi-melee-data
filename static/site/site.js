@@ -47,8 +47,8 @@
   });
 
   /* A list with a panel beside it. Wide screens: a click on the bar shows that row in the panel
-     (HTMX loads it). Narrow ones have no panel, so the bar opens the page, like its name does. */
-  const wide = matchMedia('(min-width: 1181px)');
+     (HTMX loads it). Narrow ones show no panel, so the bar opens the page, like its name does. */
+  const wide = () => $('#peek') && ($('#peek').getClientRects().length > 0 || (!!$('.beside.shut') && innerWidth > 1180));
   const pick = button => {
     $$('.bar[data-on]').forEach(bar => bar.removeAttribute('data-on'));
     if (button) button.closest('.bar').dataset.on = '';
@@ -56,25 +56,61 @@
   document.addEventListener('click', event => {
     const button = event.target.closest('[data-peek]');
     if (!button) return;
-    if (wide.matches) { pick(button); $('#peek').scrollTop = 0; } else location.href = button.dataset.peek;
+    if (wide()) { const beside = $('.beside.shut'); if (beside) beside.classList.remove('shut'); pick(button); $('#peek').scrollTop = 0; } else location.href = button.dataset.peek;
   });
   if ($('#peek')) {
     pick($('#list [data-peek]'));
     document.addEventListener('htmx:afterSettle', event => {
       if (event.detail.target.id !== 'list') return;
       const first = $('#list [data-peek]');
-      if (first && wide.matches) first.click();
+      if (first && wide() && !$('.beside.shut')) first.click();
       if (!first) $('#peek').innerHTML = '<p class="empty">Nothing to show here yet.</p>';
     });
+  }
+
+  document.addEventListener('click', event => { const shut = event.target.closest('[data-shut]'); if (shut) { shut.closest('.beside').classList.add('shut'); pick(null); } });
+
+  /* Players: tick two of them to compare. A third tick replaces the first. */
+  const tray = $('#tray'), chosen = new Map();
+  if (tray) {
+    const boxes = () => $$('[data-pick]').forEach(box => { box.checked = chosen.has(box.dataset.pick); });
+    const draw = () => {
+      const [a, b] = [...chosen]; tray.hidden = !a; tray.textContent = ''; if (!a) return;
+      const link = Object.assign(document.createElement(b ? 'a' : 'span'), { textContent: b ? `Compare ${a[1]} and ${b[1]}` : `${a[1]} picked. Tick one more player to compare.` });
+      if (b) { link.className = 'btn btn-main'; link.href = `${tray.dataset.to}?p1=${a[0]}&p2=${b[0]}`; }
+      const clear = Object.assign(document.createElement('button'), { type: 'button', className: 'btn', textContent: 'Clear' });
+      clear.addEventListener('click', () => { chosen.clear(); boxes(); draw(); });
+      tray.append(link, clear);
+    };
+    document.addEventListener('change', event => {
+      const box = event.target.closest('[data-pick]'); if (!box) return;
+      if (box.checked) chosen.set(box.dataset.pick, box.dataset.name); else chosen.delete(box.dataset.pick);
+      if (chosen.size > 2) chosen.delete([...chosen.keys()][0]);
+      boxes(); draw();
+    });
+    document.addEventListener('htmx:afterSettle', boxes);
   }
 
   /* Phones: a list's filters stay behind one button, unless one of them is in use. */
   $$('form.filters').forEach(form => {
     const boxes = $$('select, [type=checkbox]', form), button = $('.btn-f', form);
+    if (!button) return;
     const shut = on => { form.classList.toggle('shut', on); button.setAttribute('aria-expanded', !on); };
     shut(!boxes.some(box => box.type === 'checkbox' ? box.checked : box.selectedIndex > 0));
     button.addEventListener('click', () => shut(!form.classList.contains('shut')));
   });
+
+  /* Bar charts: the line above names the bar under the pointer, and the busiest one otherwise. */
+  $$('[data-bars]').forEach(chart => {
+    const bars = $$('[data-read]', chart), read = $('.bar-read', chart);
+    const name = bar => { bars.forEach(b => b.classList.toggle('on', b === bar)); const [day, count] = bar.dataset.read.split(': '); read.textContent = day + ': '; read.append(Object.assign(document.createElement('b'), { textContent: count })); };
+    const rest = () => name(bars.find(b => b.matches('.best')));
+    bars.forEach(bar => { bar.addEventListener('pointerenter', () => name(bar)); bar.addEventListener('focus', () => name(bar)); bar.addEventListener('blur', rest); });
+    $('.att', chart).addEventListener('pointerleave', rest); rest();
+  });
+
+  /* Phones: a long list of past events starts short. */
+  $$('[data-all]').forEach(button => button.addEventListener('click', () => { const list = button.parentElement; list.classList.add('all'); const next = $('.pic.late', list); if (next) next.focus({ preventScroll: true }); }));
 
   /* Password boxes get a Show button. */
   $$('.acct-card input[type=password]').forEach(box => {

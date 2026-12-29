@@ -1,0 +1,1 @@
+<a class="dot{% if p.key == place.key %} on{% endif %}" href="{% url 'event_map' %}?place={{ p.key }}" data-place="{{ p.key }}" data-label="{{ p.cities.0 }}" aria-label="{{ p.name }}, {{ p.count }} event{{ p.count|pluralize }}"><title>{{ p.name }}, {{ p.count }} event{{ p.count|pluralize }}</title><circle cx="{{ p.x }}" cy="{{ p.y }}" r="{{ p.size }}"/></a>

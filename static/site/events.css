@@ -1,0 +1,34 @@
+/* Events by date, by series and on a map: a wall of big picture rows and one big card. */
+@layer page {
+  .eh { display: flex; align-items: center; flex-wrap: wrap; gap: 14px 28px; margin: 12px 0 20px } .eh h1 { font-size: calc(var(--h1) + 6px) } .eh .seg > * { padding: 9px 20px; font-size: 17px } .eh .end { margin-left: auto }
+  .filters { gap: 12px; margin-bottom: 30px; padding: 0 } .filters .field { flex: none; height: 46px; max-width: 200px; background: var(--card) } .filters input.field { flex: none; width: 270px; max-width: 100% }
+  .browse { display: grid; grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr); gap: 36px; align-items: start }
+  .wall { min-width: 0 } .wall > h2 { margin-bottom: 12px } .wall > .card + h2, .place-h { margin-top: 32px } .place-h:first-child { margin-top: 0 } .wall-c { padding: 8px } .wall > .card.empty { padding: 48px 24px } .wall .btn { min-height: 46px } .wall .more-b { width: 100%; min-height: 52px; margin-top: 32px }
+  .wall-c:has(+ .joined) { padding-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0 } .joined { padding-top: 0; border-top-left-radius: 0; border-top-right-radius: 0 }
+  .place-h { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 18px; margin-bottom: 22px }
+
+  .big { display: grid; grid-template-columns: 104px minmax(0, 1fr) auto; gap: 22px; align-items: center; padding: 14px; border-radius: var(--r-art); color: var(--ink) } .big:hover { text-decoration: none } .big > .art { width: 104px; height: 104px }
+  .big-t { min-width: 0 } .big .name { display: block; width: fit-content; max-width: 100%; white-space: normal; overflow-wrap: anywhere; font-size: 21px; font-weight: 650; line-height: 1.3; letter-spacing: -.01em } .big-t small { display: block; margin-top: 4px; font-size: 16px } .big-t > span { display: block; margin-top: 4px }
+  .big-w { display: flex; align-items: center; gap: 12px; max-width: 220px; min-width: 0; padding-right: 10px; text-align: right } .big-w > span { min-width: 0 } .big-w b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 17px; font-weight: 650; line-height: 1.3 } .big-w small { display: block }
+
+  /* the big card */
+  .show { position: sticky; top: calc(var(--top-h) + var(--gap)); max-height: calc(100vh - var(--top-h) - var(--gap) * 2); overflow: auto; scrollbar-width: thin; padding: 34px }
+  .show-h { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 26px; align-items: center } .show-h h2 { font-size: 32px; overflow-wrap: anywhere } .show-h p { margin: 8px 0 0; font-size: 18px }
+  .show h3 { margin: 30px 0 6px; font-size: 19px } .ln { display: grid; grid-template-columns: 46px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 52px; padding: 6px 0; border-top: 1px solid var(--line) } h3 + .ln { border-top: 0 } .ln.t { grid-template-columns: minmax(0, 1fr) auto } .ln .player { font-size: 18px } .ln b { font-weight: 650 }
+  .show .up1 { font-size: 17px } .show .delta { margin-left: 4px } .show .up1 { margin: 0; padding: 0 } .big[data-on] { background: var(--accent-soft) } .show .btn-main { width: 100%; min-height: 50px; margin-top: 28px; font-size: 17px } .show > .muted { margin: 0 }
+  .show .att { gap: 2px; height: 96px; margin-top: 10px; padding: 0 } .show .att.few { gap: 6px } .show .att.many { gap: 1px }
+
+  /* the map */
+  .map { padding: 26px } .map p { margin: 4px 0 0 } .maps { position: relative; margin-top: 16px } .mimap { display: block; width: 100%; height: auto; max-height: max(400px, calc(100vh - 330px)) } .land { fill: var(--sunk); stroke: var(--field-line); stroke-width: 1.5 }
+  .up-n { position: absolute; left: 0; top: 0; width: 30%; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card) }
+  .dot circle { fill: var(--accent); fill-opacity: .6; stroke: var(--card); stroke-width: 1.5 } .dot text { fill: var(--ink); font-family: var(--font); font-weight: 600; paint-order: stroke; stroke: var(--card); stroke-width: 3px; pointer-events: none } .dot:is(:hover, .lit) circle { fill-opacity: 1 } .dot.on circle { fill: var(--gold); fill-opacity: 1 } .dot:focus-visible { outline: none } .dot:focus-visible circle { stroke: var(--ink); stroke-width: 3 } .big.lit { background: var(--hover) }
+
+  @media (max-width: 1280px) {
+    .browse { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 26px } .show { padding: 26px } .show-h { gap: 20px } .show-h .art { width: 128px; height: 128px } .show-h h2 { font-size: 26px }
+    .big { grid-template-columns: 84px minmax(0, 1fr); gap: 2px 16px } .big > .art { grid-row: 1 / 3; width: 84px; height: 84px } .big-t { align-self: end } .big-t:nth-last-child(-n+2):not(:has(~ .big-w)) { grid-row: 1 / 3; align-self: center } .big-w { grid-column: 2; flex-direction: row-reverse; justify-content: flex-end; gap: 7px; max-width: 100%; align-self: start; text-align: left } .big-w :is(b, small) { display: inline; font-size: 16px } .big-w > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .big-w .char-big { width: 24px; height: 24px }
+  }
+  @media (max-width: 960px) {
+    .eh { margin-bottom: 16px } .eh .seg { order: 2; width: 100% } .eh .seg > * { flex: 1; justify-content: center; padding: 9px 4px; font-size: 16px } .filters { gap: 10px; margin-bottom: 22px } .filters .field { flex: 1 1 40%; width: auto; max-width: none } .filters input.field { flex: 1 1 60%; width: auto }
+    .big[data-on] { background: none } .browse { grid-template-columns: minmax(0, 1fr); gap: 22px } .show:not(.map) { display: none } .show.map { position: static; order: -1; max-height: none; padding: 16px } .wall-c { padding: 4px } .big { padding: 12px 10px; column-gap: 14px } .big > .art { width: 76px; height: 76px } .big .name { font-size: 18px; padding-block: 0; margin-block: 0 } .big-t small { font-size: 15px }
+  }
+}

@@ -16,7 +16,7 @@
 {% if suggested %}<section class="card"><div class="ch"><h2>{{ one|show_name }} has played most</h2></div><div class="sugg">{% for row, address in suggested %}<a href="{{ address }}">{% include 'main/ui/_char.html' with char=row.player.main_char %}<b>{{ row.player|show_name }}</b><span class="muted">{{ row.wins }}–{{ row.losses }}</span></a>{% endfor %}</div></section>{% endif %}
 {% if both %}<div class="cmp-2{% if not sets %} alone{% endif %}">
   {% if sets %}<section class="card sets-c"><div class="ch"><h2>Every set</h2></div>
-    <div class="cs cs-h" aria-hidden="true"><span>Event</span><span>Winner</span><span class="r cs-o">{% if show_elo %}{{ first|show_name }}’s chance{% endif %}</span><span class="r">{% if show_elo %}{{ first|show_name }}{% endif %}</span><span></span></div>
+    <div class="cs cs-h" aria-hidden="true"><span>Event</span><span class="cs-r">Round</span><span>Winner</span><span class="r cs-o">{% if show_elo %}{{ first|show_name }}’s chance{% endif %}</span><span class="r">{% if show_elo %}{{ first|show_name }}{% endif %}</span><span class="r cs-2">{% if show_elo %}{{ second|show_name }}{% endif %}</span><span></span></div>
     {% for row in sets %}{% include 'main/ui/_compare_set.html' %}{% endfor %}
     {% if more_sets %}<button type="button" class="showall" data-show="more-sets">Show all {{ sets|length|add:more_sets|length }} sets</button><div id="more-sets" hidden>{% for row in more_sets %}{% include 'main/ui/_compare_set.html' %}{% endfor %}</div>{% endif %}</section>{% endif %}
   <div class="stack">

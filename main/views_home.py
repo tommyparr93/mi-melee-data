@@ -6,7 +6,7 @@ from django.db.models import F, Max
 from django.shortcuts import render
 
 from .elo_queries import biggest_upsets, top_movers
-from .event_page import event_results, has_podium
+from .event_page import event_results, has_podium, ordinal
 from .models import (MICHIGAN_REGION_CODE, Player, PRSeason, PRSeasonResult, Set, Tournament, TournamentResults,
                      TournamentSeries)
 from .series import WEEKDAYS, winners_for
@@ -14,7 +14,7 @@ from .site_settings import feature_enabled
 from .views import _data_version, _rank_sort_key
 
 BIG_DAYS, MOVER_DAYS = 14, 30
-LATEST, MOVERS, UPSETS, PR_TOP = 10, 5, 4, 5
+LATEST, MOVERS, UPSETS, PR_TOP = 12, 5, 4, 5
 
 
 def home(request):
@@ -43,7 +43,13 @@ def _news(today, show_elo):
     latest = list(events.exclude(pk=big.pk if big else None).order_by('-date', '-id')[:LATEST])
     winners = winners_for([e.id for e in latest])
     people = Player.objects.select_related('main_char').in_bulk([w[0][0] for w in winners.values() if len(w) == 1])
+    next_two = {}
+    for event_id, place, name in (
+            TournamentResults.objects.filter(tournament_id__in=[e.id for e in latest], placement__in=(2, 3))
+            .order_by('placement', 'player_id__name').values_list('tournament_id', 'placement', 'player_id__name')):
+        next_two.setdefault(event_id, []).append((ordinal(place), name))
     for event in latest:
+        event.next_two = next_two.get(event.id, [])[:2]
         won = winners.get(event.id, [])
         event.won_by = people.get(won[0][0]) if len(won) == 1 else None     # some events have no single winner
 

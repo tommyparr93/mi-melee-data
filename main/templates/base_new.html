@@ -31,7 +31,7 @@ Base for the new look. Pages fill `title`, `description`, `preview_title`, `prev
   <a class="brand" href="{% url 'home' %}"><img src="{% static 'images/mi_melee_icon.jpg' %}" alt="" width="40" height="40">MI Melee</a>
   <nav class="mainnav" id="mainnav" aria-label="Main">
     <a href="{% url 'players' %}" {% nav_on 'players' 'player_detail' %}>Players</a>
-    <a href="{% url 'tournaments' %}" {% nav_on 'tournaments' 'tournament_details' 'series_list' 'series_detail' %}>Events</a>
+    <a href="{% url 'tournaments' %}" {% nav_on 'tournaments' 'tournament_details' 'event_map' 'series_list' 'series_detail' %}>Events</a>
     {% if current_mi_pr_season %}<a href="{% url 'pr_season_details' current_mi_pr_season.id %}" {% nav_on 'pr_season_details' %}>Rankings</a>{% endif %}
     {% if features.replays_public %}<a href="{% url 'replay_browser' %}" {% nav_on 'replay_browser' 'replay_set_watch' %}>Replays</a>{% endif %}
     <details class="more"><summary>More</summary><div class="menu">
