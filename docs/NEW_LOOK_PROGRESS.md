@@ -11,7 +11,8 @@ Nothing is pushed or deployed. The plan is `design/BUILD_PLAN.md` on the ui-over
 | 2. Base page, search, staff switch, robots, sitemap, Elo page, contact page | Built and checked |
 | 3. Event page | Built and checked |
 | 3. Player page | Built and checked |
-| 4 and later | Not started |
+| 4. Home, events, series, players, compare, rankings, log in | Built and checked. Real phones still to try |
+| 5 and later | Not started |
 
 ## How it fits together
 
@@ -22,6 +23,12 @@ Nothing is pushed or deployed. The plan is `design/BUILD_PLAN.md` on the ui-over
 - **Event page:** `views_event.py`, `event_page.py`, `static/site/event.css`.
 - **Player page:** `views_player.py`, `player_page.py`, `static/site/player.css`, `chart.js`.
   Tabs are plain links that HTMX swaps into `#pmain`; the server sends only that part. No React.
+- **Lists:** `views_browse.py` with `browse.css` and `events.css`. Events has three views: by date
+  (`/tournaments`), by series (`/series/`) and on a map (`/tournaments/map`). The map is plain SVG drawn by
+  the server (`_michigan.html`, `_dot.html`); `map.js` only adds the names. Dots use the middle coordinate of a
+  city's events, and cities within 7 km share one.
+- **Compare, rankings, home:** `views_compare.py`, `views_rankings.py`, `views_home.py`, each with its own css file.
+- **Log in and account pages:** `account/site_base.html` picks the new or the old frame.
 - **Shared:** `base_new.html`, `site.css`, `site.js`, `templatetags/ui.py`, templates in `main/ui/`.
 - Never load Bootstrap on a new-look page.
 
@@ -31,6 +38,11 @@ Nothing is pushed or deployed. The plan is `design/BUILD_PLAN.md` on the ui-over
 - "PR sets only" follows the old PR view: sets that count for the PR, against players it looks at.
 - An event where someone only had DQs is listed, but is not in their number of events.
 - Replays have no tab yet (not in the first release). Sets with a public replay still link to it.
+- On every list, the name opens its page. The rest of the bar opens the panel or the row, and on phones the page.
+- Check each page against its mockup in `design/blend/` at 1440 and 1920. Tom wants the same fullness.
+- Home shows start times only for series whose details someone confirmed. Until then it says when each was last held.
+- Not in the mockups: the power ranking top five on Home, and the "Elo is not the power ranking" line.
+- Still the old look: series edit and review, Stats, Journey, replays, season admin and `/elo/?season=`.
 - The contact page and its links stay hidden until `CONTACT_EMAIL` is set.
 
 ## Checks
@@ -38,6 +50,7 @@ Nothing is pushed or deployed. The plan is `design/BUILD_PLAN.md` on the ui-over
 - Tests: `python manage.py test --settings=melee.test_settings`. The new ones are `main/tests_new_look.py`.
 - Pages: `python tools/check_pages.py http://127.0.0.1:8000 /player/500427/ --out shots` looks for script
   errors, sideways scrolling, small boxes and taps, cut-off and overlapping text at seven widths. Needs Playwright.
+- Old addresses: `python tools/check_addresses.py http://127.0.0.1:8000` opens 54 of them. It needs the new look on for everyone.
 - Good test pages: events 1354624 (2,421 players), 943698 (no places), 1247386 (same place for all),
   981946 (not rated); players 500427 (long history), 149037 (most sets), 1050 (no Elo), 2 (no sets),
   2413721 (no name).
@@ -56,4 +69,4 @@ in the copy.
 ## Next
 
 1. Try it on a real phone.
-2. Step 4 of the plan.
+2. Step 5 of the plan.
