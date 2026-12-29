@@ -4,11 +4,12 @@ The old pages are views_replays.py and views_replay_upload.py. Files, downloads,
 daily limits and permission checks still live there; this file only draws them the new way. The
 same switches decide who sees what (`replays_public`, `replay_downloads`, `replay_upload`).
 """
+import re
 from urllib.parse import urlencode
 
 from django.core.paginator import Paginator
 from django.db.models import (Case, Count, Exists, F, FloatField, IntegerField, OuterRef, Q, Sum, Value, When)
-from django.shortcuts import get_object_or_404, render
+from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils.cache import patch_vary_headers
 from django.views.decorators.http import require_GET
@@ -18,6 +19,7 @@ from .models import MICHIGAN_REGION_CODE, ReplayGame, ReplayPlayerGame, ReplaySe
 from .query_params import safe_date
 from .replays.constants import LEGAL_STAGES, character_name, stage_name
 from .site_settings import can_upload_replays, feature_enabled, feature_required
+from .templatetags.ui import show_name
 
 PER_PAGE = 20
 MAIN_BRACKET = 'melee singles'      # how the usual export names the main event
@@ -252,3 +254,107 @@ def peek(request, pk):
     rs = get_object_or_404(_loaded(old.visible_replay_sets(request.user)), pk=pk)
     row = set_rows([rs], feature_enabled('elo_page', request.user))[0]
     return render(request, 'main/ui/_replays_peek.html', {'row': row, 'rs': rs, 'event': rs.tournament, 'games': _game_rows(rs, row)})
+
+
+# --- Watch -----------------------------------------------------------------------------------
+
+# The columns of the games table: heading, the old stats table's label, class (which ones drop out
+# when there is less room), what it means. Every stat is still in the full table below it.
+GAME_COLUMNS = (('Damage', 'Damage dealt', '', 'Damage dealt'), ('Neutral won', 'Neutral wins', '', 'Times they opened the other player up'),
+                ('Openings per kill', 'Openings / kill', 'c-o c-x', 'Fewer is better'), ('L-cancels', 'L-cancel %', 'c-o', 'Share of L-cancels hit'),
+                ('Inputs a minute', 'Inputs / min', 'c-o c-x', 'How busy their hands were'))
+_COMBO = re.compile(r'^(\d+)-hit (?:kill )?conversion, (\d+%)(?:: (.*))?$')
+
+
+def moments(highlights, names):
+    """The stored highlights as moments: a stock and the hits that took it are one, not two.
+    `names` is {'left': name, 'right': name}."""
+    out = []
+    for h in highlights:
+        combo = _COMBO.match(h['label'])
+        moment = {**{k: h[k] for k in ('seek', 'start', 'end', 'time', 'side')}, 'ko': h['type'] == 'kill', 'name': h['label'],
+                  'moves': '', 'who': names.get(h['side'], '')}
+        if combo:
+            hits, damage, moves = combo.groups()
+            moment.update(name=f"{hits} hit{'' if hits == '1' else 's'}, {damage}", moves=(moves or '').replace(' > ', ', '))
+        elif h['damage'] and f"{h['damage']}%" not in h['label']:
+            moment['moves'] = f"{h['damage']}%"
+        same = next((m for m in out if m['ko'] != moment['ko'] and (m['start'], m['side']) == (h['start'], h['side'])), None)
+        if same is None:
+            out.append(moment)
+            continue
+        stock, hits = (moment, same) if moment['ko'] else (same, moment)
+        same.update(ko=True, name=stock['name'], moves=f"{hits['name']}: {hits['moves']}" if hits['moves'] else hits['name'],
+                    end=max(same['end'], moment['end']))
+    return out
+
+
+def _turned(stats, flipped):
+    """The old stats table's rows, winner of the set first."""
+    if not flipped:
+        return stats
+    other = {'left': 'right', 'right': 'left', None: None}
+    return [{**row, 'left': row['right'], 'right': row['left'], 'better': other[row['better']]} for row in stats]
+
+
+def _columns(stats):
+    by_label = {row['label']: row for row in stats}
+    # More inputs isn't better or worse, so that pair is never bold.
+    return [{'cls': cls, 'row': by_label.get(label), 'plain': label == 'Inputs / min'} for _, label, cls, _ in GAME_COLUMNS]
+
+
+def _more_from(rs, request, show_elo):
+    """Other replays from the same event with either of these players, latest rounds first."""
+    who = Q()
+    for player, tag in ((rs.player1_id, rs.p1_tag), (rs.player2_id, rs.p2_tag)):
+        if player:
+            who |= Q(player1_id=player) | Q(player2_id=player)
+        elif tag:
+            who |= Q(p1_tag__iexact=tag) | Q(p2_tag__iexact=tag)
+    if not who:
+        return []
+    found = old.visible_replay_sets(request.user).filter(who, tournament_id=rs.tournament_id).exclude(pk=rs.pk)
+    return set_rows(list(_loaded(found.annotate(late=_late()).order_by('-late', 'id'))[:6]), show_elo)
+
+
+def _watch(request, rs):
+    show_elo = feature_enabled('elo_page', request.user)
+    row = set_rows([rs], show_elo)[0]
+    context = old._watch_context(request, rs)       # the same games, stats, links and permissions as the old page
+    flipped = row['flipped']
+    names = {side: show_name(context[side]['player'] or context[side]['name']) for side in ('left', 'right')}
+    first, second = ('right', 'left') if flipped else ('left', 'right')
+    for game, sent in zip(context['games'], context['client']['games']):
+        game['moments'] = moments(game['highlights'], names)
+        last = (game['last_frame'] or 0) - old.FIRST_FRAME
+        for moment in game['moments']:
+            moment['at'] = round(100 * min(max(moment['start'] - old.FIRST_FRAME, 0) / last, 1), 2) if last > 0 else 0
+        sent['highlights'] = [{k: m[k] for k in ('seek', 'start', 'end')} for m in game['moments']]
+        game['stats'] = _turned(game['stats'], flipped)
+        stocks = next((r for r in game['stats'] if r['label'] == 'Stocks left'), {})
+        game['sides'] = [{'char': game[side]['char'], 'name': names[side], 'won': game['winner'] == side, 'stocks': stocks.get(key)}
+                         for side, key in ((first, 'left'), (second, 'right'))]
+        game['columns'] = _columns(game['stats'])
+    total = _turned(context['total_stats'], flipped)
+    context.update({
+        'row': row, 'show_elo': show_elo, 'names': [names[first], names[second]], 'bracket': row['bracket'],
+        'columns': GAME_COLUMNS, 'total_stats': total, 'total_columns': _columns(total), 'more': _more_from(rs, request, show_elo)})
+    return render(request, 'main/ui/replays_watch.html', context)
+
+
+@require_GET
+@feature_required('replays_public')
+def watch_set(request, set_id):
+    """Watch page for a set in our results that has a replay."""
+    return _watch(request, get_object_or_404(old._watch_queryset(request), set_id=set_id))
+
+
+@require_GET
+@feature_required('replays_public')
+def watch_replay(request, pk):
+    """Watch page for a side bracket set. One that is linked to a set moves to that set's address."""
+    rs = get_object_or_404(old._watch_queryset(request), pk=pk)
+    if rs.set_id:
+        query = request.GET.urlencode()
+        return redirect(reverse('replay_set_watch', args=[rs.set_id]) + (f'?{query}' if query else ''))
+    return _watch(request, rs)

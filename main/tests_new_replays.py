@@ -10,7 +10,7 @@ from django.core.cache import cache
 from django.test import TestCase
 from django.urls import reverse
 
-from main import tests as old
+from main import tests as old, views_replays_new
 from main.models import Game, Player, ReplayGame, ReplaySet, ReplayUpload, Set, SiteSettings, Tournament
 from main.replays import review, storage
 from main.replays.ingest import SKIPPED_THEIRS, ingest_archive
@@ -243,3 +243,81 @@ class BrowseTests(NewReplayPages):
         for url, link in ((event, zips[0]), (f'/replays/rs/{self.rs.id}/peek/', zips[1])):
             self.assertNotContains(self.page(url), link)
             self.assertNotContains(self.page(url), 'Log in to download')
+
+
+class WatchTests(NewReplayPages):
+    URL = '/replays/set/9001/'
+
+    def test_the_page(self):
+        response = self.page(self.URL)
+        self.assertTemplateUsed(response, 'main/ui/replays_watch.html')
+        self.assertContains(response, 'Winners Semi-Final at')
+        self.assertContains(response, '/replays/viewer/')
+        context = response.context
+        self.assertEqual([g['number'] for g in context['games']], [1, 2])
+        self.assertEqual(context['names'], ['Alpha', 'Bravo'])
+        self.assertEqual(len(context['games'][0]['stats']), len(old_stats(self)))      # every stat the old page has
+        self.assertEqual([len(g['highlights']) for g in context['client']['games']], [2, 2])
+
+    def test_loser_on_the_left_is_turned_round(self):
+        before = self.page(self.URL).context['games'][0]
+        ReplaySet.objects.filter(pk=self.rs.pk).update(p1_score=1, p2_score=2)
+        context = self.page(self.URL).context
+        self.assertEqual(context['names'], ['Bravo', 'Alpha'])
+        for was, now in zip(before['stats'], context['games'][0]['stats']):
+            self.assertEqual((was['left'], was['right']), (now['right'], now['left']))
+        self.assertEqual([(s['name'], s['won']) for s in context['games'][0]['sides']], [('Bravo', False), ('Alpha', True)])
+
+    def test_hidden_sets_are_for_staff(self):
+        url = f'/replays/rs/{self.side.id}/'
+        self.page(url, 404)
+        self.client.force_login(self.user)
+        self.page(url, 404)
+        self.client.force_login(self.staff)
+        self.assertContains(self.page(url), 'only staff see this')
+
+    def test_switches(self):
+        self._level(replays_public='login')
+        self.assertIn('/accounts/login/', self.page(self.URL, 302).url)
+        self._level(replays_public='off')
+        self.page(self.URL, 404)
+        self._level(replays_public='public', replay_downloads='off')
+        self.assertNotContains(self.page(self.URL), 'Download')
+        self._level(replay_downloads='login')
+        self.assertContains(self.page(self.URL), 'Log in to download')
+        self.client.force_login(self.user)
+        self.assertContains(self.page(self.URL), 'Download the set')
+
+    def test_old_addresses(self):
+        self.assertEqual(self.page(f'/replays/rs/{self.rs.id}/?g=2', 302).url, f'{self.URL}?g=2')
+        self.assertEqual(self.page(f'{self.URL}?g=2').context['start_game'], 2)
+        self.page('/replays/set/1/', 404)
+        self._level(new_look='off')
+        self.assertTemplateUsed(self.page(self.URL), 'main/replays/watch.html')
+
+    def test_elo_off_and_no_games(self):
+        from main.models import SetRating
+        SetRating.objects.create(set=self.set, date='2026-03-14', player1_before=1500, player1_after=1520, player2_before=1600, player2_after=1580,
+                                 player1_expected=.36, tournament_k=1, margin_k=1)
+        self.assertContains(self.page(self.URL), 'Elo from this set')
+        self._level(elo_page='off')
+        self.assertNotContains(self.page(self.URL), 'Elo')
+        self.rs.games.all().delete()
+        self.assertContains(self.page(self.URL), 'Nothing to watch yet')
+
+    def test_a_stock_and_its_hits_are_one_moment(self):
+        shared = {'seek': 90, 'start': 100, 'end': 200, 'time': '0:01', 'side': 'left'}
+        got = views_replays_new.moments([
+            {**shared, 'type': 'combo', 'label': '3-hit conversion, 24%: pummel > dthrow > fair', 'damage': 24},
+            {**shared, 'type': 'kill', 'label': 'Stock taken at 113%', 'damage': 24, 'end': 230},
+            {**shared, 'side': 'right', 'type': 'combo', 'label': '1-hit conversion, 12%', 'damage': 12}], {'left': 'Alpha', 'right': 'Bravo'})
+        self.assertEqual([(m['name'], m['moves'], m['who'], m['ko'], m['end']) for m in got], [
+            ('Stock taken at 113%', '3 hits, 24%: pummel, dthrow, fair', 'Alpha', True, 230), ('1 hit, 12%', '', 'Bravo', False, 200)])
+
+
+def old_stats(case):
+    """The stat rows of the old watch page, to check none went missing."""
+    case._level(new_look='off')
+    rows = case.page(WatchTests.URL).context['games'][0]['stats']
+    case._level(new_look='public')
+    return rows

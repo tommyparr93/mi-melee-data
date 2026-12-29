@@ -1,0 +1,1 @@
+{% load ui %}<div class="elo2">{% if side.chars.0.icon %}<img class="char" src="{{ side.chars.0.icon }}" alt="">{% else %}<span></span>{% endif %}<span class="n">{{ side.player|default:side.name|show_name }}</span><span>{{ side.elo|floatformat:0 }} → {{ side.after|floatformat:0 }}</span>{{ side.delta|delta }}</div>

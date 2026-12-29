@@ -1,0 +1,63 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}{{ names.0 }} vs {{ names.1 }}{% if round_text %}, {{ round_text }}{% endif %} | MI Melee Stats{% endblock %}
+{% block description %}Watch {{ names.0 }} against {{ names.1 }}{% if round_text %}, {{ round_text }}{% endif %} at {{ tournament.name }}.{% endblock %}
+{% block preview_title %}{{ names.0 }} vs {{ names.1 }}{% endblock %}
+{% block preview_text %}{% if round_text %}{{ round_text }} at {% endif %}{{ tournament.name }}, {{ tournament.date|date:"F j, Y" }}.{% endblock %}
+{% block preview_image %}{% art_url tournament as art %}{% if art %}<meta property="og:image" content="{% absolute art %}">{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/replays-watch.css' %}">{% if games %}<script src="{% asset 'site/replays-watch.js' %}" defer></script>{% endif %}{% endblock %}
+{% block content %}
+<header class="wh">
+  <h1>{% include 'main/ui/_replays_chars.html' with chars=row.win.chars %}{% include 'main/ui/_replays_name.html' with side=row.win %} <span class="sc">{% if row.score %}{{ row.win.score }}–{{ row.lose.score }}{% else %}vs{% endif %}</span> {% include 'main/ui/_replays_chars.html' with chars=row.lose.chars %}<span class="{% if row.decided %}lost{% endif %}">{% include 'main/ui/_replays_name.html' with side=row.lose %}</span></h1>
+  <p class="muted">{{ round_text }}{% if bracket and bracket != 'Singles' %}, {{ bracket }}{% endif %} at <a href="{% url 'tournament_details' tournament.id %}">{{ tournament.name }}</a>, {{ tournament.date|date:"M j, Y" }}{% if startgg_url %} · <a href="{{ startgg_url }}" target="_blank" rel="noopener">start.gg</a>{% endif %}{% if not rs.is_published %} <span class="prtag old">Hidden, only staff see this</span>{% endif %}</p>
+</header>
+<div class="wcols">
+<div class="stack">
+{% if games %}
+  <section class="card vid" id="watch" aria-label="Replay">
+    <div class="stage"><div class="box"><iframe id="viewer" src="{{ viewer_url }}" title="Replay viewer" allow="fullscreen" tabindex="0"></iframe><div class="vmsg" id="viewer-message" role="status" hidden></div></div></div>
+    <div class="line"><span id="time">0:00</span>
+      <div class="track"><input type="range" id="seek" min="-123" max="{{ games.0.last_frame|default:0 }}" value="-123" step="1" aria-label="Time in the game">{% for g in games %}<div class="marks" data-for="{{ g.number }}"{% if g.number != start_game %} hidden{% endif %}>{% for m in g.moments %}<button type="button" class="{% if m.ko %}ko{% endif %}" data-seek="{{ m.seek }}" style="--at:{{ m.at|stringformat:'.2f' }}" tabindex="-1" aria-hidden="true" title="{{ m.time }}  {{ m.name }}"></button>{% endfor %}</div>{% endfor %}</div>
+      <span id="end"></span></div>
+    <div class="ctl" role="group" aria-label="Playback">
+      <button type="button" class="btn btn-main" id="btn-play" title="Space or k" aria-label="Play"><svg viewBox="0 0 12 12" aria-hidden="true"><path class="i-play" d="M3 1l8 5-8 5z"/><path class="i-pause" d="M2 1h3v10H2zM7 1h3v10H7z"/></svg></button>
+      <span class="grp"><button type="button" class="btn" id="btn-prev" title="Previous highlight, or ;" aria-label="Previous highlight">⇤</button><button type="button" class="btn" id="btn-next" title="Next highlight, or '" aria-label="Next highlight">⇥</button></span>
+      <span class="grp"><button type="button" class="btn" data-step="-1" title="Back one frame, or ," aria-label="Back one frame">−1</button><button type="button" class="btn" data-step="1" title="Forward one frame, or ." aria-label="Forward one frame">+1</button></span>
+      <span class="seg" role="group" aria-label="Speed"><button type="button" data-speed="0.25" aria-pressed="false">¼×</button><button type="button" data-speed="0.5" aria-pressed="false">½×</button><button type="button" data-speed="1" aria-pressed="true">1×</button><button type="button" data-speed="2" aria-pressed="false">2×</button></span>
+      <button type="button" class="btn" id="btn-full" title="Or press f">Full screen</button>
+      <button type="button" class="btn" id="btn-share" title="A link to this moment">Copy link</button>
+      <label class="check"><input type="checkbox" id="auto-advance" checked> Play next game</label>
+      <details class="more keys"><summary>Keys</summary><div class="menu"><dl><dt>Space or k</dt><dd>Play or pause</dd><dt>← →</dt><dd>Two seconds back or on</dd><dt>, .</dt><dd>One frame back or on</dd><dt>; '</dt><dd>Last or next highlight</dd><dt>f</dt><dd>Full screen</dd></dl></div></details>
+    </div>
+  </section>
+
+  <section class="card gcard" aria-label="Games">
+    <table class="gt"><thead><tr><th scope="col">Pick a game</th><th scope="col">Players</th>{% for name, label, cls, about in columns %}<th scope="col" class="r {{ cls }}" title="{{ about }}">{{ name }}</th>{% endfor %}</tr></thead>
+    <tbody>{% for g in games %}<tr data-game="{{ g.number }}"{% if g.number == start_game %} class="on"{% endif %}>
+      <td class="g"><button type="button" aria-pressed="{% if g.number == start_game %}true{% else %}false{% endif %}"><b>Game {{ g.number }}</b><small>{{ g.stage }}{% if g.duration %}, {{ g.duration }}{% endif %}</small></button></td>
+      <td class="two pl">{% for s in g.sides %}<span class="{% if s.won %}hi{% elif g.winner %}lo{% endif %}">{% if s.char.icon %}<img class="char" src="{{ s.char.icon }}" alt="{{ s.char.name }}" title="{{ s.char.name }}">{% endif %}<span class="n">{{ s.name }}</span>{% if s.won %}<small>won{% if s.stocks and s.stocks != '—' and s.stocks != '0' %}, {{ s.stocks }} stock{{ s.stocks|pluralize }} left{% endif %}</small>{% endif %}</span>{% endfor %}</td>
+      {% for c in g.columns %}{% include 'main/ui/_replays_pair.html' %}{% endfor %}</tr>{% endfor %}
+      <tr class="sum"><td class="g"><b>Whole set</b><small>{{ row.length }}</small></td><td class="two pl"><span class="{% if row.decided %}hi{% endif %}">{% include 'main/ui/_replays_chars.html' with chars=row.win.chars %}<span class="n">{{ names.0 }}</span></span><span class="{% if row.decided %}lo{% endif %}">{% include 'main/ui/_replays_chars.html' with chars=row.lose.chars %}<span class="n">{{ names.1 }}</span></span></td>{% for c in total_columns %}{% include 'main/ui/_replays_pair.html' %}{% endfor %}</tr>
+    </tbody></table>
+    <details class="all"><summary>All stats</summary>
+      <div class="seg" role="group" aria-label="Stats for"><button type="button" data-scope="game" aria-pressed="true">This game</button><button type="button" data-scope="all" aria-pressed="false">Whole set</button></div>
+      {% for g in games %}<div data-stats="{{ g.number }}"{% if g.number != start_game %} hidden{% endif %}>{% include 'main/ui/_replays_stats.html' with rows=g.stats %}</div>{% endfor %}
+      <div data-stats="all" hidden>{% include 'main/ui/_replays_stats.html' with rows=total_stats %}</div>
+    </details>
+  </section>
+{% else %}
+  <section class="card empty"><h2>Nothing to watch yet</h2><p>This set has no games in its replay.</p></section>
+{% endif %}
+</div>
+<aside class="card wside" aria-label="About this set">
+  {% if row.win.delta is not None %}<h2>Elo from this set</h2>
+  {% include 'main/ui/_replays_elo.html' with side=row.win %}{% include 'main/ui/_replays_elo.html' with side=row.lose %}
+  {% if row.decided %}<p class="muted odds">{{ names.0 }} had {% if row.win.odds < 1 %}under a 1{% else %}a {{ row.win.odds }}{% endif %}% chance to win.</p>{% endif %}{% endif %}
+  {% if download_set_url %}{% if features.replay_downloads and games %}<p class="dl"><a class="btn" id="dl-game" href="{{ games.0.download_url }}" download>Download this game</a><a class="btn" href="{{ download_set_url }}" download>Download the set (.zip)</a></p>{% elif feature_locks.replay_downloads %}<p class="dl"><a class="btn" href="{% url 'replay_login' %}?next={{ request.get_full_path|urlencode }}">Log in to download</a></p>{% endif %}{% endif %}
+  {% if games %}<h2>Highlights <small id="hl-game">game {{ start_game }}</small></h2>
+  {% for g in games %}<div class="hls" data-highlights="{{ g.number }}"{% if g.number != start_game %} hidden{% endif %}>{% for m in g.moments %}<button type="button" class="hl{% if m.ko %} ko{% endif %}" data-seek="{{ m.seek }}"><span class="t">{{ m.time }}</span><span><b>{{ m.name }}</b><small>{{ m.who }}{% if m.moves %}{% if m.who %}, {% endif %}{{ m.moves }}{% endif %}</small></span></button>{% empty %}<p class="muted none">No highlights in this game.</p>{% endfor %}</div>{% endfor %}{% endif %}
+  {% if more %}<h2>More from these players</h2>{% for r in more %}<a class="mr" href="{{ r.url }}"><span class="mr-p">{% include 'main/ui/_replays_chars.html' with chars=r.win.chars %}<b>{{ r.win.player|default:r.win.name|show_name }}</b><b class="mr-s">{% if r.score %}{{ r.win.score }}–{{ r.lose.score }}{% else %}vs{% endif %}</b>{% include 'main/ui/_replays_chars.html' with chars=r.lose.chars %}<span>{{ r.lose.player|default:r.lose.name|show_name }}</span></span><small>{{ r.round }}</small></a>{% endfor %}{% endif %}
+  <p class="dl"><a class="btn" href="{% url 'replay_browser' %}?tournament={{ tournament.id }}">All replays from this event</a></p>
+</aside>
+</div>
+{% if games %}{{ client|json_script:"watch-data" }}{% endif %}
+{% endblock %}
