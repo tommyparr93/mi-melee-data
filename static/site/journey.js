@@ -272,3 +272,86 @@ function markTrip(i) {
   const at = row.offsetTop, h = rows.clientHeight;
   if (by === 'play' || at < rows.scrollTop + 40 || at + 60 > rows.scrollTop + h) rows.scrollTop = i === events.length - 1 ? 0 : at - h / 2 + 28;
 }
+
+/* --- big moments and towns --- */
+function drawMoments() {
+  const on = moments.filter(m => events.includes(m.e));
+  $('moments').hidden = !on.length;
+  $('ms').innerHTML = on.map(m => `<button type="button" class="m" data-m="${moments.indexOf(m)}">${m.tile ? `<span class="art art-none rank">${esc(m.tile)}</span>` : art(m.e, '')}<span class="grow"><b>${m.title}</b><span class="nm">${m.tile ? m.note : esc(m.e.name)}</span><span class="n2">${date(m.e.date)}</span>${m.tile || !m.note ? '' : `<span class="n2">${m.note}</span>`}</span></button>`).join('');
+}
+function markMoment(e) {
+  $$('.m', $('ms')).forEach(b => (moments[b.dataset.m].e === e ? b.setAttribute('aria-current', 'true') : b.removeAttribute('aria-current')));
+  const hit = by === 'play' && moments.filter(m => m.e === e), toast = $('toast');
+  if (!hit || !hit.length) { if (by !== 'play') toast.hidden = true; return; }
+  toast.innerHTML = hit.map(m => `<b>${m.title}</b><span>${m.note}</span>`).join(''); toast.hidden = false;
+  clearTimeout(markMoment.wait); markMoment.wait = setTimeout(() => { toast.hidden = true; }, 3800);
+}
+$('ms').addEventListener('click', event => {
+  const b = event.target.closest('[data-m]'); if (!b) return;
+  clearFilters();
+  run.jumpToChapter(run.chapters.findIndex(c => c.i === events.indexOf(moments[b.dataset.m].e)));
+  if (!small()) document.querySelector('.mapc').scrollIntoView({ block: 'start', behavior: calm ? 'auto' : 'smooth' });
+});
+
+function drawTowns() {
+  const list = townsAll ? towns : towns.slice(0, FIRST_TOWNS), base = home || towns[0];
+  $('tcard').hidden = !towns.length;
+  $('from').textContent = home ? 'Miles from home' : towns[0] ? `Miles from ${towns[0].short}` : 'Miles away';
+  $('tb').innerHTML = list.map(t => {
+    const there = t.at.map(i => events[i]), best = Math.min(...there.map(e => e.placement || Infinity)), miles = haversineMiles(base, t);
+    return `<tr data-k="${esc(t.key)}" aria-selected="${t.key === town}"><td><button type="button">${esc(t.short)}</button></td><td class="r"><b>${there.length}</b></td><td class="r">${there.reduce((n, e) => n + e.wins, 0)}–${there.reduce((n, e) => n + e.losses, 0)}</td><td class="r">${miles < 1 ? '–' : num(miles)}</td><td class="r hide-s">${place(best < Infinity ? best : 0)}</td><td class="r hide-s muted">${date(there.at(-1).date)}</td></tr>`;
+  }).join('');
+  $('tm').hidden = towns.length <= list.length; $('tm').textContent = `Show all ${towns.length}`;
+}
+$('tm').addEventListener('click', () => { townsAll = true; drawTowns(); });
+$('tb').addEventListener('click', event => {
+  const row = event.target.closest('tr'); if (!row) return;
+  const key = row.dataset.k; pickTown(town === key ? '' : key);
+  const again = $$('tr', $('tb')).find(r => r.dataset.k === key); if (event.detail === 0 && again) again.querySelector('button').focus();
+});
+/* A picked town narrows the log, and its trips light up on the map. */
+function pickTown(key) {
+  town = key; rowsShown = FIRST_ROWS; $('ft').value = key; by = ''; log(); drawTowns();
+  if (run) run.pause();
+  if (!view.ready) return;
+  const t = towns.find(x => x.key === key), spot = t && events[t.at[0]];
+  view.jmap.setHover(spot ? locKey(spot) : null, false); if (spot) view.jmap.focus(spot);
+}
+function clearFilters() {
+  if (!town && !words) return;
+  words = $('find').value = ''; town = $('ft').value = ''; if (view.ready) view.jmap.setHover(null, false); log(); drawTowns();
+}
+
+/* --- the play bar: a slider with the Elo line above it --- */
+const line = { points: [], done: null };
+function drawBar() {
+  const last = events.length - 1, range = $('range'), marks = []; range.max = last; range.disabled = !last;
+  events.forEach((e, i) => { if (!marks.length || marks.at(-1)[0] !== e.year) marks.push([e.year, last ? i / last : 1]); });
+  $('years').innerHTML = marks.map(m => `<span style="--f:${m[1]}">${m[0]}</span>`).join('');
+  tidyYears();
+  line.points = []; $('line').innerHTML = '';
+  if (!cfg.elo || last < 1) return;
+  let now = (events.find(e => e.elo_before != null) || {}).elo_before; if (now == null) return;
+  const v = events.map(e => (now = e.elo_after ?? now)), lo = Math.min(...v), hi = Math.max(...v);
+  line.points = v.map((y, i) => [i / last * 100, 96 - (y - lo) / (hi - lo || 1) * 92]);
+  const path = line.points.map((p, i) => `${i ? 'L' : 'M'}${p[0].toFixed(2)} ${p[1].toFixed(1)}`).join('');
+  $('line').innerHTML = `<svg viewBox="0 0 100 100" preserveAspectRatio="none"><path class="rest" d="${path}"/><path class="done"/></svg>${line.points.map((p, i) => (events[i].elo_key_win ? `<i title="One of the hardest event wins" style="left:${p[0]}%;top:${p[1]}%"></i>` : '')).join('')}<i class="dot"></i>`;
+}
+function tidyYears() {    // drop the years that would touch
+  let end = -99; const w = $('years').clientWidth;
+  $$('span', $('years')).forEach(s => { const x = parseFloat(s.style.getPropertyValue('--f')) * w, fits = x - end > 42; s.style.visibility = fits ? '' : 'hidden'; if (fits) end = x; });
+}
+function slide(i, at = i) {
+  const last = events.length - 1; $('range').style.setProperty('--f', last ? at / last : 1);
+  if (!line.points.length) return;
+  const a = Math.floor(at), b = Math.min(last, a + 1), p = line.points[a], q = line.points[b], x = p[0] + (q[0] - p[0]) * (at - a), y = p[1] + (q[1] - p[1]) * (at - a);
+  $('line').querySelector('.done').setAttribute('d', line.points.slice(0, a + 1).map((c, k) => `${k ? 'L' : 'M'}${c[0].toFixed(2)} ${c[1].toFixed(1)}`).join('') + `L${x.toFixed(2)} ${y.toFixed(1)}`);
+  const dot = $('line').querySelector('.dot'); dot.style.left = x + '%'; dot.style.top = y + '%';
+}
+$('range').addEventListener('input', event => { by = ''; run.jumpToStop(+event.target.value); });
+$('line').addEventListener('pointerdown', event => { $('line').setPointerCapture(event.pointerId); drag(event); });
+$('line').addEventListener('pointermove', event => { if ($('line').hasPointerCapture(event.pointerId)) drag(event); });
+function drag(event) {
+  const r = $('line').getBoundingClientRect(), i = Math.round(Math.min(1, Math.max(0, (event.clientX - r.left) / r.width)) * (events.length - 1));
+  if (i !== run.lastStop) { by = ''; run.jumpToStop(i); }
+}
