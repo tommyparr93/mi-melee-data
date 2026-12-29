@@ -68,6 +68,17 @@
     });
   }
 
+  /* Phones: a list's filters stay behind one button, unless one of them is in use. */
+  $$('form.filters').forEach(form => {
+    const boxes = $$('select, [type=checkbox]', form), button = $('.btn-f', form);
+    const shut = on => { form.classList.toggle('shut', on); button.setAttribute('aria-expanded', !on); };
+    shut(!boxes.some(box => box.type === 'checkbox' ? box.checked : box.selectedIndex > 0));
+    button.addEventListener('click', () => shut(!form.classList.contains('shut')));
+  });
+
+  /* A select that goes to the picked page. */
+  $$('form[data-go] select').forEach(box => box.addEventListener('change', () => { location.href = box.value; }));
+
   /* Leave empty boxes out of the address when a filter form asks for its results. */
   document.addEventListener('htmx:configRequest', event => {
     const sent = event.detail.parameters;

@@ -68,6 +68,11 @@ def nav_on(context, *url_names):
 
 
 @register.filter
+def commas(number):
+    return f'{number:,}' if isinstance(number, int) else number
+
+
+@register.filter
 def delta(change):
     """An Elo change as a pill: arrow, number, and a word for screen readers. Nothing for None."""
     if change is None:

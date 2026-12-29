@@ -1,6 +1,6 @@
 from django.contrib.sitemaps.views import sitemap
 from django.urls import include, path
-from . import search, views, views_agent, views_browse, views_compare, views_event, views_player, views_site
+from . import search, views, views_agent, views_browse, views_compare, views_event, views_player, views_rankings, views_site
 from .look import by_look, new_look_only, set_look
 from .views import PrEligiblePlayerListView, PRSeasonListView, PRSeasonCreateView, PRSeasonAdminDetailView, PRSeasonUpdateView, HomeView
 
@@ -20,10 +20,12 @@ urlpatterns = [
          by_look(new=views_event.player_sets, old=views.tournament_player_sets), name='tournament_player_sets'),
     path('regions', by_look(new=views_browse.players, old=views.PlayerListView.as_view()), name='regions'),
     path('tournament_form', views.put_tournament, name='tournament_form'),
-    path('pr_season/<int:pk>', views.PrSeasonDetailView.as_view(), name='pr_season_details'),
+    path('pr_season/<int:pk>', by_look(new=views_rankings.season_page, old=views.PrSeasonDetailView.as_view()),
+         name='pr_season_details'),
     path('join_duplicate', views.join_duplicate, name='join_duplicate'),
-    path('pr-eligible-players/', PrEligiblePlayerListView.as_view(), name='pr_eligible_players'),
-    path('pr-table/', views.pr_table, name='pr_table'),
+    path('pr-eligible-players/', by_look(new=views_rankings.shortlist, old=PrEligiblePlayerListView.as_view()),
+         name='pr_eligible_players'),
+    path('pr-table/', by_look(new=views_rankings.grid, old=views.pr_table), name='pr_table'),
     path('seasons/', PRSeasonListView.as_view(), name='pr_season_list'),
     path('seasons/add/', PRSeasonCreateView.as_view(), name='pr_season_create'),
     path('seasons/manage/<int:pk>/', PRSeasonAdminDetailView.as_view(), name='pr_season_admin_detail'),

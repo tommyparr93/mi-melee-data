@@ -1,0 +1,31 @@
+/* Power rankings: a season's list, the shortlist and the grid. */
+@layer page {
+  .tile { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--r-art); background: var(--bg); color: var(--accent); font-size: 15px; font-weight: 600 } .seasons .pic { padding: 9px 12px } .seasons .pic[aria-current] .tile { background: var(--card) }
+  .pick-s { display: none }
+  .season-h { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 30px; align-items: center } .season-h.bare { grid-template-columns: minmax(0, 1fr) } .season-h h1 { margin-bottom: 6px } .season-h p { margin: 0 0 12px } .lead { font-size: 18px }
+  .shot img, .season-h video { display: block; width: auto; max-width: 100%; height: auto; max-height: 300px; border-radius: var(--r); box-shadow: var(--shadow) }
+  .up { color: var(--up); font-weight: 600 } .down { color: var(--down); font-weight: 600 }
+
+  .podium3 { display: grid; grid-template-columns: 1.25fr 1fr 1fr; gap: 16px; margin-bottom: 16px } .pod { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 16px; align-items: center; padding: 22px; color: var(--ink) } .pod:hover { background: var(--hover); text-decoration: none }
+  .pod-n { font-size: 30px; font-weight: 750 } .pod b { overflow-wrap: anywhere; font-size: 21px; font-weight: 700 } .pod:first-child .pod-n { color: var(--gold); font-size: 44px; line-height: 1.1 } .pod:first-child b { font-size: 28px } .pod-l { display: flex; flex-wrap: wrap; justify-content: space-between; grid-column: 1 / -1; gap: 2px 12px; color: var(--muted) }
+  .rr { display: grid; grid-template-columns: 36px 56px minmax(0, 1fr) 160px 74px 56px 56px 74px; gap: 18px; align-items: center; min-height: 74px; padding: 8px var(--pad); border-top: 1px solid var(--line); color: var(--ink) } a.rr:hover { background: var(--hover); text-decoration: none } .rr-h { min-height: 48px; color: var(--muted); font-size: 14px }
+  .rr > b { overflow-wrap: anywhere; font-size: 18px; font-weight: 650 } .rr-n { font-size: 22px; font-weight: 700 } .rr > :nth-child(n+4) { text-align: right } .rr-s, .rr-w, .rr-v { color: var(--muted) } .rr-m:not(.up, .down) { color: var(--muted) } .rr-e { font-weight: 650 } .rr.live { grid-template-columns: 36px 56px minmax(0, 1fr) auto 64px }
+  .light { display: flex; align-items: center; gap: 10px } .season-c { padding: 16px 0 6px } .under { margin: 12px 0 0 }
+
+  .page-t { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; margin: 8px 0 12px } .lead-p { margin-bottom: 20px; font-size: 18px }
+  .short .player { vertical-align: middle } .short td:first-child { overflow-wrap: anywhere }
+  .grid-b { overflow: auto; max-height: calc(100vh - var(--top-h) - 40px) } .gridt { border-collapse: separate; border-spacing: 0 } .gridt th, .gridt td { height: 44px; min-width: 62px; padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap }
+  .gridt thead th { position: sticky; top: 0; z-index: 2; height: 130px; padding: 0 0 10px; background: var(--card); vertical-align: bottom } .gridt thead span:not(.sr) { display: inline-block; max-height: 118px; overflow: hidden; writing-mode: vertical-rl; rotate: 180deg; font-weight: 600; text-overflow: ellipsis }
+  .gridt tbody th { position: sticky; left: 0; z-index: 1; padding-left: 20px; background: var(--card); text-align: left } .gridt tbody .player { max-width: 170px; min-height: 40px } .gridt thead th:first-child { left: 0; z-index: 3 } .gridt td.up { background: var(--up-soft) } .gridt td.down { background: var(--down-soft) } .gridt .same { background: var(--sunk) }
+
+  @media (max-width: 1400px) { .podium3 { grid-template-columns: 1fr 1fr } .pod:first-child { grid-column: 1 / -1 } .rr { grid-template-columns: 30px 56px minmax(0, 1fr) 150px 66px 48px 74px; gap: 12px } .rr > .rr-v, .rr-h > :nth-child(7) { display: none } .season-h { grid-template-columns: minmax(0, 260px) minmax(0, 1fr) } }
+  @media (max-width: 960px) {
+    .seasons { display: none } .pick-s { display: block; margin: 0 } .pick-s .field { width: 100%; background: var(--card) } .season-h { grid-template-columns: minmax(0, 1fr); gap: 20px }
+  }
+  @media (max-width: 700px) {
+    .podium3 { grid-template-columns: minmax(0, 1fr); gap: 12px } .pod { padding: 16px 18px } .lead, .lead-p { font-size: 17px }
+    .rr { grid-template-columns: 28px 56px minmax(0, 1fr) auto; gap: 0 12px; padding: 9px 16px } .rr > .rr-n, .rr > .tile { grid-row: 1 / 3 } .rr > b { grid-column: 3; align-self: end } .rr > .rr-m { grid-column: 3; grid-row: 2; align-self: start; text-align: left; font-size: 15px } .rr > .rr-e { grid-column: 4; grid-row: 1; align-self: end } .rr > .rr-s { grid-column: 4; grid-row: 2; align-self: start; font-size: 15px } .rr > .rr-w, .rr-h { display: none }
+    .rr.live { grid-template-columns: 28px 56px minmax(0, 1fr) auto } .rr.live > b { grid-row: 1 / 3; align-self: center } .rr.live > :nth-child(4) { grid-column: 4; grid-row: 2 }
+    .gridt tbody .player { max-width: 104px } .gridt tbody th { padding-left: 14px }
+  }
+}

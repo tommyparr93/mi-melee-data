@@ -37,9 +37,11 @@ Base for the new look. Pages fill `title`, `description`, `preview_title`, `prev
     <details class="more"><summary>More</summary><div class="menu">
       {% if features.analytics_access %}<a href="{% url 'analytics' %}">Stats and records</a>{% endif %}
       {% if features.journey_access %}<a href="{% url 'journey' %}">Journey map</a>{% endif %}
+      {% if features.analytics_access %}<a href="{% url 'compare' %}">Compare two players</a>{% endif %}
       <a href="{% url 'series_list' %}">Series</a>
       <a href="{% url 'pr_eligible_players' %}">PR shortlist</a>
-      {% if features.elo_page %}<a href="{% url 'elo_leaderboard' %}">Elo list</a><a href="{% url 'how_elo_works' %}">How Elo works</a>{% endif %}
+      <a href="{% url 'pr_table' %}">PR head to head</a>
+      {% if features.elo_page %}<a href="{% url 'how_elo_works' %}">How Elo works</a>{% endif %}
     </div></details>
   </nav>
   <form class="search" id="search" action="{% url 'global_search' %}" role="search">
@@ -60,7 +62,6 @@ Base for the new look. Pages fill `title`, `description`, `preview_title`, `prev
       <a href="{% url 'tournament_form' %}">Add a tournament</a>
       <a href="{% url 'join_duplicate' %}">Merge duplicate players</a>
       <a href="{% url 'pr_season_list' %}">Power ranking seasons</a>
-      <a href="{% url 'pr_table' %}">PR head-to-head grid</a>
       <a href="{% url 'ask_tom' %}">Ask Tom</a>
       <a href="{% url 'admin:main_sitesettings_changelist' %}">Site switches</a>
       {% endif %}

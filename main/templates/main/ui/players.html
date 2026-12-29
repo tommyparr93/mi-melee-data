@@ -10,6 +10,7 @@
 <section class="card" aria-label="Players">
   <form class="tools filters" data-filters action="{{ request.path }}" hx-get="{{ request.path }}" hx-target="#list" hx-push-url="true" hx-trigger="change, submit, input delay:250ms from:#f-q" hx-sync="this:replace">
     <input class="field" type="search" name="q" id="f-q" value="{{ query }}" placeholder="Filter by name" aria-label="Filter by name" autocomplete="off">
+    <button type="button" class="btn btn-f" aria-expanded="false">Filters</button>
     <select class="field" name="region" aria-label="Where from"><option value="">Michigan</option><option value="all"{% if everyone %} selected{% endif %}>Everyone</option></select>
     <select class="field" name="char" aria-label="Character"><option value="">Any character</option>{% for c in characters %}<option value="{{ c.id }}"{% if c.id == char_id %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>
     <select class="field" name="played" aria-label="Last played"><option value="">Played any time</option>{% for key, label in played_options %}<option value="{{ key }}"{% if key == played %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>

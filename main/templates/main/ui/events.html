@@ -10,6 +10,7 @@
 <section class="card" aria-label="Events">
   <form class="tools filters" data-filters action="{{ request.path }}" hx-get="{{ request.path }}" hx-target="#list" hx-push-url="true" hx-trigger="change, submit, input delay:250ms from:#f-q" hx-sync="this:replace">
     <input class="field" type="search" name="q" id="f-q" value="{{ query }}" placeholder="Event or city" aria-label="Event or city" autocomplete="off">
+    <button type="button" class="btn btn-f" aria-expanded="false">Filters</button>
     <select class="field" name="region" aria-label="Where"><option value="">Everywhere</option><option value="mi"{% if region == 'mi' %} selected{% endif %}>In Michigan</option><option value="out"{% if region == 'out' %} selected{% endif %}>Outside Michigan</option></select>
     <select class="field" name="year" aria-label="Year"><option value="">Any year</option>{% for y in years %}<option value="{{ y }}"{% if y == year %} selected{% endif %}>{{ y }}</option>{% endfor %}</select>
     <select class="field" name="series" aria-label="Series"><option value="">All series</option>{% for s in series_options %}<option value="{{ s.slug }}"{% if s.slug == series_slug %} selected{% endif %}>{{ s.name }}</option>{% endfor %}<option value="none"{% if series_slug == 'none' %} selected{% endif %}>Not in a series</option></select>

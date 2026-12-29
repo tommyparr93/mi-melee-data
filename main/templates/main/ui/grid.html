@@ -1,0 +1,12 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}PR head to head | MI Melee Stats{% endblock %}
+{% block description %}Sets between the players on the Michigan power ranking shortlist this season.{% endblock %}
+{% block preview_title %}PR head to head{% endblock %}
+{% block preview_text %}Sets between the players on the Michigan power ranking shortlist this season.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/rankings.css' %}">{% endblock %}
+{% block content %}
+<div class="page-t"><h1>PR shortlist</h1><nav class="seg" aria-label="Shortlist pages"><a href="{% url 'pr_eligible_players' %}">Players</a><a href="{% url 'pr_table' %}" aria-current="page">Head to head</a></nav></div>
+<p class="lead-p">{% if name %}PR sets in {{ name }}. {% endif %}Read across: a player’s wins first, then losses.</p>
+{% if players %}<div class="card grid-b" tabindex="0" role="region" aria-label="Head to head table"><table class="gridt"><thead><tr><th scope="col"><span class="sr">Player</span></th>{% for p in players %}<th scope="col"><span>{{ p|show_name }}</span></th>{% endfor %}</tr></thead><tbody>{% for row in table %}<tr><th scope="row"><a class="player" href="{% url 'player_detail' row.player.id %}"><span>{{ row.player|show_name }}</span></a></th>{% for c in row.cells %}<td class="{{ c.way }}{% if c.same %} same{% endif %}"{% if c.met %} title="{{ row.player|show_name }} against {{ c.other|show_name }}"{% endif %}>{% if c.met %}{{ c.wins }}–{{ c.losses }}{% endif %}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="card empty">Nobody is on the shortlist yet.</p>{% endif %}
+{% endblock %}

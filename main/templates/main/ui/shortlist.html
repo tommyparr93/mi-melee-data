@@ -1,0 +1,13 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}PR shortlist | MI Melee Stats{% endblock %}
+{% block description %}Players the Michigan power ranking team is looking at this season.{% endblock %}
+{% block preview_title %}PR shortlist{% endblock %}
+{% block preview_text %}Players the Michigan power ranking team is looking at this season.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/player.css' %}"><link rel="stylesheet" href="{% asset 'site/rankings.css' %}">{% endblock %}
+{% block content %}
+<div class="page-t"><h1>PR shortlist</h1><nav class="seg" aria-label="Shortlist pages"><a href="{% url 'pr_eligible_players' %}" aria-current="page">Players</a><a href="{% url 'pr_table' %}">Head to head</a></nav></div>
+<p class="lead-p">Players the ranking team is looking at{% if name %} for {{ name }}{% endif %}. This is not the ranking.</p>
+<section class="card" id="short"><form class="ch" data-filters action="{{ request.path }}" hx-get="{{ request.path }}" hx-target="#short" hx-select="#short" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit"><span class="muted" role="status">{{ rows|length }} player{{ rows|length|pluralize }}</span><span class="tools"><input class="field" type="search" name="q" id="f-q" value="{{ query }}" placeholder="Filter by name" aria-label="Filter by name" autocomplete="off"><select class="field" name="ordering" id="f-order" aria-label="Order">{% for key, label in sorts %}<option value="{{ key }}"{% if key == sort %} selected{% endif %}>{{ label }}</option>{% endfor %}</select><noscript><button class="btn">Show</button></noscript></span></form>
+{% if rows %}<table class="lt short"><thead><tr><th>Player</th><th class="r">PR sets</th><th class="r">Won</th><th class="r hide-s">In Michigan</th><th class="r hide-s">Elsewhere</th><th class="r">Events</th></tr></thead><tbody>{% for r in rows %}<tr><td><a class="player" href="{% url 'player_detail' r.player.id %}{% if season %}?tab=h2h&amp;pr=1&amp;season={{ season.id }}{% endif %}">{% include 'main/ui/_char.html' with char=r.player.main_char %}<span>{{ r.name }}</span></a> <span class="hide-s">{% pr_tag r.player %}</span></td><td class="r">{{ r.record.wins }}–{{ r.record.losses }}</td><td class="r">{% if r.record.percent is not None %}{{ r.record.percent }}%{% endif %}</td><td class="r hide-s">{{ r.michigan }}</td><td class="r hide-s">{{ r.elsewhere }}</td><td class="r"><b>{{ r.record.events }}</b></td></tr>{% endfor %}</tbody></table>
+{% else %}<p class="empty">{% if query %}No players match.{% else %}Nobody is on the shortlist yet.{% endif %}</p>{% endif %}</section>
+{% endblock %}

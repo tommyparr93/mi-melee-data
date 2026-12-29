@@ -2,10 +2,10 @@
 @layer page {
   .page-t { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; margin: 8px 0 22px } .page-t .end { margin-left: auto }
   .beside { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 28px; align-items: start } .beside > .card { overflow: clip }
-  .filters { padding: 18px 20px 6px; gap: 10px } .filters .field { background: var(--bg); width: auto; flex: 1 1 150px; min-width: 0; max-width: 240px } .filters input.field { flex: 1 1 190px }
+  .filters { padding: 18px 20px 6px; gap: 10px } .filters .field { background: var(--bg); width: auto; flex: 1 1 150px; min-width: 0; max-width: 240px } .filters input.field { flex: 1 1 190px } .filters .btn-f { display: none }
   .count { display: flex; flex-wrap: wrap; gap: 2px 18px; max-width: none; margin: 0; padding: 10px 24px 12px; font-size: 15px } .count span { margin-left: auto }
 
-  .bar { position: relative } .bar:hover { background: var(--hover) } .bar[data-on] { background: var(--accent-soft) }
+  .bar { position: relative } .bar:hover { background: var(--hover) } @media (min-width: 1181px) { .bar[data-on] { background: var(--accent-soft) } }
   .bar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
   .month { padding: 22px 20px 8px; font-size: 19px } .count + .month { padding-top: 8px }
 
@@ -40,9 +40,9 @@
     .series { display: flex; flex-direction: column; align-items: stretch } .series .detail { order: -1 } .series .pics { display: block } .series .late { display: none } .series .only-s { display: grid }
   }
   @media (max-width: 700px) {
-    .filters .field { flex: 1 1 42%; max-width: none } .filters input.field { flex-basis: 100% }
-    .who { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; padding: 4px 16px 4px 8px } .who-l, .who-d, .who-h { display: none } .who.noelo { grid-template-columns: 0 minmax(0, 1fr) }
-    .ev { grid-template-columns: 56px minmax(0, 1fr); gap: 0 14px; padding: 12px 16px } .ev > .art { grid-row: 1 / 3 } .ev-n .name { white-space: normal; overflow-wrap: anywhere; padding-block: 2px; margin-block: 0 } .ev-w { text-align: left; font-size: 15px } .ev-w > span { justify-content: flex-start } .ev-w > span, .ev-w small { display: inline-flex } .ev-w:empty { display: none }
+    .filters .field { flex: 1 1 42%; max-width: none } .filters .btn-f { display: inline-flex } .filters input.field { flex: 1 1 150px } .filters.shut > :is(select, .check) { display: none }
+    .who { grid-template-columns: 30px minmax(0, 1fr) auto; gap: 10px; padding: 4px 16px 4px 8px } .who-l, .who-d, .who-h { display: none } .who.noelo { grid-template-columns: 0 minmax(0, 1fr) } .who-n { flex-wrap: wrap; gap: 0 8px } .who-n .name { max-width: calc(100% - 32px) } .who-n .prtag, .who-n small { margin-left: 0 }
+    .ev { grid-template-columns: 56px minmax(0, 1fr); gap: 0 14px; padding: 12px 16px } .ev > .art { grid-row: 1 / 3 } .ev-n .name { white-space: normal; overflow-wrap: anywhere; padding-block: 2px; margin-block: 0 } .ev-w { text-align: left; font-size: 15px } .ev-w > span { justify-content: flex-start } .ev-w:not(:empty) { display: flex; align-items: center; gap: 5px } .ev-w small { font-size: inherit } .ev-w:empty { display: none }
     .bars { gap: 6px; height: 200px; padding: 18px 14px } .bars.many { gap: 1px }
   }
 }
