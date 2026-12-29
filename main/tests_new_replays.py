@@ -1,4 +1,5 @@
 """Tests for replays on the new look, and for one person's upload never touching another's."""
+import io
 import os
 import shutil
 import tempfile
@@ -7,11 +8,11 @@ from unittest import mock
 from django.contrib.auth import get_user_model
 from django.contrib.auth.models import Permission
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import Client, TestCase
 from django.urls import reverse
 
 from main import tests as old, views_replays_new
-from main.models import Game, Player, ReplayGame, ReplaySet, ReplayUpload, Set, SiteSettings, Tournament
+from main.models import Game, Player, PlayerTagAlias, ReplayGame, ReplaySet, ReplayUpload, Set, SiteSettings, Tournament
 from main.replays import review, storage
 from main.replays.ingest import SKIPPED_THEIRS, ingest_archive
 
@@ -371,3 +372,316 @@ class PlayerTabTests(NewReplayPages):
         self.assertTemplateNotUsed(more, 'main/ui/replays_player_tab.html')
         self._level(elo_page='off')
         self.assertNotContains(self.tab(), 'Elo')
+
+
+class UploadPages(TestCase):
+    """The upload pages on the new look, with a real (tiny) zip read by the real ingest."""
+    MAIN = 'Melee Singles WSF - Keaton (Marth) vs Walrus (Sheik)'
+    SIDE = 'AM Bracket LR1 - Keaton (Marth) vs Stranger (Sheik)'
+    AJAX = {'HTTP_X_REQUESTED_WITH': 'replays-upload'}
+
+    def setUp(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        self.root = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, self.root, True)
+        override = self.settings(REPLAY_ROOT=self.root)
+        override.enable()
+        self.addCleanup(override.disable)
+        patch = mock.patch('main.replays.ingest.analyze_paths', side_effect=old._fake_analyze)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.switches = SiteSettings(replay_upload=True, replays_public='public', new_look='public', elo_page='public')
+        self.switches.save()
+        self.to, self.other = organizer('organizer'), organizer('other')
+        self.boss = get_user_model().objects.create_user('boss', password='x', is_staff=True)
+        self.plain = get_user_model().objects.create_user('plain', password='x')
+        self.keaton, self.walrus = Player.objects.create(name='Keaton'), Player.objects.create(name='Walrus')
+        self.event = old.make_tournament(600, name='Gotta Gacha')
+        self.site_set = Set.objects.create(id=9001, player1=self.keaton, player2=self.walrus, player1_score=2, player2_score=0,
+                                           winner_id=self.keaton.id, tournament=self.event, location='Winners Semi-Final')
+        self.client.force_login(self.to)
+
+    def zip(self, *sets):
+        return old._zip_bytes([(f'{title}.zip', old._set_zip(games)) for title, games in sets])
+
+    def games(self, second='Walrus', winner=1, start=0, count=2):
+        return [(f'{n} - Keaton (Marth), {second} (Sheik) - Battlefield.slp',
+                 {'players': [(1, 9, 'Keaton'), (2, 19, second)], 'winner': winner, 'n': start + n}) for n in range(1, count + 1)]
+
+    def sent(self, *sets, user=None):
+        """An upload that has been read."""
+        path = os.path.join(self.root, 'x.zip')
+        with open(path, 'wb') as f:
+            f.write(self.zip(*sets))
+        upload = ReplayUpload.objects.create(tournament=self.event, uploaded_by=user or self.to, status='processing', original_name='x.zip')
+        res = ingest_archive(path, self.event, upload=upload)
+        ReplayUpload.objects.filter(pk=upload.pk).update(status='review', set_count=res.sets, game_count=res.games, matched_count=res.matched)
+        upload.refresh_from_db()
+        return upload
+
+    def both(self):
+        return self.sent((self.MAIN, self.games()), (self.SIDE, self.games('Stranger', start=10)))
+
+    def post_file(self, data, name='export.zip', event=600, **kw):
+        f = io.BytesIO(data)
+        f.name = name
+        with mock.patch('main.replays.jobs.start_background_ingest') as self.job, self.captureOnCommitCallbacks(execute=True):
+            return self.client.post(reverse('replay_upload'), {'tournament': event, 'archive': f}, **kw)
+
+    def detail(self, upload, status=200):
+        response = self.client.get(reverse('replay_upload_detail', args=[upload.pk]))
+        self.assertEqual(response.status_code, status)
+        return response
+
+
+class UploadFormTests(UploadPages):
+    def test_who_gets_in(self):
+        urls = [reverse('replay_upload'), reverse('replay_upload_list'), reverse('replay_upload_detail', args=[1])]
+        for user, status in ((None, 302), (self.plain, 403), (self.to, 200), (self.boss, 200)):
+            self.client.logout()
+            if user:
+                self.client.force_login(user)
+            for url in urls[:2]:
+                self.assertEqual(self.client.get(url).status_code, status, (url, user))
+        self.client.force_login(self.plain)
+        for url in urls:
+            self.assertContains(self.client.get(url), 'Adding replays is for organizers', status_code=403)
+        self.switches.replay_upload = False
+        self.switches.save()
+        self.client.force_login(self.boss)
+        for url in urls:
+            self.assertEqual(self.client.get(url).status_code, 404, url)
+
+    def test_pick_an_event(self):
+        response = self.client.get(reverse('replay_upload'))
+        self.assertTemplateUsed(response, 'main/ui/replays_upload.html')
+        self.assertContains(response, 'Gotta Gacha')
+        search = reverse('replay_upload_tournament_search')
+        for q, found in (('gacha', True), ('600', True), (str(self.event.date)[:7], True), (str(self.event.date), True), ('2026-13-99', False), ('zzz', False), ('9' * 30, False)):
+            response = self.client.get(search, {'q': q}, HTTP_HX_REQUEST='true')
+            (self.assertContains if found else self.assertNotContains)(response, 'Gotta Gacha')
+        self.assertContains(response, 'No event matches that')
+        self.assertRedirects(self.client.get(search, {'q': 'gacha'}), reverse('replay_upload') + '?q=gacha')
+        self.assertContains(self.client.get(reverse('replay_upload') + '?event=600'), 'Drop your replays here')
+        for bad in ('x', '7', '-1'):
+            self.assertContains(self.client.get(reverse('replay_upload') + f'?event={bad}'), 'Which event are they from?')
+
+    def test_send_with_and_without_the_script(self):
+        data = self.zip((self.MAIN, self.games()))
+        response = self.post_file(data, **self.AJAX)
+        upload = ReplayUpload.objects.get()
+        self.assertEqual(response.json(), {'url': reverse('replay_upload_detail', args=[upload.pk])})
+        self.job.assert_called_once_with(upload.pk)
+        self.assertEqual((upload.uploaded_by, upload.tournament, upload.original_name, upload.status), (self.to, self.event, 'export.zip', 'pending'))
+        with open(storage.abspath(upload.archive_path), 'rb') as f:
+            self.assertEqual(f.read(), data)
+        self.assertRedirects(self.post_file(data), reverse('replay_upload_detail', args=[ReplayUpload.objects.latest('id').pk]))
+
+    def test_refusals_leave_nothing_behind(self):
+        good = self.zip((self.MAIN, self.games()))
+        for data, event, limit, status, words in ((b'hello', 600, 5, 400, 'isn’t a zip'), (good, 7, 5, 400, 'Pick the event'), (good, 'x', 5, 400, 'Pick the event'),
+                                                  (b'x' * 3 * 1024 * 1024, 600, 1, 413, 'bigger than 1 MB')):
+            with self.settings(REPLAY_MAX_UPLOAD_MB=limit):
+                response = self.post_file(data, event=event, **self.AJAX)
+                self.assertEqual(response.status_code, status)
+                self.assertIn(words, response.json()['error'])
+                self.assertContains(self.post_file(data, event=event), words, status_code=status)
+        self.assertContains(self.client.post(reverse('replay_upload'), {'tournament': 600}), 'Choose a .zip file', status_code=400)
+        self.assertEqual((ReplayUpload.objects.count(), os.listdir(storage.uploads_dir())), (0, []))
+
+    def test_the_script_is_told_about_logins(self):
+        self.client.logout()
+        response = self.post_file(b'x', **self.AJAX)
+        self.assertEqual((response.status_code, response.json()['error']), (401, 'You were logged out.'))
+        self.client.force_login(self.plain)
+        self.assertEqual(self.post_file(b'x', **self.AJAX).status_code, 403)
+        self.assertFalse(os.path.exists(os.path.join(self.root, 'uploads')) and os.listdir(storage.uploads_dir()))
+
+    def test_a_forged_form_is_refused_and_its_file_removed(self):
+        strict = Client(enforce_csrf_checks=True)
+        strict.force_login(self.to)
+        f = io.BytesIO(self.zip((self.MAIN, self.games())))
+        f.name = 'x.zip'
+        self.assertEqual(strict.post(reverse('replay_upload'), {'tournament': 600, 'archive': f}).status_code, 403)
+        self.assertEqual((ReplayUpload.objects.count(), os.listdir(storage.uploads_dir())), (0, []))
+
+    def test_list_shows_your_own(self):
+        mine, theirs = self.both(), ReplayUpload.objects.create(tournament=self.event, uploaded_by=self.other, original_name='theirs.zip', status='failed')
+        response = self.client.get(reverse('replay_upload_list'))
+        self.assertContains(response, reverse('replay_upload_detail', args=[mine.pk]))
+        self.assertContains(response, '2 sets, 4 games')
+        self.assertNotContains(response, 'theirs.zip')
+        self.client.force_login(self.boss)
+        response = self.client.get(reverse('replay_upload_list'))
+        self.assertContains(response, 'theirs.zip')
+        self.assertContains(response, 'organizer')
+        ReplayUpload.objects.bulk_create([ReplayUpload(original_name=f'{n}.zip') for n in range(20)])
+        self.assertContains(self.client.get(reverse('replay_upload_list')), 'Show more')
+        more = self.client.get(reverse('replay_upload_list') + '?page=2', HTTP_HX_REQUEST='true', HTTP_HX_TARGET='more')
+        self.assertEqual(len(more.context['rows']), 2)
+        self.assertTemplateNotUsed(more, 'main/ui/replays_uploads.html')
+
+    def test_old_look_still_answers(self):
+        upload = self.both()
+        self.switches.new_look = 'off'
+        self.switches.save()
+        for name, args, template in (('replay_upload', [], 'upload'), ('replay_upload_list', [], 'list'), ('replay_upload_detail', [upload.pk], 'detail')):
+            self.assertTemplateUsed(self.client.get(reverse(name, args=args)), f'main/replay_upload/{template}.html')
+        self.assertEqual(self.client.get(reverse('replay_upload_players', args=[upload.pk]) + '?q=k').status_code, 404)
+        self.assertEqual(self.client.post(reverse('replay_upload_name', args=[upload.pk]), {'tag': 'Stranger', 'player': self.walrus.id}).status_code, 404)
+
+
+class UploadReviewTests(UploadPages):
+    def test_progress(self):
+        upload = ReplayUpload.objects.create(tournament=self.event, uploaded_by=self.to, log='Uploaded x.zip.\n')
+        self.assertContains(self.detail(upload), 'Waiting to start')
+        log = 'Uploaded x.zip.\nReading x for Gotta Gacha (600)\nAbout 8 sets to read\nRead set 1: a (2 games)\nRead set 2: b (3 games)\n'
+        ReplayUpload.objects.filter(pk=upload.pk).update(status='processing', log=log)
+        response = self.detail(upload)
+        self.assertContains(response, '25%')
+        self.assertContains(response, '2 of 8 sets')
+        self.assertContains(response, 'You can close this page now')
+        url = reverse('replay_upload_status', args=[upload.pk])
+        self.assertTemplateUsed(self.client.get(url), 'main/ui/_replays_upload_busy.html')
+        ReplayUpload.objects.filter(pk=upload.pk).update(log=log + '30 games in 8 sets read in 9s\n')
+        self.assertContains(self.client.get(url), 'Matching players')
+        ReplayUpload.objects.filter(pk=upload.pk).update(status='review')
+        self.assertEqual(self.client.get(url)['HX-Refresh'], 'true')
+
+    def test_yours_only(self):
+        upload = self.both()
+        rs = upload.replay_sets.first()
+        self.client.force_login(self.other)
+        self.detail(upload, 404)
+        for name, args, data in (('replay_upload_status', [], None), ('replay_upload_players', [], None), ('replay_upload_name', [], {'tag': 'Stranger', 'player': self.walrus.id}),
+                                 ('replay_upload_publish', [], {}), ('replay_upload_unpublish', [], {}), ('replay_upload_retry', [], {}),
+                                 ('replay_set_match', [rs.pk], {'match': 'side'}), ('replay_set_publish', [rs.pk], {'publish': '1'}), ('replay_game_swap', [rs.games.first().pk], {})):
+            url = reverse(name, args=[upload.pk, *args])
+            response = self.client.get(url) if data is None else self.client.post(url, data)
+            self.assertEqual(response.status_code, 404, name)
+            if data is not None:
+                self.assertEqual(self.client.get(url).status_code, 405, name)
+        self.assertFalse(upload.replay_sets.filter(is_published=True).exists())
+        self.client.force_login(self.boss)
+        self.detail(upload)
+
+    def test_publish_and_hide(self):
+        upload = self.both()
+        response = self.detail(upload)
+        self.assertContains(response, '2 sets ready, 1 thing to check')       # Stranger is nobody yet
+        self.assertContains(response, 'Publish 2 sets')
+        self.client.post(reverse('replay_upload_publish', args=[upload.pk]))
+        self.assertEqual(upload.replay_sets.filter(is_published=True).count(), 2)
+        self.assertContains(self.detail(upload), '2 sets are live')
+        rs = upload.replay_sets.get(set=self.site_set)
+        response = self.client.post(reverse('replay_set_publish', args=[upload.pk, rs.pk]), {'publish': '0'})
+        self.assertTrue(response.url.endswith(f'#rs-{rs.pk}'))
+        self.assertEqual(upload.replay_sets.filter(is_published=True).count(), 1)
+        self.client.post(reverse('replay_upload_unpublish', args=[upload.pk]))
+        self.assertFalse(upload.replay_sets.filter(is_published=True).exists())
+        self.assertNotContains(self.detail(upload), 'Hide them all')
+
+    def test_what_needs_a_look(self):
+        upload = self.sent((self.MAIN, self.games(winner=2)))       # the site says 2-0 the other way
+        response = self.detail(upload)
+        self.assertEqual([r['trouble'] for r in response.context['look']], ['score'])
+        self.assertContains(response, 'start.gg says 2–0')
+        self.assertNotContains(response, 'class="pub"')
+        rs = upload.replay_sets.get()
+        self.client.post(reverse('replay_set_publish', args=[upload.pk, rs.pk]), {'publish': '1'})
+        self.assertEqual(self.detail(upload).context['look'], [])
+        self.client.post(reverse('replay_set_match', args=[upload.pk, rs.pk]), {'match': 'ignore'})
+        rs.refresh_from_db()
+        self.assertEqual((rs.match_status, rs.is_published, rs.set), ('unmatched', False, None))
+        response = self.detail(upload)
+        self.assertEqual([r['trouble'] for r in response.context['look']], ['unmatched'])
+        self.assertContains(response, f'<option value="{self.site_set.id}">')
+        self.client.post(reverse('replay_set_match', args=[upload.pk, rs.pk]), {'match': self.site_set.id})
+        rs.refresh_from_db()
+        self.assertEqual((rs.set, rs.match_status), (self.site_set, 'manual'))
+        before = (rs.p1_score, rs.p2_score)
+        for game in rs.games.all():
+            self.client.post(reverse('replay_game_swap', args=[upload.pk, game.pk]))
+        rs.refresh_from_db()
+        self.assertEqual((rs.p1_score, rs.p2_score), before[::-1])
+
+    def test_a_refused_change_says_why(self):
+        upload = self.both()
+        side = upload.replay_sets.get(set=None)
+        url = reverse('replay_set_match', args=[upload.pk, side.pk])
+        self.assertContains(self.client.post(url, {'match': self.site_set.id}, follow=True), 'That set already has replays')
+        self.assertContains(self.client.post(url, {'match': ''}, follow=True), 'Pick a set first')
+        self.assertContains(self.client.post(reverse('replay_upload_retry', args=[upload.pk]), follow=True), 'Only a failed upload')
+        side.refresh_from_db()
+        self.assertEqual(side.match_status, 'side')
+
+    def test_failed_and_retry(self):
+        upload = ReplayUpload.objects.create(tournament=self.event, uploaded_by=self.to, status='failed', archive_path='uploads/x.zip', log='FAILED: x\n')
+        self.assertContains(self.detail(upload), 'Try again')
+        with mock.patch('main.replays.jobs.start_background_ingest') as job:
+            self.client.post(reverse('replay_upload_retry', args=[upload.pk]))
+        job.assert_called_once_with(upload.pk)
+        self.assertContains(self.detail(upload), 'Waiting to start')
+        ReplayUpload.objects.filter(pk=upload.pk).update(status='failed', archive_path='')
+        self.assertNotContains(self.detail(upload), 'Try again')
+
+    def test_someone_elses_games_are_named(self):
+        self.both()
+        response = self.detail(self.sent((self.MAIN, self.games()), user=self.other), 404)
+        self.client.force_login(self.other)
+        response = self.detail(ReplayUpload.objects.latest('id'))
+        self.assertContains(response, 'Nothing new in this file')
+        self.assertContains(response, '2 games left out')
+        self.assertContains(response, self.MAIN)
+
+    def test_elo_off_never_mentions_it(self):
+        self.switches.elo_page = 'off'
+        self.switches.save()
+        upload = self.both()
+        for url in (reverse('replay_upload'), reverse('replay_upload') + '?event=600', reverse('replay_upload_list'), reverse('replay_upload_detail', args=[upload.pk]),
+                    reverse('replay_upload_players', args=[upload.pk]) + '?q=k'):
+            self.assertNotContains(self.client.get(url), 'Elo', msg_prefix=url)
+
+
+class LinkNameTests(UploadPages):
+    def link(self, upload, tag, player=None):
+        return self.client.post(reverse('replay_upload_name', args=[upload.pk]), {'tag': tag, 'player': player.id if player else ''}, follow=True)
+
+    def test_link_and_unlink(self):
+        upload, elsewhere = self.both(), self.sent((self.SIDE.replace('LR1', 'LR2'), self.games('Stranger', start=50)), user=self.other)
+        side = upload.replay_sets.get(set=None)
+        self.assertEqual([(n['tag'], n['player'], n['sets'], n['against']) for n in self.detail(upload).context['names']], [('Stranger', None, 1, ['Keaton'])])
+        self.assertContains(self.link(upload, 'Stranger', self.walrus), 'Stranger is now linked to Walrus.')
+        side.refresh_from_db()
+        self.assertEqual((side.player1, side.player2, side.p1_score, side.match_status), (self.keaton, self.walrus, 2, 'side'))
+        self.assertEqual(set(side.games.first().players.values_list('port', 'player')), {(1, self.keaton.id), (2, self.walrus.id)})
+        self.assertIsNone(elsewhere.replay_sets.get().player2)                       # another person's upload never changes
+        self.assertFalse(PlayerTagAlias.objects.filter(player=self.walrus).exists())     # and nothing is learned
+        self.assertEqual(self.detail(upload).context['open_names'], 0)
+        self.link(upload, 'Stranger')
+        side.refresh_from_db()
+        self.assertIsNone(side.player2)
+
+    def test_refusals(self):
+        upload = self.both()
+        side = upload.replay_sets.get(set=None)
+        self.assertContains(self.link(upload, 'Stranger', self.keaton), 'already the other player')
+        self.assertContains(self.link(upload, 'Nobody', self.walrus), 'isn’t in this upload')
+        self.link(upload, 'Walrus', self.keaton)                                     # a set in our results keeps its players
+        self.assertEqual(self.client.post(reverse('replay_upload_name', args=[upload.pk]), {'tag': 'Stranger', 'player': 99999}).status_code, 404)
+        side.refresh_from_db()
+        self.assertIsNone(side.player2)
+        self.assertEqual(upload.replay_sets.get(set=self.site_set).player2, self.walrus)
+        ReplayUpload.objects.filter(pk=upload.pk).update(status='processing')
+        self.link(upload, 'Stranger', self.walrus)
+        side.refresh_from_db()
+        self.assertIsNone(side.player2)
+
+    def test_finding_players(self):
+        upload = self.both()
+        Player.objects.create(name='Walter')
+        url = reverse('replay_upload_players', args=[upload.pk])
+        self.assertEqual([p.name for p in self.client.get(url, {'q': 'wal'}).context['players']], ['Walrus', 'Walter'])
+        self.assertContains(self.client.get(url, {'q': 'zzz'}), 'No player by that name')
+        self.assertNotContains(self.client.get(url), 'No player')

@@ -1,0 +1,35 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}{% if busy %}Reading replays{% elif failed %}Upload stopped{% else %}Replays{% endif %}{% if event %}, {{ event.name }}{% endif %} | MI Melee Stats{% endblock %}
+{% block description %}Add Melee replays from an event.{% endblock %}{% block preview_text %}Add Melee replays from an event.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/replays-upload.css' %}"><script src="{% asset 'site/replays-upload.js' %}" defer></script>{% endblock %}
+{% block content %}
+<header class="uh"><h1>Add replays</h1><span class="uh-b"><a class="btn" href="{% url 'replay_upload_list' %}">{% if user.is_staff %}All uploads{% else %}Your uploads{% endif %}</a>{% if not busy %}<a class="btn" href="{% url 'replay_upload' %}">Add more</a>{% endif %}</span></header>
+{% if busy %}{% include 'main/ui/_replays_upload_busy.html' %}{% else %}
+<div class="work">{% include 'main/ui/_replays_upload_way.html' %}
+<section class="card big">
+{% if failed %}<h2>These replays couldn’t be read</h2><p class="sub">{{ upload.original_name }}</p>
+<div class="acts">{% if upload.archive_path %}<form method="post" action="{% url 'replay_upload_retry' upload.id %}">{% csrf_token %}<button class="btn btn-main">Try again</button></form>{% endif %}<a class="btn" href="{% url 'replay_upload' %}{% if event %}?event={{ event.id }}{% endif %}">Send another file</a></div>
+{% elif not rows %}<h2>{% if skipped %}Nothing new in this file{% else %}No replays in this file{% endif %}</h2><p class="sub">{{ upload.original_name }}</p><div class="acts"><a class="btn btn-main" href="{% url 'replay_upload' %}{% if event %}?event={{ event.id }}{% endif %}">Send another file</a></div>
+{% elif upload.status == 'published' and counts.published %}<h2>{{ counts.published }} set{{ counts.published|pluralize }} {{ counts.published|pluralize:"is,are" }} live</h2>
+<div class="acts">{% if features.replays_public %}<a class="btn btn-main" href="{% url 'replay_browser' %}{% if event %}?tournament={{ event.id }}{% endif %}">See the replays</a>{% endif %}{% if event %}<a class="btn" href="{% url 'tournament_details' event.id %}">Open the event</a>{% endif %}</div>
+{% else %}<h2>{% if todo %}{{ ready }} set{{ ready|pluralize }} ready, {{ todo }} thing{{ todo|pluralize }} to check{% else %}Everything is ready{% endif %}</h2>{% endif %}
+
+{% if skipped %}<div class="tell"><i>i</i><div><b>{{ skipped_games }} game{{ skipped_games|pluralize }} left out</b><p>Someone else already added {{ skipped_games|pluralize:"it,them" }}. Ask the site’s staff if {{ skipped_games|pluralize:"it is,they are" }} at the wrong event.</p><details class="help"><summary>Which ones</summary><ul>{% for title, n in skipped %}<li>{{ title }}, {{ n }} game{{ n|pluralize }}</li>{% endfor %}</ul></details></div></div>{% endif %}
+
+{% if look %}<section class="sec"><h3>Have a look at these</h3>{% for row in look %}{% include 'main/ui/_replays_upload_set.html' %}{% endfor %}</section>{% endif %}
+
+{% if names %}<section class="sec" id="names">{% if open_names %}<h3>Who are these players?</h3>
+{% for n in names %}{% if not n.player %}<div class="nm-r"><div><div class="who">{% include 'main/ui/_replays_chars.html' with chars=n.icons %}<span>{{ n.tag }}</span></div><p>{{ n.sets }} set{{ n.sets|pluralize }}, against {{ n.against|slice:":3"|join:", " }}{% if n.against|length > 3 %} and others{% endif %}</p></div>
+<form class="fix" method="post" action="{% url 'replay_upload_name' upload.id %}">{% csrf_token %}<button disabled hidden></button><input type="hidden" name="tag" value="{{ n.tag }}"><input class="field" type="search" name="q" autocomplete="off" placeholder="Find the player" aria-label="Find the player for {{ n.tag }}" hx-get="{% url 'replay_upload_players' upload.id %}" hx-trigger="input changed delay:200ms, search" hx-target="next .hits" hx-params="q" hx-sync="this:replace"><div class="hits"></div></form></div>{% endif %}{% endfor %}{% endif %}
+{% if names|length > open_names %}<details class="pile"><summary><span><b>Names linked to a player</b></span></summary>{% for n in names %}{% if n.player %}<div class="nm-r ok"><span><b>{{ n.tag }}</b> is <a href="{% url 'player_detail' n.player.id %}">{{ n.player|show_name }}</a> <small>{{ n.sets }} set{{ n.sets|pluralize }}</small></span><form method="post" action="{% url 'replay_upload_name' upload.id %}">{% csrf_token %}<input type="hidden" name="tag" value="{{ n.tag }}"><button class="btn" aria-label="Unlink {{ n.tag }}">Unlink</button></form></div>{% endif %}{% endfor %}</details>{% endif %}</section>{% endif %}
+
+{% if piles %}<section class="sec">{% if look or open_names %}<h3>Ready</h3>{% endif %}{% for title, kind, sets in piles %}<details class="pile"><summary><span><b>{{ sets|length }} set{{ sets|length|pluralize }} in {% if kind == 'main' %}the main bracket{% else %}side brackets{% endif %}</b>{% if kind == 'main' and free_sets %}<small>{{ free_sets|length }} of the event’s {{ site_total }} sets {{ free_sets|length|pluralize:"has,have" }} no replay</small>{% endif %}</span></summary>{% for row in sets %}{% include 'main/ui/_replays_upload_set.html' %}{% endfor %}</details>{% endfor %}</section>{% endif %}
+
+<details class="help log"{% if failed %} open{% endif %}><summary>Processing log</summary><pre tabindex="0">{{ upload.log }}</pre></details>
+{% if counts.published %}<details class="ask"><summary class="btn">Hide them all</summary><form method="post" action="{% url 'replay_upload_unpublish' upload.id %}">{% csrf_token %}<p><b>Hide {{ counts.published }} set{{ counts.published|pluralize }}?</b> Nobody can watch {{ counts.published|pluralize:"it,them" }} until you publish again.</p><button class="btn btn-bad">Yes, hide {{ counts.published|pluralize:"it,them all" }}</button></form></details>{% endif %}
+
+{% if ready and not failed %}<form class="pub" method="post" action="{% url 'replay_upload_publish' upload.id %}">{% csrf_token %}<p>{% if todo %}You can fix the rest later.{% else %}Nobody sees these until you publish.{% endif %}</p><button class="btn btn-main">Publish {{ ready }} set{{ ready|pluralize }}</button></form>{% endif %}
+</section></div>
+{% if rows %}<template id="free"><optgroup label="Sets without a replay">{% for s in free_sets %}<option value="{{ s.id }}">{{ s.location }}: {{ s.player1|show_name }} {{ s.player1_score }}–{{ s.player2_score }} {{ s.player2|show_name }}</option>{% endfor %}</optgroup></template>{% endif %}
+{% endif %}
+{% endblock %}

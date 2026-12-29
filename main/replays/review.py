@@ -230,3 +230,30 @@ def sync_game_rows(rs):
         numbers.add(g.game_number)
     # Replay-sourced rows left over from an earlier, longer version of this set.
     Game.objects.filter(set_id=site.id, source='replay').exclude(game_number__in=numbers).delete()
+
+
+# --- names of side-bracket players (new look) --------------------------------------------
+
+def link_name(upload, tag, player):
+    """Say who a typed name is, in every set of this upload that isn't in our results. `player` None
+    takes the link away. Only touches this upload: no alias is learned, so other uploads never change.
+    Returns how many sets changed; raises ValueError when the player would face themselves."""
+    wanted, changed = norm(tag), []
+    if not wanted:
+        return 0
+    for rs in upload.replay_sets.filter(set__isnull=True).select_related('player1', 'player2'):
+        one, two = norm(rs.p1_tag) == wanted, norm(rs.p2_tag) == wanted
+        if one == two:      # neither, or a set of two people with the same name: can't tell who is meant
+            continue
+        if player is not None and (rs.player2_id if one else rs.player1_id) == player.pk:
+            raise ValueError(f'{player.name} is already the other player in one of these sets.')
+        if one:
+            rs.player1 = player
+        else:
+            rs.player2 = player
+        changed.append(rs)
+    with transaction.atomic():
+        for rs in changed:
+            rs.save(update_fields=['player1', 'player2'])
+            remap_set(rs)
+    return len(changed)

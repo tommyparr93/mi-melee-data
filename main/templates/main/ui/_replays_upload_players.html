@@ -1,0 +1,1 @@
+{% load ui %}{% for p in players %}<button name="player" value="{{ p.id }}">{% include 'main/ui/_char.html' with char=p.main_char %}<span>{{ p|show_name }}</span><small>{% if p.here %}Played here{% elif p.region_code %}{{ p.region_code.name }}{% endif %}</small></button>{% empty %}{% if q %}<p class="muted">No player by that name.</p>{% endif %}{% endfor %}

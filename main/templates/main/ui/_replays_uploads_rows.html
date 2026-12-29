@@ -1,0 +1,6 @@
+{% load ui %}{% for r in rows %}{% with u=r.upload %}<div class="up bar">{% if u.tournament %}{% event_art u.tournament 'art-s' %}{% else %}<span class="art art-none art-s" aria-hidden="true"></span>{% endif %}
+<span class="up-n"><a class="name" href="{% url 'replay_upload_detail' u.id %}">{{ u.tournament.name|default:"No event" }}</a><small>{{ u.original_name }}</small></span>
+<span class="up-d">{{ u.created_at|date:"M j, Y" }}{% if staff %}<small>{% if u.uploaded_by %}{{ u.uploaded_by.get_username }}{% else %}Command line{% endif %}</small>{% endif %}</span>
+<span class="up-c">{% if u.set_count %}{{ u.set_count }} set{{ u.set_count|pluralize }}, {{ u.game_count }} game{{ u.game_count|pluralize }}<small>{{ u.matched_count }} matched to the bracket</small>{% endif %}</span>
+<span class="up-s"><span class="prtag {{ r.kind|default:'old' }}">{{ r.word }}</span></span><a class="hit" href="{% url 'replay_upload_detail' u.id %}" tabindex="-1" aria-hidden="true"></a></div>{% endwith %}{% empty %}<div class="empty"><h2>No uploads yet</h2></div>{% endfor %}
+{% if page.has_next %}<a class="showall" id="more" href="?page={{ page.next_page_number }}" hx-get="{{ request.path }}?page={{ page.next_page_number }}" hx-target="#more" hx-swap="outerHTML">Show more</a>{% endif %}

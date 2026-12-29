@@ -4,19 +4,31 @@ The old pages are views_replays.py and views_replay_upload.py. Files, downloads,
 daily limits and permission checks still live there; this file only draws them the new way. The
 same switches decide who sees what (`replays_public`, `replay_downloads`, `replay_upload`).
 """
+import os
 import re
+import zipfile
+from datetime import timedelta
+from functools import wraps
 from urllib.parse import urlencode
 
+from django.conf import settings
+from django.contrib import messages
+from django.contrib.auth.views import redirect_to_login
 from django.core.paginator import Paginator
+from django.db import transaction
 from django.db.models import (Case, Count, Exists, F, FloatField, IntegerField, OuterRef, Q, Sum, Value, When)
+from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.cache import patch_vary_headers
-from django.views.decorators.http import require_GET
+from django.views.decorators.csrf import csrf_exempt, csrf_protect
+from django.views.decorators.http import require_GET, require_POST
 
-from . import views_replays as old
-from .models import MICHIGAN_REGION_CODE, Player, ReplayGame, ReplayPlayerGame, ReplaySet, Tournament
+from . import views_replay_upload as uploads, views_replays as old
+from .models import MICHIGAN_REGION_CODE, Player, ReplayGame, ReplayPlayerGame, ReplaySet, ReplayUpload, Set, Tournament
 from .query_params import safe_date
+from .replays import checking, jobs, review, storage
 from .replays.constants import LEGAL_STAGES, character_name, stage_name
 from .site_settings import can_upload_replays, feature_enabled, feature_required
 from .templatetags.ui import show_name
@@ -426,3 +438,254 @@ def player_tab(request, pk):
         response['HX-Push-Url'] = here
     patch_vary_headers(response, ['HX-Request', 'HX-Target'])
     return response
+
+
+# --- Uploads: the form, the list, one upload ----------------------------------------------------
+# Files are received by the old page's handler, and every change (match, swap, publish, retry ...) is
+# made by the old page's view; here they only get the new pages around them.
+
+def for_uploaders(view):
+    """Same rule as views_replay_upload.uploader_required, with a page that says why."""
+    @feature_required('replay_upload')
+    @wraps(view)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            if _by_script(request):
+                return JsonResponse({'error': 'You were logged out.', 'login': f"{settings.LOGIN_URL}?{urlencode({'next': reverse('replay_upload')})}"}, status=401)
+            return redirect_to_login(request.get_full_path())
+        if not can_upload_replays(request.user):
+            if _by_script(request):
+                return JsonResponse({'error': 'Your account can’t add replays.'}, status=403)
+            return render(request, 'main/ui/replays_organizers.html', status=403)
+        return view(request, *args, **kwargs)
+    return wrapper
+
+
+def _by_script(request):
+    return request.headers.get('X-Requested-With') == 'replays-upload'
+
+
+def _steps(at, notes=(), bad=False):
+    """The four steps beside an upload. `at` is the open one (0-3; 4 when all are done)."""
+    titles = ('Upload', 'Read games', 'Match players', 'Check and publish')
+    notes = [*notes, '', '', '', ''][:4]
+    return [{'n': i + 1, 'title': title, 'note': notes[i], 'state': 'done' if i < at else 'now bad' if i == at and bad else 'now' if i == at else ''}
+            for i, title in enumerate(titles)]
+
+
+def _pickable(request):
+    """Events to pick from, newest first: `q` is a name, city, id or (part of a) date; `series` a series' address."""
+    q, slug = (request.GET.get('q') or '').strip()[:60], (request.GET.get('series') or '').strip()[:100]
+    found = uploads.tournaments_for_uploader(request.user).filter(date__isnull=False).order_by('-date', '-id')
+    if q:
+        wanted = Q(name__icontains=q) | Q(city__icontains=q)
+        if q.isdecimal() and len(q) < 10:
+            wanted |= Q(id=int(q))
+        if re.fullmatch(r'\d{4}(-\d{0,2}(-\d{0,2})?)?', q):
+            wanted |= Q(date__startswith=q)
+        found = found.filter(wanted)
+    else:
+        found = found.filter(date__lte=timezone.localdate() + timedelta(days=1))
+        if slug:
+            found = found.filter(series__slug=slug)
+    page = Paginator(found.select_related('series').annotate(replay_count=Count('replay_sets')), 8).get_page(request.GET.get('page'))
+    return {'page': page, 'q': q, 'series_slug': '' if q else slug, 'page_query': urlencode({k: v for k, v in {'q': q, 'series': '' if q else slug}.items() if v})}
+
+
+@for_uploaders
+def upload_events(request):
+    """The list of events under the search box."""
+    if not request.headers.get('HX-Request'):
+        return redirect(f"{reverse('replay_upload')}?{request.GET.urlencode()}")
+    return render(request, 'main/ui/_replays_upload_events.html', _pickable(request))
+
+
+@csrf_exempt        # checked in _receive, once the file handler is in place
+@for_uploaders
+def upload(request):
+    """GET: pick an event, then the form. POST: take the zip, then hand over to the background job."""
+    if request.method == 'POST':
+        try:
+            length = int(request.META.get('CONTENT_LENGTH') or 0)
+        except ValueError:
+            length = 0
+        if length > uploads.max_upload_bytes() + 1024 * 1024:
+            return _refuse(request, _too_big(), status=413)
+        handler = uploads.ReplayArchiveUploadHandler(request)
+        request.upload_handlers = [handler]
+        response = _receive(request, handler)
+        if response.status_code == 403 and getattr(handler, 'relpath', None):       # CSRF failure after the body was read
+            uploads._remove_upload_file(handler.relpath)
+        return response
+    return _upload_page(request, old._int(request.GET.get('event')))
+
+
+def _too_big():
+    return f'The file is bigger than {_size(uploads.max_upload_bytes())}.'
+
+
+def _size(count):
+    return f'{count / 1024 ** 3:g} GB' if count >= 1024 ** 3 else f'{count // 1024 ** 2} MB'
+
+
+def _upload_page(request, event_id, error='', status=200):
+    event = uploads.tournaments_for_uploader(request.user).annotate(replay_count=Count('replay_sets')).filter(pk=event_id).first() if event_id else None
+    context = {'event': event, 'error': error, 'max_bytes': uploads.max_upload_bytes(), 'max_size': _size(uploads.max_upload_bytes()),
+               'steps': _steps(0) if event else _steps(-1)}
+    if event is None:
+        context.update(_pickable(request))
+    return render(request, 'main/ui/replays_upload.html', context, status=status)
+
+
+def _refuse(request, message, status=400, event_id=None):
+    if _by_script(request):
+        return JsonResponse({'error': message}, status=status)
+    return _upload_page(request, event_id, message, status)
+
+
+@csrf_protect
+def _receive(request, handler):
+    f = request.FILES.get('archive')
+    event_id = old._int(request.POST.get('tournament'))
+    if handler.too_big:
+        return _refuse(request, _too_big(), 413, event_id)
+    if f is None or not getattr(f, 'relpath', None):
+        return _refuse(request, 'Choose a .zip file.', event_id=event_id)
+    event = uploads.tournaments_for_uploader(request.user).filter(pk=event_id).first() if event_id else None
+    problem = 'Pick the event these replays are from.' if event is None else '' if zipfile.is_zipfile(storage.abspath(f.relpath)) else 'That file isn’t a zip, or part of it is missing.'
+    if problem:
+        uploads._remove_upload_file(f.relpath)
+        return _refuse(request, problem, event_id=event_id)
+    row = ReplayUpload.objects.create(
+        tournament=event, uploaded_by=request.user, original_name=os.path.basename(f.name or '')[:255], archive_path=f.relpath, sha256=f.sha256,
+        status='pending', log=f'Uploaded {f.name} ({f.size / 1024 / 1024:.1f} MB) by {request.user.get_username()}.\n')
+    transaction.on_commit(lambda: jobs.start_background_ingest(row.pk))
+    url = reverse('replay_upload_detail', args=[row.pk])
+    return JsonResponse({'url': url}) if _by_script(request) else redirect(url)
+
+
+UPLOAD_WORDS = {'pending': ('Waiting', ''), 'processing': ('Reading', ''), 'review': ('Ready to check', 'todo'), 'published': ('Published', 'good'), 'failed': ('Stopped', 'bad')}
+
+
+@for_uploaders
+def upload_list(request):
+    """Your uploads. Staff see everyone's."""
+    page = Paginator(uploads.uploads_for(request.user), PER_PAGE).get_page(request.GET.get('page'))
+    rows = [{'upload': u, 'word': UPLOAD_WORDS[u.status][0], 'kind': UPLOAD_WORDS[u.status][1]} for u in page]
+    more = request.headers.get('HX-Target') == 'more'
+    response = render(request, 'main/ui/_replays_uploads_rows.html' if more else 'main/ui/replays_uploads.html',
+                      {'rows': rows, 'page': page, 'page_query': '', 'thing': 'upload', 'staff': request.user.is_staff})
+    patch_vary_headers(response, ['HX-Target'])
+    return response
+
+
+def _busy(upload):
+    """Step 2 or 3, while the background job works."""
+    now = checking.progress(upload)
+    count = f"{now['done']} of {now['total']} sets" if now['total'] and now['step'] == 'reading' else ''
+    return {'upload': upload, 'event': upload.tournament, 'now': now, 'count': count, 'busy': True,
+            'steps': _steps(2 if now['step'] == 'matching' else 1, ['', count, f"{now['total']} sets" if now['step'] == 'matching' else ''])}
+
+
+def _is_busy(upload):
+    return upload.status in ('pending', 'processing')
+
+
+@for_uploaders
+def upload_detail(request, pk):
+    """One upload: how far it is, then what to check, then what is live."""
+    row = uploads._get_upload(request, pk)
+    if _is_busy(row):
+        return render(request, 'main/ui/replays_upload_detail.html', _busy(row))
+    context = uploads._review_context(row)          # the same sets, games and site sets as the old page
+    icons = old.character_icons()
+    for r in context['rows']:
+        r['trouble'] = checking.trouble(r)
+        r['round'] = (r['rs'].set.location if r['rs'].set else '') or old.round_label(r['rs'].round_code)
+        s = r['rs'].set
+        r['site_score'] = None if s is None else (s.player2_score, s.player1_score) if r['rs'].player1_id == s.player2_id else (s.player1_score, s.player2_score)
+    sets = context['rows']
+    names = checking.names([r['rs'] for r in sets])
+    for name in names:
+        name['icons'] = [old._char(c, icons) for c in old._chars_from_text(', '.join(name['chars']))]
+    skipped = checking.skipped(row)
+    failed = row.status == 'failed'
+    look, open_names = [r for r in sets if r['trouble']], sum(n['player'] is None for n in names)
+    todo = len(look) + open_names
+    context.update({
+        'event': row.tournament, 'look': look, 'names': names, 'open_names': open_names, 'todo': todo, 'ready': checking.ready(sets),
+        'piles': [(title, note, rows) for title, note, rows in (
+            ('Main bracket', 'main', [r for r in sets if r['rs'].match_status in ('auto', 'manual') and not r['trouble']]),
+            ('Side brackets', 'side', [r for r in sets if r['rs'].match_status == 'side' and not r['trouble']])) if rows],
+        'skipped': skipped, 'skipped_games': sum(n for _, n in skipped), 'failed': failed, 'games': sum(len(r['games']) for r in sets),
+        'show_elo': feature_enabled('elo_page', request.user),
+        'steps': _steps(1 if failed else 4 if context['counts']['published'] and not context['busy'] and row.status == 'published' else 3,
+                        ['', '' if failed else f"{row.game_count} games", '' if failed else f"{row.set_count} sets", '' if failed else f'{todo} to check' if todo and row.status != 'published' else ''], bad=failed)})
+    return render(request, 'main/ui/replays_upload_detail.html', context)
+
+
+@for_uploaders
+def upload_status(request, pk):
+    """Asked every two seconds while an upload is being read. Reloads the page when it is done."""
+    row = uploads._get_upload(request, pk)
+    if _is_busy(row):
+        return render(request, 'main/ui/_replays_upload_busy.html', _busy(row))
+    response = HttpResponse(status=204)
+    response['HX-Refresh'] = 'true'
+    return response
+
+
+def _doing(old_view, where=''):
+    """An old action. It keeps its checks and what it does; a refusal comes back as a message on the page."""
+    @for_uploaders
+    @wraps(old_view)
+    def view(request, pk, **kwargs):
+        response = old_view(request, pk, **kwargs)
+        if response.status_code in (400, 409):
+            text = response.content.decode()
+            messages.error(request, 'Pick a set first.' if text == 'Unknown choice' else text)
+            return redirect(reverse('replay_upload_detail', args=[pk]) + (f"#rs-{kwargs['rs_id']}" if 'rs_id' in kwargs else where))
+        return response
+    return view
+
+
+set_match = _doing(uploads.replay_set_match)
+set_publish = _doing(uploads.replay_set_publish)
+game_swap = _doing(uploads.replay_game_swap)
+publish = _doing(uploads.replay_upload_publish)
+unpublish = _doing(uploads.replay_upload_unpublish)
+retry = _doing(uploads.replay_upload_retry)
+
+
+@for_uploaders
+def upload_players(request, pk):
+    """Players for "Who is this?", the ones at the event first."""
+    row = uploads._get_upload(request, pk)
+    q = (request.GET.get('q') or '').strip()[:60]
+    found = []
+    if q:
+        here = Set.objects.filter(Q(player1=OuterRef('pk')) | Q(player2=OuterRef('pk')), tournament=row.tournament_id)
+        found = Player.objects.filter(name__icontains=q).select_related('main_char', 'region_code').annotate(
+            here=Exists(here), starts=Case(When(name__istartswith=q, then=Value(1)), default=Value(0), output_field=IntegerField())).order_by('-here', '-starts', 'name', 'id')[:6]
+    return render(request, 'main/ui/_replays_upload_players.html', {'players': found, 'q': q})
+
+
+@require_POST
+@for_uploaders
+def upload_name(request, pk):
+    """Say who a typed name is (or, without `player`, take that back). Only this upload's sets change."""
+    row = uploads._get_upload(request, pk)
+    if _is_busy(row):
+        messages.error(request, 'Wait until the games are read.')
+        return redirect('replay_upload_detail', pk=pk)
+    player_id = old._int(request.POST.get('player'))
+    player = get_object_or_404(Player, pk=player_id) if player_id else None
+    tag = (request.POST.get('tag') or '').strip()
+    try:
+        if not review.link_name(row, tag, player):
+            messages.error(request, 'That name isn’t in this upload.')
+        else:
+            messages.success(request, f'{tag} is now linked to {show_name(player)}.' if player else f'{tag} isn’t linked to anyone now.')
+    except ValueError as e:
+        messages.error(request, str(e))
+    return redirect(reverse('replay_upload_detail', args=[pk]) + '#names')
