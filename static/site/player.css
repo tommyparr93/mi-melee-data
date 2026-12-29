@@ -37,7 +37,9 @@
   .vs-set .set-opp a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .vs-set .set-opp small { white-space: nowrap }
 
   /* the short list on the overview: opponent, sets, share won, arrow */
-  .noelo.mini .vs { grid-template-columns: minmax(0, 1fr) 62px 90px 12px; min-height: 64px } .mini .vs-l { display: none } .mini .run-sets { container-type: inline-size }
+  .noelo.mini .vs { grid-template-columns: minmax(0, 1fr) 62px 90px 12px; min-height: 64px } .mini .vs-l { display: none }
+  /* opened bars on the overview: the narrow layout, and no Elo (that has its own tab) */
+  .pair .run-sets { container-type: inline-size } .pair :is(.set-odds, .set-delta), .pair .set:not(.vs-set) .set-opp > small { display: none }
   @container (max-width: 700px) {
     .set { grid-template-columns: 26px minmax(0, 1fr) auto auto; gap: 2px 10px } .set-opp { grid-column: 2; grid-row: 1 } .set-round { grid-column: 2; grid-row: 2 } .set-score { grid-column: 3; grid-row: 1 } .set-delta { grid-column: 4; grid-row: 1 } .set-odds { grid-column: 3 / 5; grid-row: 2 } .set-links { grid-column: 2; grid-row: 3; text-align: left } .set-links:empty { display: none }
     .vs-set .set-opp { display: block } .vs-set .set-opp a { white-space: normal } .vs-set .set-opp small { display: block }
