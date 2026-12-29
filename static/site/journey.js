@@ -86,7 +86,7 @@ function momentsOf(list) {
     const upset = best(list.filter(e => (e.upsets || []).length), e => 1 - e.upsets[0].chance);
     if (upset) add('Biggest upset', upset, `Beat ${esc(upset.upsets[0].opp)} with a ${Math.round(upset.upsets[0].chance * 100)}% chance`);
     const peak = best(list, e => e.elo_after);
-    if (peak && peak !== first) add('Highest Elo', peak, `${num(peak.elo_after)} Elo`);
+    if (peak && peak !== first) add('Highest Elo', peak, `${Math.round(peak.elo_after)} Elo`);
     const gain = best(list.slice(10), e => (e.elo_delta > 0 ? e.elo_delta : null));    // ratings jump about in the first ten events
     if (gain) add('Best day', gain, `${delta(gain.elo_delta)} Elo`);
   }
@@ -230,7 +230,7 @@ function facts(i) {
     + row('Events won', s.twins[i] && num(s.twins[i])) + row('Highest rank', best && `#${esc(best.rank)} <small>${esc(best.short)}</small>`)
     + row('Opponents', num(s.opponents[i])) + row('Towns', num(s.towns[i])) + row('Miles', num(run ? run.route.cum[run.route.stopRouteIdx[i]] + (home ? run.route.tripMiles[i] / 2 : 0) : 0))
     + row('Farthest', esc(s.far[i]));
-  const elo = $('elo'); if (elo) { elo.hidden = s.elo[i] == null; elo.innerHTML = `${num(s.elo[i] || 0)} <small class="muted">Elo</small>`; }
+  const elo = $('elo'); if (elo) { elo.hidden = s.elo[i] == null; elo.innerHTML = `${Math.round(s.elo[i] || 0)} <small class="muted">Elo</small>`; }
 }
 
 const opened = { sets: false, here: false };
@@ -246,7 +246,7 @@ function card(i) {
   box.hidden = false;
   box.innerHTML = `${art(e, '')}<div><h2>${link(cfg.event_url, e.tournament_id, e.name, '')}</h2><p>${esc(e.town)}, ${date(e.date)}</p></div>
     <dl class="now-f">${fact('Place', e.placement ? `${place(e.placement)} of ${num(e.entrant_count)}` : e.entrant_count ? many(e.entrant_count, 'player') : '')}${fact('Record', `${e.wins}–${e.losses}`)}
-      ${cfg.elo && e.elo_after != null ? fact('Elo', `${num(e.elo_before)} to ${num(e.elo_after)}${delta(e.elo_delta)}`) : ''}
+      ${cfg.elo && e.elo_after != null ? fact('Elo', `${Math.round(e.elo_before)} to ${Math.round(e.elo_after)}${delta(e.elo_delta)}`) : ''}
       ${rank ? fact('Ranked then', `${link(cfg.season_url, rank.season_id, label, '')}, ${esc(rank.short)}`) : ''}
       ${fact(home ? 'Round trip' : 'From the last event', i || home ? `${many(miles, 'mile')}` : '')}</dl>
     ${beat.length ? `<ul class="odds">${beat.join('')}</ul>` : ''}
