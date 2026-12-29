@@ -28,6 +28,10 @@
   .towns { columns: 2; column-gap: 28px; padding-top: 12px } .towns > * { break-inside: avoid } .towns[hidden] { display: none } .showall.in { margin-bottom: -24px }
   .mains { display: flex; flex-wrap: wrap; gap: 12px 26px } .mains span { display: inline-flex; align-items: center; gap: 8px; color: var(--muted) } .mains b { color: var(--ink); font-weight: 600 }
 
+  /* number one: every stretch as one band */
+  .band { display: flex; gap: 2px; height: 60px; border-radius: var(--r-s); overflow: hidden } .band a { display: flex; align-items: center; min-width: 2px; overflow: hidden; background: color-mix(in srgb, var(--accent) calc(44% - var(--o) * 10%), #fff); color: var(--ink) } .band b { padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .band a:hover { text-decoration: none; filter: brightness(.94) } .band a.now { background: var(--accent); color: #fff } .band a:focus-visible { outline-offset: -3px }
+  .band-y { display: flex; justify-content: space-between; margin-top: 6px; color: var(--muted); font-size: 14px } .lt .who { display: flex; align-items: center; gap: 9px; font-weight: 600 }
+
   @media (max-width: 1400px) { .bk { grid-template-columns: 210px minmax(0, 1.05fr) 170px minmax(0, 1fr) 12px } .bk-d { display: none } }
   @media (max-width: 1280px) { .st { grid-template-columns: 200px minmax(0, 1fr); gap: 22px } .bk { grid-template-columns: 196px minmax(0, 1.05fr) 160px minmax(0, 1fr) 12px } }
   @media (max-width: 1100px) { .two { grid-template-columns: minmax(0, 1fr) } }
@@ -40,7 +44,7 @@
   @media (max-width: 700px) {
     .bk { grid-template-columns: minmax(0, 1fr) auto 12px; gap: 2px 10px; padding: 11px 16px } .bk-h, .bk-w { display: none } .bk-g { padding-inline: 16px } .bk-t { grid-column: 1 / -1; color: var(--muted); font-weight: 400 } .bk-p { flex-wrap: wrap; gap: 0 8px } .bk:has([data-expand])::after { grid-column: 3; grid-row: 2 }
     .bk-more .bk { grid-template-columns: 34px minmax(0, 1fr) auto 12px } .bk-more .bk-t { grid-column: auto; text-align: left }
-    .st .pad { padding: 16px 16px 20px } .two { gap: 16px } .st-body > * + .two, .st-body > .card + .card, .two + .card { margin-top: 16px }
+    .st .lt th { white-space: normal; line-height: 1.25 } .st .lt :is(td, th) { padding-inline: 5px } .st .lt :is(td, th):first-child { padding-left: 14px } .st .lt :is(td, th):last-child { padding-right: 14px } .band b { padding: 0 8px } .st .pad { padding: 16px 16px 20px } .two { gap: 16px } .st-body > * + .two, .st-body > .card + .card, .two + .card { margin-top: 16px }
     .hb { grid-template-columns: 92px minmax(40px, 1fr) 118px; gap: 10px } .hb:has(small) { min-height: 48px } .hb small { display: block; margin: 0; line-height: 1.2 } .mo { gap: 1px; height: 150px } .mo > span:first-child em { display: none }
     .mapc { grid-template-columns: minmax(0, 1fr) } .stmap { max-width: 260px; margin: 0 auto } :is(.mapc, .towns) .hb { min-height: 44px } .towns { columns: 1; padding-top: 0 } .showall.in { margin-bottom: -20px }
   }

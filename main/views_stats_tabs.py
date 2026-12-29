@@ -1,6 +1,7 @@
 """What each tab of the Stats page shows. Every function gets the request and the page's context (the season or
 year and its numbers) and returns what its template needs. `own` holds the tab's filters that are in use."""
 import calendar
+import datetime
 import math
 
 from . import stats_book
@@ -83,3 +84,30 @@ def scene_tab(request, page):
         'fresh': [{'year': y, 'n': n, 'width': share(n, most_new), 'back': round(share(back, n)), 'dim': bool(year) and y != year}
                   for y, n, back in fresh],
         'mains': [(named[char], n) for char, n in chars if char in named], 'known': sum(n for _, n in chars), 'active': active}
+
+
+def one_tab(request, page):
+    """Who had the highest Elo in Michigan: every stretch as one band, then the holders."""
+    season, year = page['season'], page['year']
+    first, last = datetime.date.min, datetime.date.max
+    if season:
+        first, last = season.start_date or first, season.end_date or last
+    elif year:
+        first, last = datetime.date(year, 1, 1), datetime.date(year, 12, 31)
+    reigns, newest = [], None
+    for reign in stats_book.reigns():
+        newest = reign['to']
+        start, end = max(reign['from'], first), min(reign['to'], last)
+        if start <= end:        # the part of it inside the chosen time
+            cut = (start, end) != (reign['from'], reign['to'])
+            reigns.append({**reign, 'from': start, 'to': end, 'days': (end - start).days + 1 if cut else reign['days']})
+    people = Player.objects.select_related('main_char').in_bulk({reign['player'] for reign in reigns})
+    reigns = [{**reign, 'player': people[reign['player']]} for reign in reigns if reign['player'] in people]
+    total, holders = sum(reign['days'] for reign in reigns), {}
+    for reign in reigns:
+        holder = holders.setdefault(reign['player'].id, {'player': reign['player'], 'days': 0, 'times': 0, 'elo': 0,
+                                                         'shade': len(holders) % 4})
+        holder.update(days=holder['days'] + reign['days'], times=holder['times'] + 1, elo=max(holder['elo'], reign['elo']),
+                      to=reign['to'], now=reign['to'] == newest)
+        reign.update(shade=holder['shade'], wide=reign['days'] > total * .09, now=reign['to'] == newest)
+    return {'reigns': reigns, 'holders': sorted(holders.values(), key=lambda holder: -holder['days'])}
