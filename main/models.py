@@ -281,12 +281,12 @@ class Tournament(models.Model):
     # Tournament picture from start.gg (its profile image), for maps and lists.
     # image_url is where start.gg serves it; image is our local copy, so pages
     # don't depend on start.gg's CDN. Filled by `manage.py pull_tournament_images`.
-    image_url = models.URLField(max_length=500, blank=True, default='')
+    image_url = models.URLField(max_length=500, blank=True, default='', db_default='')
     image = models.ImageField(upload_to='tournament_images/', blank=True, null=True)
     series = models.ForeignKey('TournamentSeries', on_delete=models.SET_NULL, null=True, blank=True,
                                related_name='tournaments')
     # 'auto' = put there by the grouping command, 'manual' = set by staff (never changed automatically).
-    series_source = models.CharField(max_length=10, blank=True, default='')
+    series_source = models.CharField(max_length=10, blank=True, default='', db_default='')
     elo_k_multiplier = models.FloatField(
         null=True, blank=True, validators=[MinValueValidator(0.0), MaxValueValidator(5.0)],
         help_text="Overrides the tier's K multiplier for this tournament only. 0 excludes it from Elo.")
