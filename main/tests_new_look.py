@@ -463,10 +463,12 @@ class RankingsTests(NewLookBase):
 
     def test_places_moves_and_records(self):
         response = self.page(f'/pr_season/{self.season.id}')
-        rows = {r['player'].name: r for r in response.context['podium']}
-        self.assertEqual([r['move'] for r in rows.values()], ['Up from 2nd', 'Down from 1st', 'Up from a mention'])
+        board = response.context['board']
+        rows = {r['player'].name: r for r in board['podium']}
+        self.assertEqual([r['words'] for r in rows.values()], ['Up from 2nd', 'Down from 1st', 'Up from a mention'])
+        self.assertEqual([r['change'] for r in rows.values()], ['▲ 1', '▼ 1', '▲'])
         self.assertEqual((rows['Ann']['record']['wins'], rows['Ann']['record']['losses']), (1, 1))
-        self.assertEqual(dict(response.context['others'])['Inactive'][0]['move'], 'New to the list')
+        self.assertEqual(dict(board['others'])['Inactive'][0]['words'], 'New to the list')
 
     def test_the_first_list_ever_has_nothing_to_compare_with(self):
         self.assertNotContains(self.page(f'/pr_season/{self.before.id}'), 'New to the list')
@@ -475,8 +477,9 @@ class RankingsTests(NewLookBase):
         self.rank(self.now, ann='1')        # typed in early: not shown until the season is closed
         elo.recompute_ratings()
         response = self.page(f'/pr_season/{self.now.id}')
-        self.assertContains(response, 'no ranking yet')
-        self.assertNotIn('podium', response.context)
+        self.assertContains(response, 'Still being played')
+        self.assertIsNone(response.context['board'])
+        self.assertNotContains(response, 'rk-board')
 
     def test_elo_off_and_other_regions(self):
         elo.recompute_ratings()

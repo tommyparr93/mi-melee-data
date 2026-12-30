@@ -4,7 +4,7 @@ Pages: `/pr_season/<id>`, `/pr-eligible-players/`, `/pr-table/`, and the 404, 40
 
 ## Checklist
 
-- [x] Season page: small text gone, graphic grows on the same page
+- [x] Season page: every season's graphic side by side, or its leaderboard (Tom picked "Slide", 2026-12-29)
 - [x] Nominations: new name everywhere, small text gone, staff Edit link back
 - [x] Grid: score opens the sets, top names are links, both name rows stay in view
 - [x] Error pages, following the look switch
@@ -17,8 +17,14 @@ Nothing left in this part. Waiting for Tom to look at it, and to try it on a rea
 
 ## How it works
 
-- **Graphic:** a plain link to the picture. `rankings.js` opens the `<dialog>` instead. "Full size" replaces the old page's
-  click on the picture, and only shows when the picture is bigger than the screen. A season with a video has no pop-up.
+- **Season page:** `season.html`, `_season_*.html`, `season.css`, `season.js`. The season in the middle is the open one, and
+  the address follows it. The switch turns it to its leaderboard: `/pr_season/<id>?view=list`.
+- **One leaderboard at a time:** the page works out only the open season's. `season.js` asks for the others with
+  `HX-Request`, which gets just `_season_board.html`, and fetches the two next to it early.
+- **Graphic:** a plain link to the picture. `season.js` opens the `<dialog>` instead. "Full size" only shows when the
+  picture is bigger than the screen. A season without a graphic gets a plain poster with its first three.
+- **Video:** plays muted when it is in the middle, and loads only then. Its still is
+  `media/season_videos/posters/<the video's name>.jpg`. Without a still the video loads its own first frame.
 - **Sets behind a score:** `/pr-table/?p1=<id>&p2=<id>`, no new address. The pop-up asks for just the sets (`HX-Request`);
   without script the same link is a page with the sets above the grid. `_grid_sets()` is the one query both use, so the
   sets always add up to the score.
@@ -37,8 +43,9 @@ Nothing left in this part. Waiting for Tom to look at it, and to try it on a rea
 | Old page | New look |
 |---|---|
 | Season: dates, movement note, counts in chips | Removed (Tom) |
-| Season: Graphic / Rankings toggle, `#rankings` | Both are on one page |
-| Season: win % on the top three | Next to the record |
+| Season: Graphic / Rankings toggle, `#rankings` | The Graphics / Leaderboards switch |
+| Season: Elo chart, and "Highest Elo today" for the running season | Removed. Elo is on the Players and Stats pages |
+| Season: win % on the top three | Removed |
 | Season: links to the grid, analytics and journey | Nominations page (grid) and the More menu |
 | Nominations: season name | Browser tab title, and in the pop-up on the grid |
 | Nominations: Admin link on each row | "Edit", for staff only, on wide screens. The old page showed it to everyone |
@@ -48,5 +55,4 @@ Nothing left in this part. Waiting for Tom to look at it, and to try it on a rea
 ## To know
 
 - The old grid is for superusers only. The new one is open to everyone, as the build plan says.
-- `check_pages.py` still reports known false alarms here: the season list's sticky title, and the grid in its own box
-  at 820 and narrower.
+- `check_pages.py` still reports a known false alarm here: the grid in its own box at 820 and narrower.

@@ -39,27 +39,49 @@ class SeasonTests(Base):
             for words in ('Jan 1, 2026', 'Jul 1, 2026', 'came 1st', 'climbed', 'not the power ranking', 'not the ranking', 'hortlist'):
                 self.assertNotIn(words, html)
 
-    def test_no_ranking_says_so_in_one_line(self):
-        response = self.page(f'/pr_season/{self.now.id}')
-        self.assertContains(response, 'no ranking yet')
+    def test_no_ranking_says_so(self):
+        response = self.page(f'/pr_season/{self.now.id}?view=list')
+        self.assertContains(response, '<h2>Still being played</h2>')
         self.assertContains(response, 'See the PR nominations')
-        self.assertContains(response, f'See <a href="/pr_season/{self.season.id}">')
         PRSeasonResult.objects.all().delete()
-        self.assertContains(self.page(f'/pr_season/{self.season.id}'), 'no ranking</b>')
+        self.assertContains(self.page(f'/pr_season/{self.season.id}'), '<h2>No ranking</h2>')
 
     def test_the_graphic_grows_here_and_is_a_link_without_script(self):
         with mock.patch('main.views_rankings._season_graphic', return_value=self.GRAPHIC):
             html = self.page(f'/pr_season/{self.season.id}').content.decode()
-        self.assertRegex(html, r'<a class="shot" href="/media/x.png" data-grow="graphic"')
-        self.assertIn('<dialog class="grown" id="graphic"', html)
+        self.assertRegex(html, r'<a class="rk-open" href="/media/x.png" data-full')
+        self.assertIn('--ratio:2.0', html)
+        self.assertIn('<meta property="og:image" content="http://testserver/media/x.png">', html)
         self.assertNotIn('_blank', html)
 
-    def test_a_video_keeps_its_own_controls(self):
+    def test_a_video_waits_and_is_a_link_without_script(self):
         video = {**self.GRAPHIC, 'video_url': '/media/x.mp4', 'video_type': 'video/mp4'}
         with mock.patch('main.views_rankings._season_graphic', return_value=video):
             html = self.page(f'/pr_season/{self.season.id}').content.decode()
-        self.assertIn('<video controls', html)
-        self.assertNotIn('<dialog', html)
+            self.assertIn('data-video="/media/x.mp4" poster="/media/x.png" preload="none"', html)
+            self.assertIn('<a class="rk-play" href="/media/x.mp4"', html)
+        with mock.patch('main.views_rankings._season_graphic', return_value={**video, 'url': None, 'absolute_url': None}):
+            html = self.page(f'/pr_season/{self.season.id}').content.decode()
+            self.assertIn('<video src="/media/x.mp4" preload="metadata"', html)      # no still: its own first frame
+
+    def test_the_switch_and_the_arrows_are_links(self):
+        graphics, boards = (self.page(f'/pr_season/{self.season.id}{end}') for end in ('', '?view=list'))
+        self.assertContains(graphics, 'data-mode=""')
+        self.assertContains(boards, 'data-mode="list"')
+        self.assertContains(graphics, f'aria-label="Newer season" href="/pr_season/{self.now.id}"')
+        self.assertContains(boards, f'aria-label="Newer season" href="/pr_season/{self.now.id}?view=list"')
+        self.assertContains(self.page(f'/pr_season/{self.now.id}'), 'aria-label="Newer season">')      # nothing newer
+
+    def test_only_the_open_leaderboard_is_worked_out(self):
+        older = PRSeason.objects.create(name='Older', start_date='2020-01-01', region_code=self.season.region_code)
+        PRSeasonResult.objects.create(player=self.ann, pr_season=older, rank='1')
+        response = self.page(f'/pr_season/{self.season.id}')
+        self.assertContains(response, 'data-season=', count=3)
+        self.assertContains(response, 'data-panel=', count=1)
+        part = self.client.get(f'/pr_season/{older.id}', HTTP_HX_REQUEST='true')
+        self.assertContains(part, f'data-panel="{older.id}"', count=1)
+        self.assertNotContains(part, '<html')
+        self.assertIn('HX-Request', part['Vary'])
 
 
 class NominationsTests(Base):

@@ -82,6 +82,9 @@ in the copy.
 Before launch:
 
 - Turn on `journey_v2`.
+- Put the season graphics 18 to 24 in `media/season_graphics/` and the three video stills in
+  `media/season_videos/posters/` on the server, and set the graphics on their seasons. Media is not in git.
+- Check that the server sends byte ranges for videos, or skipping ahead won't work.
 - The PR head-to-head grid is open to all on the new look. The old one was for top admins only.
 - Check upload limits and the `.js` file type on the server. Very big replay uploads are untried.
 - The first Stats load after a cache clear took 2 to 4 seconds here.
