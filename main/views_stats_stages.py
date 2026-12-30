@@ -1,7 +1,7 @@
 """The Characters and stages tab of the Stats page. The numbers come from game_stats.py.
 
-Win rates count close matches only (40% to 60% odds), unless ?close=0: counting every match mostly shows who
-has the stronger players, not which character does better. Stage picks always count every game.
+Every match counts, unless ?close=1 keeps only close ones (40% to 60% odds). Then the win rates say more about
+the characters and less about who has the stronger players. Stage picks always count every game.
 """
 from . import game_stats
 from .models import Stage
@@ -54,11 +54,11 @@ def stages_tab(request, page):
     scope = game_stats.make_scope(season=season, year=page['year'], pr_only=pr_only, region=params.get('region') or 'mi_events')
     wanted = params.get('min_games') or ''
     min_games = int(wanted) if wanted.isdigit() and int(wanted) in MIN_GAMES_OPTIONS else MIN_GAMES
-    close = params.get('close') != '0'       # on unless switched off
+    close = params.get('close') == '1'
     key = f"games:{_game_data_version()}:{season}:{page['year']}:{pr_only}:{scope['region']}:{min_games}:{close}"
     return {
         **kept(key, lambda: tables(scope, min_games, close)), 'close': close,
         'region': scope['region'], 'regions': REGIONS, 'pr_only': pr_only,
         'min_games': min_games, 'min_choices': MIN_GAMES_OPTIONS,
         'own': {'region': scope['region'] if scope['region'] != 'mi_events' else None, 'pr_only': pr_only and '1',
-                'min_games': min_games if min_games != MIN_GAMES else None, 'close': None if close else '0'}}
+                'min_games': min_games if min_games != MIN_GAMES else None, 'close': '1' if close else None}}

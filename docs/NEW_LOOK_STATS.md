@@ -35,7 +35,7 @@ A tab named `x` uses `stats_x.html`.
 | Tournaments per year | The scene |
 | PR: season, top N, min sets; grid; win rate; most active; rank movement | Power ranking |
 | Elo: region, season; season chart; spread of ratings; Elo and PR order; upsets; gains | Elo |
-| Stages: season, year, region, min games, PR sets only; coverage; matchups; stage picks; win rate by stage | Characters and stages. Win rates count close matches (40 to 60% odds) unless the toggle is off, `?close=0` (Tom, 2026-12-29) |
+| Stages: season, year, region, min games, PR sets only; coverage; matchups; stage picks; win rate by stage | Characters and stages. Every match counts; a toggle keeps only close matches (40 to 60% odds), `?close=1` (Tom, 2026-12-29) |
 | Head to head, two players | Already `/compare/` |
 | Head to head, three players, pinned opponents, win rate chart | Its own page at the same address |
 | `/elo/` as of a season or year; region, min sets, active, name, sorting, movers, row chart | Its own page at the same address |
