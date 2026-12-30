@@ -46,7 +46,9 @@ on phones. C is good to look at, but dots pile up for someone who goes every wee
 ## Put back from the old page
 
 - Events out of state (left column).
-- Characters and stages: season and PR filters, the full lists, percentages, games by year, and how many sets have games recorded.
+- PR view (`?prview=on` / `off` flips and remembers it, `?pr=1` shows it once) changes Overview, Results, Head to head, Best wins, and Characters and stages.
+  In Results the record and Elo change are then from those sets only.
+- Characters and stages: season filter, PR view, the full lists, percentages, games by year, and how many sets have games recorded.
 
 ## Left out, and why
 

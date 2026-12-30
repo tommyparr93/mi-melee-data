@@ -141,6 +141,14 @@
     if (event.detail.elt.matches('form[data-filters]')) Object.keys(sent).forEach(key => { if (sent[key] === '') delete sent[key]; });
   });
 
+  /* PR view stays on from page to page. The Back button can bring up a page from before the last flip: load that again. */
+  const checkPrView = () => {
+    const button = $('[data-pr-view]');
+    if (button && (button.dataset.prView === '1') !== /(^|; )pr_view=1/.test(document.cookie)) location.reload();
+  };
+  window.addEventListener('pageshow', event => event.persisted && checkPrView());
+  document.addEventListener('htmx:historyRestore', checkPrView);
+
   /* A failed load says so instead of "Loading" forever, and the next click tries again. */
   ['htmx:responseError', 'htmx:sendError'].forEach(name => document.addEventListener(name, event => {
     const button = event.detail.elt, panel = event.detail.target;

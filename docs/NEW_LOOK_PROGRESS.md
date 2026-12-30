@@ -40,13 +40,13 @@ Notes for each part: `NEW_LOOK_RANKINGS.md`, `NEW_LOOK_LISTS.md`, `NEW_LOOK_PLAY
 ## Decisions made while building
 
 - Old player links still work: `?tab=elo`, `tournaments`, `stages`, `replays`, `?pr_season=`, `?pr_view=`.
-- "PR sets only" follows the old PR view: sets that count for the PR, against players it looks at.
+- "PR view" is a switch beside the player tabs: sets that count for the PR, against PR notable players, in the current season. It stays on from player to player (a cookie) until switched off (Tom, 2026-12-29).
 - An event where someone only had DQs is listed, but is not in their number of events.
 - The player's Replays tab shows only when there is a replay the visitor may see. Sets with a public replay link to it.
 - On every list, the name opens its page. The rest of the bar opens the panel or the row, and on phones the page.
 - Check each page against its mockup in `design/blend/` at 1440 and 1920. Tom wants the same fullness.
 - Home shows start times only for series whose details someone confirmed. Until then it says when each was last held.
-- Not in the mockups: the power ranking top five on Home.
+- Home has no power ranking (Tom, 2026-12-29).
 - No small explaining text on pages (Tom). "How Elo works" is linked in the footer only.
 - Few filters in the bar; the rest go under "More filters".
 - Compare has an "Add a third player" box. Three players open their own Stats page.

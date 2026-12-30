@@ -1,5 +1,6 @@
 """The player page on the new look: left column, tabs, results by event and by series, characters."""
 import datetime
+from unittest import mock
 
 from main import elo
 from main.models import Character, Game, Player, PRSeason, PRSeasonResult, Region, Set, Stage, Tournament, TournamentSeries
@@ -203,3 +204,81 @@ class OldLookTests(PlayerBase):
         for tab in ('', '?tab=tournaments', '?tab=h2h', '?tab=series'):
             response = self.page('/player/1/' + tab)
             self.assertTemplateUsed(response, 'main/player_detail.html')
+
+
+class PrViewTests(PlayerBase):
+    """The switch beside the tabs: PR notable players, current season, and it stays on."""
+
+    def setUp(self):
+        super().setUp()
+        self.now = PRSeason.objects.create(name='Summer 2026', start_date='2026-07-01', end_date='2026-12-31',
+                                           region_code=self.mi, is_active=True)
+        Tournament.objects.filter(id__in=(102, 202, 203)).update(pr_season=self.now)
+        self.make(300, self.two, self.ann, self.dan, self.ann)      # Dan is not PR notable
+        elo.recompute_ratings()
+        elsewhere = mock.patch('main.pr_notable.ranked_elsewhere_ids', return_value=set())
+        elsewhere.start()
+        self.addCleanup(elsewhere.stop)
+
+    def flip(self, way, query='tab=h2h'):
+        return self.client.get(f'/player/1/?{query}&prview={way}', headers=SWAP)
+
+    def opponents(self, url='/player/1/?tab=h2h'):
+        return {o['player'].id: (o['wins'], o['losses']) for o in self.page(url).context['opponents']}
+
+    def test_on_means_notable_players_in_the_current_season(self):
+        self.assertEqual(set(self.opponents()), {2, 3, 4})
+        response = self.flip('on')
+        self.assertContains(response, 'aria-checked="true"')
+        self.assertEqual(response['HX-Replace-Url'], f'/player/1/?tab=h2h&season={self.now.id}&pr=1')
+        self.assertEqual(self.opponents(), {3: (3, 0)})
+
+    def test_it_stays_on_for_the_next_player_until_switched_off(self):
+        self.flip('on')
+        context = self.page('/player/3/').context
+        self.assertEqual((context['pr_only'], context['season_id'], context['tab']), (True, self.now.id, 'overview'))
+        self.assertEqual(context['total'], 3)
+        self.assertContains(self.page('/player/4/?tab=h2h'), 'aria-checked="true"')
+        off = self.flip('off', f'tab=h2h&season={self.now.id}&pr=1')
+        self.assertEqual(off['HX-Replace-Url'], '/player/1/?tab=h2h')
+        context = self.page('/player/3/').context
+        self.assertEqual((context['pr_only'], context['season_id']), (False, None))
+
+    def test_without_javascript_and_what_you_picked_is_kept(self):
+        response = self.client.get('/player/1/?tab=results&by=series&prview=on')
+        self.assertRedirects(response, f'/player/1/?tab=results&by=series&season={self.now.id}&pr=1')
+
+    def test_a_shared_link_shows_it_once(self):
+        self.assertEqual(self.opponents('/player/1/?tab=h2h&pr=1'), {3: (3, 0)})
+        self.assertFalse(self.page('/player/1/').context['pr_only'])
+
+    def test_another_season_can_still_be_picked(self):
+        self.flip('on')
+        self.assertEqual(self.opponents(f'/player/1/?tab=h2h&season={self.season.id}'), {3: (0, 1)})
+        self.assertEqual(self.opponents('/player/1/?tab=h2h&season=all'), {3: (3, 2)})
+        self.assertIn('season=all', self.page('/player/1/?tab=h2h&season=all').context['kept'])
+
+    def test_results_count_only_those_sets(self):
+        self.flip('on')
+        runs = {r['event'].id: r for r in self.page('/player/1/?tab=results').context['runs']}
+        self.assertEqual(set(runs), {102, 202, 203})
+        self.assertEqual((runs[102]['wins'], runs[102]['losses']), (1, 0))
+        self.assertAlmostEqual(runs[102]['delta'], Set.objects.get(pk=3).rating.player1_after - Set.objects.get(pk=3).rating.player1_before)
+        weekly, loose = self.page('/player/1/?tab=results&by=series').context['groups']
+        self.assertEqual((weekly['went'], loose['went']), (2, 1))
+        sets = self.page('/tournaments/102/players/1/sets?player_page=1&pr=1').context['rows']
+        self.assertEqual([r['id'] for r in sets], [3])
+
+    def test_somebody_with_no_such_sets_still_opens(self):
+        self.switches(stage_analytics='public')
+        self.make(301, self.one, Player.objects.create(id=5, name='Eve'), self.ben, self.ben)
+        self.flip('on')
+        for tab in ('overview', 'results', 'results&by=series', 'h2h'):
+            self.assertContains(self.page(f'/player/5/?tab={tab}'), 'No sets against PR notable players in Summer 2026')
+        self.assertContains(self.page('/player/5/?tab=wins'), 'No upset wins against PR notable players')
+        self.assertContains(self.page('/player/5/?tab=characters'), 'No games match')
+
+    def test_with_no_running_season_every_season_counts(self):
+        PRSeason.objects.update(is_active=False)
+        self.flip('on')
+        self.assertEqual(self.opponents(), {3: (3, 2)})

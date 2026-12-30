@@ -81,6 +81,14 @@ def request_recompute():
 RANKED_ELSEWHERE_YEARS = 2
 
 
+def against_notable(rows):
+    """The rows (views_event.side_of) of sets that count for the power ranking against a player who
+    matters to it: PR notable, or ranked elsewhere. This is what "PR view" shows."""
+    elsewhere = ranked_elsewhere_ids()
+    return [r for r in rows if r['pr_eligible'] and r['opponent']
+            and (r['opponent'].pr_notable or r['opponent'].id in elsewhere)]
+
+
 def ranked_elsewhere_ids(today=None):
     """Player ids ranked nationally or in another region within RANKED_ELSEWHERE_YEARS.
     Cached for an hour (ranking lists change a few times a year)."""

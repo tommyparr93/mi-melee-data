@@ -11,13 +11,14 @@ Every record uses the one rule in records.py (DQs never count).
 """
 import datetime
 import math
-from collections import defaultdict
+from collections import Counter, defaultdict
 
 from django.db.models import Count, Q
 
 from .elo_queries import TREND_DAYS, key_win_ids, player_placements
 from .event_page import ordinal
 from .models import MICHIGAN_REGION_CODE, PlayerRating, Set, Tournament
+from .pr_notable import against_notable
 from .views_event import side_of
 
 FIRST = 20      # rows before "Show all"
@@ -64,16 +65,16 @@ class Career:
         self.sets = []
         for played in sets:
             row = side_of(played, player.id, show_elo)
-            row.update(event=played.tournament, pr_eligible=bool(played.pr_eligible))
+            row['event'] = played.tournament
             self.sets.append(row)
         self.places = player_placements(player.id)
-        self.events = self._events()
+        self.events = self._events(self.sets)
 
     # --- events -------------------------------------------------------------------
 
-    def _events(self):
+    def _events(self, sets):
         by_event = defaultdict(list)
-        for row in self.sets:
+        for row in sets:
             by_event[row['event'].id].append(row)
         events = []
         for event_id, rows in by_event.items():
@@ -92,6 +93,21 @@ class Career:
                 'run_odds': odds, 'rated': len(rated),
             })
         events.reverse()
+        return events
+
+    def events_in(self, season=None, pr_only=False):
+        """Their events in a season. With pr_only, only events where they met PR notable players, and
+        the record and Elo change are from those sets."""
+        if not pr_only:
+            return [e for e in self.events if not season or e['event'].pr_season_id == season]
+        rows = self.filtered(season, True)
+        change = Counter()
+        for r in rows:
+            change[r['event'].id] += r['delta'] or 0
+        events = [e for e in self._events(rows) if not e['only_dqs']]
+        for e in events:
+            if e['delta'] is not None:
+                e['delta'] = change[e['event'].id]
         return events
 
     def seasons(self):
@@ -123,12 +139,7 @@ class Career:
         rows = self.sets
         if season:
             rows = [r for r in rows if r['event'].pr_season_id == season]
-        if pr_only:
-            from .pr_notable import ranked_elsewhere_ids
-            elsewhere = ranked_elsewhere_ids()
-            rows = [r for r in rows if r['pr_eligible'] and r['opponent']
-                    and (r['opponent'].pr_notable or r['opponent'].id in elsewhere)]
-        return rows
+        return against_notable(rows) if pr_only else rows
 
     # --- head to head ------------------------------------------------------------------
 
@@ -166,19 +177,19 @@ class Career:
 
     # --- best wins ---------------------------------------------------------------------
 
-    def best_wins(self, limit=BEST_WINS, season=None):
-        rows = [r for r in self.filtered(season) if r['result'] == 'W' and r['odds_exact'] is not None and r['opponent']
+    def best_wins(self, limit=BEST_WINS, season=None, pr_only=False):
+        rows = [r for r in self.filtered(season, pr_only) if r['result'] == 'W' and r['odds_exact'] is not None and r['opponent']
                 and r['odds_exact'] < .5]
         return sorted(rows, key=lambda r: r['odds_exact'])[:limit]
 
     # --- series -------------------------------------------------------------------------
 
-    def series_rows(self, season=None, others=False):
+    def series_rows(self, season=None, others=False, pr_only=False):
         """Confirmed series they've been to, most visited first. With others=True a last row
         holds the events that belong to no series, so the rows add up to all their events."""
         by_series, loose = defaultdict(list), []
-        for e in self.events:
-            if e['only_dqs'] or (season and e['event'].pr_season_id != season):
+        for e in self.events_in(season, pr_only):
+            if e['only_dqs']:
                 continue
             series = e['event'].series
             if series and series.status == 'confirmed':

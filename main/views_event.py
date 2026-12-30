@@ -9,6 +9,7 @@ from django.views.generic.detail import DetailView
 
 from .event_page import event_results, has_podium, nearby_events
 from .models import Player, ReplaySet, Set, Tournament, TournamentResults
+from .pr_notable import against_notable
 from .records import counts, is_dq
 from .series import winners_for
 from .site_settings import feature_enabled
@@ -111,6 +112,7 @@ def side_of(played_set, player_id, show_elo=True):
         'id': s.id, 'round': s.location or '', 'opponent': s.player2 if first else s.player1, 'result': result,
         'score': None if result == 'DQ' or mine is None or theirs is None else f'{mine}–{theirs}',
         'before': None, 'after': None, 'delta': None, 'odds': None, 'odds_exact': None, 'opponent_elo': None,
+        'pr_eligible': bool(s.pr_eligible),
     }
     rating = getattr(s, 'rating', None) if show_elo else None   # DQs and some events aren't rated
     if rating:
@@ -123,13 +125,15 @@ def side_of(played_set, player_id, show_elo=True):
 
 
 def player_sets(request, pk, player_id):
-    """HTMX fragment: one player's sets at one event, in bracket order."""
+    """HTMX fragment: one player's sets at one event, in bracket order. ?pr=1: only what PR view counts."""
     event = get_object_or_404(Tournament.objects.only('id'), pk=pk)
     player = get_object_or_404(Player, pk=player_id)
     show_elo = feature_enabled('elo_page', request.user)
     sets = (Set.objects.filter(tournament=event).filter(Q(player1_id=player_id) | Q(player2_id=player_id))
             .select_related('player1__main_char', 'player2__main_char', 'rating'))
     rows = [side_of(s, player_id, show_elo) for s in sets]
+    if request.GET.get('pr'):
+        rows = against_notable(rows)
     rows.sort(key=lambda row: (_round_sort_key(row['round']), row['id']))
     return render(request, 'main/ui/_player_sets.html', {
         'rows': rows, 'player': player, 'show_elo': show_elo,
