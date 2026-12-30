@@ -1,0 +1,16 @@
+<style>
+    .replay-char { object-fit: contain; vertical-align: middle; }
+    .replay-card { border: 1px solid #dee2e6; border-radius: 6px; padding: .55rem .75rem; background: #fff; }
+    .replay-card:hover { border-color: #adb5bd; box-shadow: 0 1px 4px rgba(0,0,0,.08); }
+    .replay-card .names { font-weight: 600; }
+    .replay-card .score { font-weight: 800; padding: 0 .35rem; white-space: nowrap; }
+    .replay-card .meta { font-size: .82rem; color: #6c757d; }
+    .replay-card .stage-chip { display: inline-block; font-size: .7rem; padding: 0 .3rem; border-radius: 3px; background: #f1f3f5; color: #495057; margin-right: 2px; }
+    .char-filter { display: flex; flex-wrap: wrap; gap: 4px; }
+    .char-filter label { margin: 0; cursor: pointer; }
+    .char-filter input { position: absolute; opacity: 0; pointer-events: none; }
+    .char-filter span { display: inline-flex; align-items: center; justify-content: center; width: 34px; height: 34px; border: 1px solid #dee2e6; border-radius: 6px; background: #fff; }
+    .char-filter span.any { width: auto; padding: 0 .5rem; font-size: .8rem; }
+    .char-filter input:checked + span { border-color: #0d6efd; box-shadow: 0 0 0 2px rgba(13,110,253,.35); background: #e7f1ff; }
+    .char-filter input:focus-visible + span { outline: 2px solid #0d6efd; }
+</style>

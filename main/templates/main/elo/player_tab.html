@@ -1,0 +1,165 @@
+{% load pr_badges %}
+{% if not elo %}
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-body text-center py-5">
+        <div class="fs-4 mb-2">No Elo rating yet</div>
+        <p class="text-muted mb-0">
+            {{ player.name|clean_tag }} has no rated sets. Ratings are built from PR-eligible sets at dated
+            tournaments, so they appear after this player's first counted set.
+        </p>
+    </div>
+</div>
+{% else %}
+<style>
+    .elo-ev-row { cursor: pointer; }
+    .elo-ev-row:hover td { background: #f8f9fa; }
+    .elo-set-row td { background: #fbfcfe; font-size: 0.85rem; }
+    .elo-delta-up { color: #198754 !important; font-weight: 600; }
+    .elo-delta-down { color: #dc3545 !important; font-weight: 600; }
+    .elo-caret { display: inline-block; width: 1em; color: #6c757d; transition: transform .15s; }
+    .elo-ev-row.open .elo-caret { transform: rotate(90deg); }
+</style>
+
+<div class="row g-3 mb-4">
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm border-0 h-100"><div class="card-body py-3">
+            <div class="text-muted text-uppercase fw-bold" style="font-size:0.7rem;">Current Elo</div>
+            <div class="fs-3 fw-bold text-primary">{{ elo.rating }}</div>
+            <div class="small {% if elo.trend > 0 %}text-success{% elif elo.trend < 0 %}text-danger{% else %}text-muted{% endif %}">
+                {% if elo.trend > 0 %}&#9650; +{{ elo.trend|floatformat:0 }}{% elif elo.trend < 0 %}&#9660; {{ elo.trend|floatformat:0 }}{% else %}no change{% endif %} in 90 days
+            </div>
+        </div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm border-0 h-100"><div class="card-body py-3">
+            <div class="text-muted text-uppercase fw-bold" style="font-size:0.7rem;">Peak</div>
+            <div class="fs-3 fw-bold">{{ elo.peak }}</div>
+            <div class="small text-muted">highest after any set</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm border-0 h-100"><div class="card-body py-3">
+            <div class="text-muted text-uppercase fw-bold" style="font-size:0.7rem;">Michigan Elo rank</div>
+            <div class="fs-3 fw-bold">{% if elo.rank %}#{{ elo.rank }}{% else %}<span class="text-muted">–</span>{% endif %}</div>
+            <div class="small text-muted">{% if elo.rank %}active, {{ provisional_sets }}+ sets{% else %}not on the Michigan board{% endif %}</div>
+        </div></div>
+    </div>
+    <div class="col-6 col-md-3">
+        <div class="card shadow-sm border-0 h-100"><div class="card-body py-3">
+            <div class="text-muted text-uppercase fw-bold" style="font-size:0.7rem;">Rated sets</div>
+            <div class="fs-3 fw-bold">{{ elo.wins }}-{{ elo.losses }}</div>
+            <div class="small text-muted">{{ elo.sets }} sets{% if elo.provisional %} · <span class="text-warning-emphasis">provisional</span>{% endif %}</div>
+        </div></div>
+    </div>
+</div>
+
+{% if elo.provisional %}
+<div class="alert alert-light border small">
+    This rating is provisional: it is based on {{ elo.sets }} of {{ provisional_sets }} sets, and the first sets move a
+    rating much faster while the system finds the player's level.
+</div>
+{% endif %}
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h5 class="mb-0">Rating over time</h5>
+            {% include 'main/elo/_shape_key.html' %}
+        </div>
+        <div id="elo-player-mode"></div>
+    </div>
+    <div class="card-body">
+        <div style="position: relative; height: 320px;">
+            <canvas id="elo-player-chart" aria-label="Elo rating after each event"></canvas>
+        </div>
+    </div>
+</div>
+
+<div class="card shadow-sm border-0 mb-4">
+    <div class="card-header bg-white d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div>
+            <h5 class="mb-0">By tournament</h5>
+            <small class="text-muted">{{ events|length }} events, {{ n_sets }} sets · click an event to see its sets</small>
+        </div>
+        <button type="button" class="btn btn-sm btn-outline-secondary" id="elo-expand-all">Expand all</button>
+    </div>
+    <div class="table-responsive">
+        <table class="table table-sm align-middle mb-0" id="elo-events">
+            <thead class="table-light">
+                <tr>
+                    <th style="width: 2em;"></th>
+                    <th>Date</th>
+                    <th>Tournament</th>
+                    <th class="text-center">W-L</th>
+                    <th class="text-end">Before</th>
+                    <th class="text-end">After</th>
+                    <th class="text-end">Change</th>
+                </tr>
+            </thead>
+            <tbody>
+            {% for ev in events %}
+                <tr class="elo-ev-row" data-ev="{{ ev.tournament_id }}" tabindex="0" aria-expanded="false">
+                    <td><span class="elo-caret">&#9656;</span></td>
+                    <td class="text-nowrap">{{ ev.date }}</td>
+                    <td><a href="{% url 'tournament_details' ev.tournament_id %}" class="text-decoration-none" onclick="event.stopPropagation()">{{ ev.tournament_name }}</a></td>
+                    <td class="text-center text-nowrap">{{ ev.wins }}-{{ ev.losses }}</td>
+                    <td class="text-end">{{ ev.before|floatformat:0 }}</td>
+                    <td class="text-end">{{ ev.after|floatformat:0 }}</td>
+                    <td class="text-end {% if ev.delta > 0 %}elo-delta-up{% elif ev.delta < 0 %}elo-delta-down{% endif %}">{% if ev.delta > 0 %}+{% endif %}{{ ev.delta|floatformat:1 }}</td>
+                </tr>
+                {% for s in ev.set_rows %}
+                <tr class="elo-set-row d-none" data-parent="{{ ev.tournament_id }}">
+                    <td></td>
+                    <td class="text-muted">{{ s.round }}</td>
+                    <td>
+                        <span class="badge {% if s.won %}bg-success{% else %}bg-danger{% endif %} me-1">{% if s.won %}W{% else %}L{% endif %}</span>
+                        vs {% if s.opponent_id %}<a href="{% url 'player_detail' s.opponent_id %}" class="text-decoration-none">{{ s.opponent_name|clean_tag }}</a>{% else %}{{ s.opponent_name }}{% endif %}
+                    </td>
+                    <td class="text-center text-muted" title="Pre-set chance of winning">{{ s.expected_pct }}%</td>
+                    <td class="text-end">{{ s.before|floatformat:0 }}</td>
+                    <td class="text-end">{{ s.after|floatformat:0 }}</td>
+                    <td class="text-end {% if s.delta > 0 %}elo-delta-up{% elif s.delta < 0 %}elo-delta-down{% endif %}">{% if s.delta > 0 %}+{% endif %}{{ s.delta|floatformat:1 }}</td>
+                </tr>
+                {% endfor %}
+            {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    <div class="card-footer bg-white small text-muted">
+        Set rows show the round, the opponent, this player's pre-set chance of winning, and the rating either side of the set.
+    </div>
+</div>
+
+<script id="elo-player-data" type="application/json">{{ chart_json|safe }}</script>
+{% include 'main/elo/_chart_loader.html' %}
+<script>
+(function () {
+    var table = document.getElementById('elo-events');
+    function toggle(row, open) {
+        var id = row.getAttribute('data-ev');
+        if (open === undefined) open = !row.classList.contains('open');
+        row.classList.toggle('open', open);
+        row.setAttribute('aria-expanded', open ? 'true' : 'false');
+        table.querySelectorAll('tr[data-parent="' + id + '"]').forEach(function (r) { r.classList.toggle('d-none', !open); });
+    }
+    table.querySelectorAll('.elo-ev-row').forEach(function (row) {
+        row.addEventListener('click', function () { toggle(row); });
+        row.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(row); } });
+    });
+    var all = document.getElementById('elo-expand-all');
+    all.addEventListener('click', function () {
+        var open = all.textContent.trim() === 'Expand all';
+        table.querySelectorAll('.elo-ev-row').forEach(function (row) { toggle(row, open); });
+        all.textContent = open ? 'Collapse all' : 'Expand all';
+    });
+    window.eloWhenReady(function () {
+        var canvas = document.getElementById('elo-player-chart');
+        if (!canvas) return;
+        var events = JSON.parse(document.getElementById('elo-player-data').textContent);
+        window.EloTimeline.toggle(document.getElementById('elo-player-mode'), 'elo-mode:player', 'events', function (mode) {
+            window.EloTimeline.player(canvas, events, {mode: mode});
+        });
+    });
+})();
+</script>
+{% endif %}

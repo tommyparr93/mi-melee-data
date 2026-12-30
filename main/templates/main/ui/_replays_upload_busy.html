@@ -1,0 +1,7 @@
+<div class="work" id="work" hx-get="{% url 'replay_upload_status' upload.id %}?was_busy=1" hx-trigger="every 2s" hx-swap="outerHTML">{% include 'main/ui/_replays_upload_way.html' %}
+<section class="card big">
+  <h2>{% if now.step == 'waiting' %}Waiting to start{% elif now.step == 'reading' %}Reading the games{% else %}Matching players to the bracket{% endif %}</h2><p class="sub">{{ upload.original_name }}</p>
+  {% if now.percent is not None %}<div class="pc"><span class="n">{{ now.percent }}%</span><span class="t">{{ count }}</span></div>{% endif %}
+  <div class="progress{% if now.percent is None %} any{% endif %}" role="progressbar" aria-label="Progress"{% if now.percent is not None %} aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ now.percent }}"{% endif %}><i{% if now.percent is not None %} style="width: {{ now.percent }}%"{% endif %}></i></div>
+  <div class="tell free"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 13l4.5 4.5L19 7"/></svg></i><div><b>You can close this page now</b><p>We carry on without you. Find it again under <a id="to-uploads" href="{% url 'replay_upload_list' %}">{% if user.is_staff %}All uploads{% else %}Your uploads{% endif %}</a>.</p></div></div>
+</section></div>

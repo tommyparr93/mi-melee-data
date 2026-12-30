@@ -1,0 +1,25 @@
+/* Log in and account pages. Their templates serve both looks, so they keep the old look's class
+   names (mb-3, form-control, btn-primary ...); this file gives those names the new look. */
+@layer page {
+  .acct-page { max-width: 480px; margin: clamp(8px, 6vh, 70px) auto } .acct-page.wide { max-width: 800px } .acct-page:has(.acct-side) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 440px); gap: 24px 64px; align-items: center; max-width: 900px }
+  .acct-side h1 { font-size: 42px; margin-bottom: 12px } .acct-side p { font-size: 18px } .acct-side .muted { font-size: 16px }
+  .acct-card { padding: 32px } .acct-card h1 { margin-bottom: 16px; font-size: 28px } .acct-card h2 { margin: 28px 0 10px; font-size: 20px } .acct-card > :last-child { margin-bottom: 0 } .acct-card form { margin: 0 }
+  .acct-page :is(.mb-0) { margin-bottom: 0 } .acct-page .mb-3 { margin-bottom: 20px } .acct-page .mt-3 { margin-top: 18px } .acct-page .mt-4 { margin-top: 24px } .acct-page .me-auto { margin-right: auto } .acct-page .w-100 { width: 100% }
+  .acct-page .d-flex { display: flex; align-items: center } .acct-page .flex-wrap { flex-wrap: wrap } .acct-page .gap-2 { gap: 10px } .acct-page .small { font-size: 15px } .acct-page .text-end { text-align: right } .acct-page .text-secondary { color: var(--muted) } .acct-page .text-danger { color: var(--down) } .acct-page .text-break { overflow-wrap: anywhere }
+
+  .form-label { display: block; margin-bottom: 8px; font-weight: 600 } .form-control { width: 100%; height: 50px; padding: 0 20px; border: 1px solid var(--field-line); border-radius: var(--round); background: var(--bg) } .form-control.is-invalid { border-color: var(--down) }
+  .form-text { margin-top: 6px; color: var(--muted); font-size: 14px } .form-text ul { margin: 0; padding-left: 18px } .invalid-feedback { margin-top: 6px; color: var(--down); font-size: 15px }
+  .form-check { display: flex; align-items: center; gap: 10px; min-height: 40px } .form-check-input { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--accent) }
+  .pw { position: relative } .pw .form-control { padding-right: 80px } .pw button { position: absolute; right: 6px; top: 3px; height: 44px; padding: 0 14px; border: 0; background: none; color: var(--accent); font-weight: 600; cursor: pointer }
+  .acct-page .btn { min-height: 48px } .btn-primary { background: var(--accent); border-color: var(--accent); color: #fff } .btn-primary:hover { background: var(--accent-d) } .btn-danger { background: var(--down); border-color: var(--down); color: #fff } .btn-danger:hover { background: var(--ink) } .btn-outline-danger { color: var(--down) } .acct-page .btn-sm { min-height: 44px }
+
+  .alert { margin-bottom: 18px; padding: 12px 18px; border-radius: var(--r-s); background: var(--accent-soft) } .alert-danger { background: var(--down-soft); color: var(--down) } .alert-warning { background: #fbf0d9; color: #6b4b00 }
+  .badge { display: inline-block; padding: 2px 10px; border-radius: var(--round); background: var(--sunk); color: var(--muted); font-size: 13px; font-weight: 600 } .badge.bg-success { background: var(--up-soft); color: var(--up) } .badge.bg-primary, .badge.bg-danger { background: var(--accent-soft); color: var(--accent) }
+  .acct-nav { display: flex; flex-wrap: wrap; gap: 4px; margin: 0 0 18px; padding: 0; list-style: none } .acct-nav .nav-link { display: flex; align-items: center; min-height: 44px; padding: 0 16px; border-radius: var(--round); color: var(--ink); font-weight: 550 } .acct-nav .nav-link:hover { background: var(--card); text-decoration: none } .acct-nav .nav-link.active { background: var(--accent-soft); color: var(--accent) } .acct-nav .ms-auto { margin-left: auto }
+  .acct-card dl { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: 12px 20px; margin: 0 } .acct-card dt { color: var(--muted) } .acct-card dd { margin: 0 } .acct-card ul { padding-left: 20px }
+  .acct-card table { width: 100%; border-collapse: collapse } .acct-card :is(td, th) { padding: 10px 8px; border-bottom: 1px solid var(--line); text-align: left } .acct-card .text-end { text-align: right } .acct-card th { color: var(--muted); font-size: 14px; font-weight: 400 } .acct-card :is(td, th):first-child { padding-left: 0 }
+  .progress { overflow: hidden; border-radius: var(--round); background: var(--sunk) } .progress-bar { height: 100%; background: var(--accent) } .progress-bar.bg-danger { background: var(--down) }
+  .list-group-item { display: flex; align-items: center; gap: 12px; min-height: 54px; padding: 10px 0; border-bottom: 1px solid var(--line) } .card-body { padding: 20px 26px }
+
+  @media (max-width: 760px) { .acct-page { margin-top: 8px } .acct-page:has(.acct-side) { grid-template-columns: minmax(0, 1fr); gap: 18px } .acct-side h1 { font-size: 30px; margin-bottom: 8px } .acct-side p { margin-bottom: 6px } .acct-card { padding: 22px 18px } .acct-card dl { grid-template-columns: minmax(0, 1fr); gap: 2px } .acct-card dd { margin-bottom: 12px } .acct-card td:last-child, .acct-card th:last-child { display: none } }
+}

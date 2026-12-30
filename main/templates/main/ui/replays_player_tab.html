@@ -1,0 +1,18 @@
+{% load ui %}{% comment %}A player's Replays tab. Data: views_replays_new.player_replays(player, user, params). Goes inside the player page; its filters and "Show more" work on their own.{% endcomment %}
+<div id="player-replays"><link rel="stylesheet" href="{% asset 'site/replays-player.css' %}">
+<section class="card"><div class="ch"><h2>Replays</h2><span class="muted" role="status">{{ total }} set{{ total|pluralize }}</span>
+{% if characters or stages or opponents %}<form class="tools" hx-get="{% url 'player_replays_tab' player.id %}" hx-target="#player-replays" hx-swap="outerHTML" hx-trigger="change">
+{% if characters|length > 1 %}<select class="field" name="character" id="pr-char" aria-label="Playing as"><option value="">Any character</option>{% for c in characters %}<option value="{{ c.id }}"{% if c.id == f.character %} selected{% endif %}>{{ c.name }}</option>{% endfor %}</select>{% endif %}
+<select class="field" name="opponent" id="pr-opp" aria-label="Opponent"><option value="">Any opponent</option>{% for id, name in opponents %}<option value="{{ id }}"{% if id == f.opponent %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+<select class="field" name="stage" id="pr-stage" aria-label="Stage"><option value="">Any stage</option>{% for id, name in stages %}<option value="{{ id }}"{% if id == f.stage %} selected{% endif %}>{{ name }}</option>{% endfor %}</select>
+{% if filtered %}<button type="button" class="btn" hx-get="{% url 'player_replays_tab' player.id %}" hx-target="#player-replays" hx-swap="outerHTML" hx-trigger="click" hx-params="none">Clear</button>{% endif %}</form>{% endif %}</div>
+{% if stats %}<dl class="pr-n">
+<div><dt>Games</dt><dd>{{ stats.wins }}–{{ stats.losses }}{% if stats.win_pct is not None %} <small>{{ stats.win_pct }}% won</small>{% endif %}</dd></div>
+{% if stats.neutral_per_game is not None %}<div title="Times they opened the other player up"><dt>Neutral wins a game</dt><dd>{{ stats.neutral_per_game|floatformat:1 }}</dd></div>{% endif %}
+{% if stats.opk is not None %}<div title="Fewer is better"><dt>Openings per kill</dt><dd>{{ stats.opk|floatformat:1 }}</dd></div>{% endif %}
+{% if stats.l_cancel_pct is not None %}<div><dt>L-cancels</dt><dd>{{ stats.l_cancel_pct|floatformat:0 }}%</dd></div>{% endif %}
+{% if stats.ipm is not None %}<div><dt>Inputs a minute</dt><dd>{{ stats.ipm|floatformat:0 }}</dd></div>{% endif %}
+{% if stats.chars %}<div><dt>Most played</dt><dd class="pr-c">{% for c in stats.chars %}<span title="{{ c.name }}, {{ c.count }} game{{ c.count|pluralize }}">{% if c.icon %}<img class="char" src="{{ c.icon }}" alt="{{ c.name }}">{% else %}{{ c.name }}{% endif %} {{ c.count }}</span>{% endfor %}</dd></div>{% endif %}
+{% if stats.stages %}<div class="pr-s"><dt>Most played stages</dt><dd>{% for s in stats.stages %}{{ s.name }} {{ s.count }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div>{% endif %}
+</dl>{% endif %}
+{% include 'main/ui/_replays_player_rows.html' %}</section></div>

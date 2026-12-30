@@ -1,0 +1,21 @@
+{% load static %}<!doctype html>
+{% comment %}Shown when the site breaks, maybe because the database is down. No base page, no context and no queries here.{% endcomment %}
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Something went wrong | MI Melee Stats</title>
+  <meta name="robots" content="noindex">
+  <link rel="icon" type="image/jpeg" href="{% static 'images/mi_melee_icon.jpg' %}">
+  <link rel="stylesheet" href="{% static 'site/site.css' %}">
+  <link rel="stylesheet" href="{% static 'site/errors.css' %}">
+</head>
+<body>
+<header class="top"><a class="brand" href="{% url 'home' %}"><img src="{% static 'images/mi_melee_icon.jpg' %}" alt="" width="40" height="40">MI Melee</a></header>
+<main id="main">
+<section class="card oops"><h1>Something went wrong</h1><p>That’s on us, not you. Try again in a minute.</p>
+  <form action="{% url 'global_search' %}" role="search" aria-label="Search the site"><input class="field" type="search" name="q" required placeholder="Search players, events" aria-label="Search players, events and series" autocomplete="off"><button class="btn">Search</button></form>
+  <p class="oops-b"><a class="btn btn-main" href="">Try again</a><a class="btn" href="{% url 'home' %}">Home</a></p></section>
+</main>
+</body>
+</html>

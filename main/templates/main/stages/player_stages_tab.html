@@ -1,0 +1,154 @@
+{% load static pr_badges %}
+{% include 'main/stages/_styles.html' %}
+<div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <label class="small text-muted" for="pstg-season">PR Season</label>
+    <select id="pstg-season" class="form-select form-select-sm w-auto" name="season" data-pstg-filter
+            hx-get="{% url 'player_stages_tab' player.id %}" hx-target="#table-content" hx-trigger="change" hx-include="[data-pstg-filter]">
+        <option value="all" {% if not scope.season %}selected{% endif %}>All time</option>
+        {% for s in available_seasons %}
+        <option value="{{ s.id }}" {% if scope.season == s.id %}selected{% endif %}>{{ s.name }}</option>
+        {% endfor %}
+    </select>
+    <div class="form-check ms-2">
+        <input class="form-check-input" type="checkbox" id="pstg-pr" name="pr_only" value="1" data-pstg-filter
+               {% if scope.pr_only %}checked{% endif %}
+               hx-get="{% url 'player_stages_tab' player.id %}" hx-target="#table-content" hx-trigger="change" hx-include="[data-pstg-filter]">
+        <label class="form-check-label small" for="pstg-pr">PR-eligible sets only</label>
+    </div>
+</div>
+
+{% include 'main/stages/_coverage.html' %}
+
+{% if not coverage.games %}
+<div class="card shadow-sm">
+    <div class="card-body text-center text-muted py-5">
+        <h5 class="mb-2">No game data for {{ player.name|clean_tag }} yet</h5>
+        <p class="mb-0 small">Stages and characters show up once this player's sets have games reported on start.gg or published replays.</p>
+    </div>
+</div>
+{% else %}
+<div class="row g-4 mb-4">
+    <!-- Stage records -->
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h5 class="mb-0">Stage Records</h5>
+                <small class="text-muted">Games won and lost on each stage</small>
+            </div>
+            <div class="card-body p-0">
+                {% if stage_records %}
+                <table class="table table-sm table-hover stg-table mb-0">
+                    <thead class="table-light"><tr><th class="ps-3">Stage</th><th class="text-center">W-L</th><th class="text-center">Win %</th><th class="text-end pe-3">Games</th></tr></thead>
+                    <tbody>
+                    {% for r in stage_records %}
+                    <tr>
+                        <td class="ps-3">{{ r.stage.name|default:"Unknown" }}</td>
+                        <td class="text-center">{{ r.wins }}-{{ r.losses }}</td>
+                        <td class="text-center">{% if r.win_pct is not None %}<span class="stg-pill" style="{{ r.style }}">{{ r.win_pct|floatformat:0 }}%</span>{% else %}&mdash;{% endif %}</td>
+                        <td class="text-end pe-3 text-muted">{{ r.games }}</td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                {% else %}
+                <p class="text-muted small p-3 mb-0">No stages reported for these games.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+
+    <!-- Character usage -->
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h5 class="mb-0">Characters Played</h5>
+                <small class="text-muted">Share of {{ usage.total }} game{{ usage.total|pluralize }} with a known character</small>
+            </div>
+            <div class="card-body">
+                {% if usage.overall %}
+                <table class="table table-sm stg-table mb-3">
+                    <tbody>
+                    {% for u in usage.overall|slice:":8" %}
+                    <tr>
+                        <td style="width: 40%;"><span class="stg-swatch" style="background: {{ u.color }};"></span>{% include 'main/stages/_char.html' with c=u.character %}</td>
+                        <td><div class="stg-bar-track"><div class="stg-bar" style="width: {{ u.pct|floatformat:0 }}%;"></div></div></td>
+                        <td class="text-end text-nowrap">{{ u.pct|floatformat:0 }}% <span class="text-muted">({{ u.games }})</span></td>
+                    </tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                {% if usage.years|length > 1 %}
+                <div class="small text-muted mb-1">Games by year</div>
+                <div style="position: relative; height: 220px;">
+                    <canvas id="charUsageChart" role="img" aria-label="Characters played by year"></canvas>
+                </div>
+                {% endif %}
+                {% else %}
+                <p class="text-muted small mb-0">No characters reported for these games.</p>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<!-- Record vs characters -->
+<div class="card shadow-sm mb-4">
+    <div class="card-header bg-white">
+        <h5 class="mb-0">Record vs Characters</h5>
+        <small class="text-muted">Games against each opposing character</small>
+    </div>
+    <div class="card-body p-0">
+        {% if vs_characters %}
+        <table class="table table-sm table-hover stg-table mb-0">
+            <thead class="table-light"><tr><th class="ps-3">Opponent's character</th><th class="text-center">W-L</th><th class="text-center">Win %</th><th class="text-end pe-3">Games</th></tr></thead>
+            <tbody>
+            {% for r in vs_characters %}
+            <tr>
+                <td class="ps-3">{% include 'main/stages/_char.html' with c=r.character %}</td>
+                <td class="text-center">{{ r.wins }}-{{ r.losses }}</td>
+                <td class="text-center">{% if r.win_pct is not None %}<span class="stg-pill" style="{{ r.style }}">{{ r.win_pct|floatformat:0 }}%</span>{% else %}&mdash;{% endif %}</td>
+                <td class="text-end pe-3 text-muted">{{ r.games }}</td>
+            </tr>
+            {% endfor %}
+            </tbody>
+        </table>
+        {% else %}
+        <p class="text-muted small p-3 mb-0">No opposing characters reported.</p>
+        {% endif %}
+    </div>
+</div>
+
+{% if usage.years|length > 1 %}
+<script id="char-usage-data" type="application/json">{{ usage_json|safe }}</script>
+<script src="{% static 'vendor/chart/chart-4.4.0.umd.min.js' %}"></script>
+<script>
+(function () {
+    function initUsage() {
+        const d = JSON.parse(document.getElementById('char-usage-data').textContent);
+        const el = document.getElementById('charUsageChart');
+        if (!el) return;
+        new Chart(el, {
+            type: 'bar',
+            data: {
+                labels: d.years,
+                datasets: d.datasets.map(s => ({ label: s.label, data: s.data, backgroundColor: s.color,
+                                                 borderColor: '#fcfcfb', borderWidth: { top: 2 }, borderRadius: 0 }))
+            },
+            options: {
+                responsive: true, maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: { legend: { position: 'bottom', labels: { boxWidth: 10, color: '#52514e' } } },
+                scales: {
+                    x: { stacked: true, grid: { display: false }, ticks: { color: '#52514e' } },
+                    y: { stacked: true, beginAtZero: true, grid: { color: '#e1e0d9' }, ticks: { color: '#898781', precision: 0 },
+                         title: { display: true, text: 'Games', color: '#52514e' } }
+                }
+            }
+        });
+    }
+    if (window.Chart) { initUsage(); }
+    else { document.querySelector('script[src*="chart-4.4.0"]').addEventListener('load', initUsage); }
+})();
+</script>
+{% endif %}
+{% endif %}

@@ -1,0 +1,44 @@
+{% extends 'base_new.html' %}{% load ui static %}
+{% block title %}{% if player %}{{ player|show_name }}’s journey{% else %}Journey map{% endif %} | MI Melee Stats{% endblock %}
+{% block description %}{% if player %}Every event {{ player|show_name }} has played in person, on a map.{% else %}Follow a Melee player from event to event on a map.{% endif %}{% endblock %}
+{% block preview_title %}{% if player %}{{ player|show_name }}’s journey{% else %}Journey map{% endif %}{% endblock %}
+{% block preview_text %}{% if player %}Every event {{ player|show_name }} has played in person, on a map.{% else %}Follow a Melee player from event to event on a map.{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/journey.css' %}">{% if player %}
+<link rel="stylesheet" href="{% static 'vendor/maplibre-gl-6.22.0/maplibre-gl.css' %}" media="print" onload="this.media='all'">
+{% if street_map %}<script src="{% static 'vendor/pmtiles-4.5.0/pmtiles.js' %}" defer></script><script src="{% static 'vendor/protomaps-basemaps-5.7.2/basemaps.js' %}" defer></script>{% endif %}
+{{ config|json_script:"journey-config" }}<script type="module" src="{% asset 'site/journey.js' %}"></script>{% endif %}{% endblock %}
+{% block content %}
+{% if not player %}{% include 'main/ui/journey_pick.html' %}{% else %}
+<div class="jl" id="jl">
+  <div class="mid">
+    <header class="card who" id="who">
+      <div class="top-w">{% include 'main/ui/_char.html' with char=player.main_char big=1 %}<div class="grow"><h1>{{ player|show_name }}</h1><div class="elo">{% if show_elo %}<span id="elo" hidden></span>{% endif %}{% pr_tag player %}</div></div></div>
+      <dl id="facts"></dl>
+      <div class="act">{% include 'main/ui/journey_search.html' with label='Change player' %}<a class="btn" href="{% url 'player_detail' player.id %}">Player page</a></div>
+    </header>
+    <section class="card mapc" aria-label="Map">
+      <div class="maph"><div class="cur" id="cur"></div>
+        <div class="seg jr-zoom" id="zoom" role="group" aria-label="Map area"><button type="button" data-zoom="mi">Michigan</button><button type="button" data-zoom="all" aria-pressed="true">All trips</button></div>
+        {% include 'main/ui/journey_options.html' %}</div>
+      <div class="jr-map" id="map"><p class="map-note" id="map-note">Loading the map…</p></div>
+      <p class="jr-toast" id="toast" role="status" hidden></p>
+      <div class="jr-bar" id="bar">
+        <button type="button" class="jr-step" data-j="prev" aria-label="Previous event"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M12.5 4.5 7 10l5.5 5.5"/></svg></button>
+        <button type="button" class="jr-play" data-j="play" aria-label="Play"></button>
+        <button type="button" class="jr-step" data-j="next" aria-label="Next event"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7.5 4.5 13 10l-5.5 5.5"/></svg></button>
+        <div class="jr-track"><div class="jr-line" id="line" aria-hidden="true"></div><input type="range" id="range" min="0" max="0" value="0" step="1" aria-label="Move through the events"><div class="jr-years" id="years" aria-hidden="true"></div></div>
+        <span class="jr-count"><b id="n">0</b> of <span id="total">0</span></span>
+      </div>
+    </section>
+    <section class="card now" id="now" aria-label="This event" hidden></section>
+    <section class="card moments" aria-labelledby="h-m" id="moments" hidden><h2 id="h-m">Big moments</h2><div class="ms" id="ms"></div></section>
+    <section class="card tcard" aria-labelledby="h-t" id="tcard" hidden><h2 id="h-t">Towns</h2><table class="towns"><thead><tr><th>Town</th><th class="r">Events</th><th class="r">Record</th><th class="r" id="from">Miles away</th><th class="r hide-s">Best place</th><th class="r hide-s">Last there</th></tr></thead><tbody id="tb"></tbody></table><button type="button" class="showall" id="tm" hidden></button></section>
+  </div>
+  <section class="card log" aria-label="Trip log">
+    <div class="tbar"><input type="search" class="field" id="find" placeholder="Find an event or town" aria-label="Find an event or town" autocomplete="off"><select class="field" id="fy" aria-label="Year"><option value="">Every year</option></select><select class="field" id="ft" aria-label="Town"><option value="">Every town</option></select></div>
+    <div id="rows"><p class="empty">Loading…</p></div>
+  </section>
+</div>
+<noscript><p class="card empty">The map needs JavaScript. <a href="{% url 'player_detail' player.id %}?tab=results">See {{ player|show_name }}’s results</a> instead.</p></noscript>
+{% endif %}
+{% endblock %}

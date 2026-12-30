@@ -17,3 +17,7 @@ main/migrations/__pycache__/
 backups/
 GEMINI.md
 media/
+
+# Self-hosted data that must not reach the public repo
+frontend/*/node_modules/
+tools/*/node_modules/

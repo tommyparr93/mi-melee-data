@@ -1,0 +1,11 @@
+{% load ui %}<div class="rs bar{% if not row.decided %} even{% endif %}">
+<span class="rs-w"><span class="chs">{% include 'main/ui/_replays_chars.html' with chars=row.win.chars %}</span>{% include 'main/ui/_replays_name.html' with side=row.win %}{% if row.win.elo %}<small>{{ row.win.elo|floatformat:0 }}</small>{% endif %}<b class="ph">{{ row.win.score|default_if_none:'' }}</b></span>
+<span class="rs-s">{% if row.score %}{{ row.win.score }}–{{ row.lose.score }}{% else %}vs{% endif %}</span>
+<span class="rs-l"><span class="chs">{% include 'main/ui/_replays_chars.html' with chars=row.lose.chars %}</span>{% include 'main/ui/_replays_name.html' with side=row.lose %}{% if row.lose.elo %}<small>{{ row.lose.elo|floatformat:0 }}</small>{% endif %}<b class="ph">{{ row.lose.score|default_if_none:'' }}</b></span>
+<span class="rs-r">{{ row.round }}{% if row.length %}<small class="ph">, {{ row.length }}</small>{% endif %}{% if not row.rs.is_published %} <span class="prtag old">Hidden</span>{% endif %}{% if not grouped %}<small class="rs-e">{{ row.rs.tournament.name }}, {{ row.rs.tournament.date|date:"M j, Y" }}</small>{% endif %}</span>
+{% if show_elo %}<span class="rs-o r">{% if row.win.odds is not None %}{% if row.win.odds < 1 %}Under 1{% else %}{{ row.win.odds }}{% endif %}%{% endif %}</span><span class="rs-d r">{{ row.win.delta|delta }}</span>{% endif %}
+<span class="rs-t r muted">{{ row.length }}</span>
+<span class="rs-g muted">{{ row.stages|join:', ' }}</span>
+<button type="button" class="hit" data-peek="{{ row.url }}" aria-label="Show {{ row.win.name|show_name }} against {{ row.lose.name|show_name }}, {{ row.round }}" hx-get="{% url 'replay_peek' row.rs.id %}" hx-target="#peek" hx-trigger="click[innerWidth>1180]"></button>
+<a class="rs-p name" href="{{ row.url }}" aria-label="Watch {{ row.win.name|show_name }} against {{ row.lose.name|show_name }}"><svg class="play" viewBox="0 0 10 10" aria-hidden="true"><path d="M2 1l7 4-7 4z"/></svg>Watch</a>
+</div>

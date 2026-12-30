@@ -1,0 +1,1 @@
+{% for c in chars %}{% if c.icon and forloop.counter < 3 %}<img class="char" src="{{ c.icon }}" alt="{{ c.name }}" title="{{ c.name }}">{% endif %}{% endfor %}

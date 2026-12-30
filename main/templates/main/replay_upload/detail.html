@@ -1,0 +1,112 @@
+{% extends "base.html" %}
+{% block title %}Replay upload {{ upload.pk }}{% endblock %}
+{% block content %}
+<div class="container-fluid my-4" style="max-width: 1300px">
+  <div class="d-flex justify-content-between align-items-start mb-2">
+    <div>
+      <h2 class="mb-1">{{ upload.tournament.name|default:"Replay upload" }}</h2>
+      <div class="text-muted small">{{ upload.original_name }} &middot; uploaded {{ upload.created_at|date:"Y-m-d H:i" }}
+        {% if upload.uploaded_by %}by {{ upload.uploaded_by.get_username }}{% endif %}</div>
+    </div>
+    <div class="text-end">
+      <a href="{% url 'replay_upload_list' %}">All uploads</a> &middot; <a href="{% url 'replay_upload' %}">Upload another</a>
+    </div>
+  </div>
+
+  {% include "main/replay_upload/partials/status.html" %}
+
+  {% if upload.status == 'failed' and upload.archive_path %}
+    <form method="post" action="{% url 'replay_upload_retry' upload.pk %}" class="mb-3">{% csrf_token %}
+      <button class="btn btn-sm btn-outline-danger">Try again</button></form>
+  {% endif %}
+
+  {% if not busy and rows %}
+  <div class="card my-3"><div class="card-body py-2 d-flex flex-wrap align-items-center gap-3">
+    <div><strong>{{ rows|length }}</strong> replay sets:
+      {{ counts.auto }} matched automatically, {{ counts.manual }} by hand, {{ counts.side }} side bracket,
+      {{ counts.unmatched }} not matched. {{ counts.published }} published.
+      {% if counts.differs %}<span class="text-danger">{{ counts.differs }} with a different score from the site.</span>{% endif %}
+      <span class="text-muted">The site has {{ site_total }} sets for this event; {{ free_sets|length }} have no replay.</span>
+    </div>
+    <div class="ms-auto d-flex gap-2">
+      <form method="post" action="{% url 'replay_upload_publish' upload.pk %}">{% csrf_token %}
+        <button class="btn btn-success btn-sm" title="Publishes matched sets whose score agrees, hand matches and side-bracket sets">Publish good sets</button></form>
+      <form method="post" action="{% url 'replay_upload_unpublish' upload.pk %}">{% csrf_token %}
+        <button class="btn btn-outline-secondary btn-sm" onclick="return confirm('Hide every set of this upload?')">Unpublish all</button></form>
+    </div>
+  </div></div>
+
+  <table class="table table-sm align-middle">
+    <thead class="table-light">
+      <tr><th>Replay set</th><th>Status</th><th>Site set</th><th class="text-center">Score<br><span class="fw-normal small">replay / site</span></th>
+        <th>Games (port: in-game name, character &rarr; player)</th><th>Fix</th><th>Public</th></tr>
+    </thead>
+    <tbody>
+    {% for row in rows %}{% with rs=row.rs %}
+      <tr id="rs-{{ rs.pk }}" class="{% if row.agree is False %}table-danger{% elif rs.match_status == 'unmatched' %}table-warning{% elif row.weak %}table-warning{% endif %}">
+        <td class="small">
+          <div class="text-muted">{{ rs.bracket }} {{ rs.round_code }}</div>
+          <div><strong>{{ rs.p1_tag }}</strong> ({{ rs.p1_chars }})
+            {% if rs.player1 and rs.player1.name != rs.p1_tag %}<span class="text-muted">= {{ rs.player1.name }}</span>{% endif %}</div>
+          <div><strong>{{ rs.p2_tag }}</strong> ({{ rs.p2_chars }})
+            {% if rs.player2 and rs.player2.name != rs.p2_tag %}<span class="text-muted">= {{ rs.player2.name }}</span>{% endif %}</div>
+        </td>
+        <td><span class="badge {% if rs.match_status == 'auto' %}bg-success{% elif rs.match_status == 'manual' %}bg-primary{% elif rs.match_status == 'side' %}bg-secondary{% else %}bg-warning text-dark{% endif %}">{{ rs.get_match_status_display }}</span></td>
+        <td class="small">
+          {% if rs.set %}
+            <div class="text-muted">{{ rs.set.location }}</div>
+            <div>{{ rs.set.player1.name }} {{ rs.set.player1_score }} - {{ rs.set.player2_score }} {{ rs.set.player2.name }}</div>
+          {% else %}<span class="text-muted">-</span>{% endif %}
+        </td>
+        <td class="text-center small">
+          {{ rs.p1_score|default_if_none:"?" }}-{{ rs.p2_score|default_if_none:"?" }}
+          {% if rs.set %}<br><span class="{% if row.agree is False %}text-danger fw-bold{% else %}text-muted{% endif %}">
+            {% if rs.player1_id == rs.set.player2_id %}{{ rs.set.player2_score }}-{{ rs.set.player1_score }}{% else %}{{ rs.set.player1_score }}-{{ rs.set.player2_score }}{% endif %}</span>{% endif %}
+        </td>
+        <td class="small">
+          {% for g in row.games %}
+            <div class="d-flex align-items-center gap-1 mb-1">
+              <span class="text-nowrap">G{{ g.game.game_number }} {{ g.stage }}:</span>
+              {% if g.error %}<span class="text-danger">unreadable ({{ g.error|truncatechars:60 }})</span>{% endif %}
+              {% for p in g.ports %}
+                <span class="{% if p.won %}fw-bold{% endif %}">P{{ p.port }} {{ p.tag|default:"-" }} {{ p.character }} &rarr; {{ p.player_tag }}</span>{% if not forloop.last %};{% endif %}
+              {% endfor %}
+              {% if g.method == 'port-order' %}<span class="badge bg-warning text-dark" title="Guessed from port order">check</span>{% endif %}
+              {% if g.method == 'manual' %}<span class="badge bg-light text-dark border">set by hand</span>{% endif %}
+              {% if g.ports|length == 2 %}
+              <form method="post" action="{% url 'replay_game_swap' upload.pk g.game.pk %}" class="d-inline">{% csrf_token %}
+                <button class="btn btn-link btn-sm p-0 ms-1" title="Swap which port is which player">swap</button></form>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </td>
+        <td class="small" style="min-width: 220px">
+          <form method="post" action="{% url 'replay_set_match' upload.pk rs.pk %}" class="d-flex gap-1">{% csrf_token %}
+            <select name="match" class="form-select form-select-sm">
+              <option value="">Change match...</option>
+              {% for s in free_sets %}
+                <option value="{{ s.id }}">{{ s.location }}: {{ s.player1.name }} vs {{ s.player2.name }} ({{ s.player1_score }}-{{ s.player2_score }})</option>
+              {% endfor %}
+              <option value="side">Side bracket (not in our data)</option>
+              <option value="ignore">Ignore (don't publish)</option>
+            </select>
+            <button class="btn btn-sm btn-outline-primary">Save</button>
+          </form>
+        </td>
+        <td>
+          {% if rs.match_status != 'unmatched' %}
+          <form method="post" action="{% url 'replay_set_publish' upload.pk rs.pk %}">{% csrf_token %}
+            <input type="hidden" name="publish" value="{% if rs.is_published %}0{% else %}1{% endif %}">
+            <button class="btn btn-sm {% if rs.is_published %}btn-success{% else %}btn-outline-secondary{% endif %}">{% if rs.is_published %}Published{% else %}Hidden{% endif %}</button>
+          </form>
+          {% else %}<span class="text-muted small">Hidden</span>{% endif %}
+        </td>
+      </tr>
+    {% endwith %}{% endfor %}
+    </tbody>
+  </table>
+  {% elif not busy %}
+    <p class="text-muted">No replay sets from this upload.</p>
+  {% endif %}
+</div>
+{% endblock %}

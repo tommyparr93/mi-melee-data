@@ -1,0 +1,28 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}{{ series.name }} | MI Melee Stats{% endblock %}
+{% block description %}{{ series.name }}: {{ data.event_count }} Melee events, winners and regulars.{% endblock %}
+{% block preview_title %}{{ series.name }}{% endblock %}
+{% block preview_text %}{{ data.event_count }} Melee events, winners and regulars.{% endblock %}
+{% block preview_image %}{% if series.logo %}<meta property="og:image" content="{% absolute series.logo.url %}">{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/event.css' %}"><link rel="stylesheet" href="{% asset 'site/browse.css' %}">{% endblock %}
+{% block content %}
+<div class="split series">
+<nav class="card pane pics" aria-label="Other events"><div class="pics-h"><h2>{{ series.name }}</h2>{% if past %}<div class="seg"><a href="{% url 'tournament_details' past.0.id %}">All</a><a href="{{ request.path }}" aria-current="true">This series</a></div>{% endif %}</div>
+{% for other in past %}{% ifchanged other.month %}<h3{% if forloop.counter > 6 %} class="late"{% endif %}>{{ other.month }}</h3>{% endifchanged %}{% if forloop.counter > 6 %}{% include 'main/ui/_pics_event.html' with late=1 in_series=1 %}{% else %}{% include 'main/ui/_pics_event.html' with in_series=1 %}{% endif %}{% empty %}<p class="empty">No events yet.</p>{% endfor %}
+{% if past|length > 6 %}<button type="button" class="showall" data-all>Show {{ past|length|add:"-6" }} more event{{ past|length|add:"-6"|pluralize }}</button>{% endif %}</nav>
+<article class="detail">
+  <header class="open-h">{% series_art series 'art-l' %}<div><h1>{{ series.name }}</h1>
+    <p class="lead">{{ data.event_count }} event{{ data.event_count|pluralize }}{% if data.first_date %} since {{ data.first_date|date:"F Y" }}{% endif %}{% if city %}, in {{ city }}{% endif %}{% if chart.bars %}<br>{{ chart.average }} players on average, {{ data.max_entrants }} at most{% endif %}{% if schedule %}<br><b>{{ schedule }}</b>{% if series.venue_name %} at {{ series.venue_name }}{% endif %}{% endif %}</p>
+    {% if data.last_date %}<p class="muted">Last held {{ data.last_date|date:"l, F j, Y" }}</p>{% endif %}</div>
+    <div class="links">{% if past %}<a class="btn" href="{% url 'tournament_details' past.0.id %}?list=series">Latest event</a>{% endif %}{% if replay_count %}<a class="btn" href="{% url 'replay_browser' %}?series={{ series.slug }}">{{ replay_count }} set{{ replay_count|pluralize }} to watch</a>{% endif %}{% if startgg %}<a class="btn" href="{{ startgg }}" target="_blank" rel="noopener">start.gg</a>{% endif %}{% if confirmed and series.discord_url %}<a class="btn" href="{{ series.discord_url }}" target="_blank" rel="noopener">Discord</a>{% endif %}{% if can_edit %}<a class="btn end" href="{% url 'series_manage' series.slug %}">Edit details</a>{% endif %}</div>
+  </header>
+  {% if about %}<section class="card about">{% if series.description %}<p>{{ series.description|linebreaksbr }}</p>{% endif %}{% if series.schedule_notes %}<p>{{ series.schedule_notes|linebreaksbr }}</p>{% endif %}{% if series.venue_address %}<p class="muted">{{ series.venue_address }}</p>{% endif %}</section>{% endif %}
+  {% if chart.bars|length > 1 %}<section data-bars><div class="sec-t"><h2>Players at each event</h2><span class="bar-read" role="status">{{ chart.busiest.event.date|date:"M j, Y" }}: <b>{{ chart.busiest.count }} players</b></span></div><div class="card att-c">{% include 'main/ui/_bars.html' %}</div></section>{% endif %}
+  <div class="two-up">
+    {% if wins %}<section><div class="sec-t"><h2>Most wins</h2></div><div class="card rows">{% for player, n in wins %}{% if player %}<div class="line2">{% include 'main/ui/_player.html' %}<b>{{ n }} win{{ n|pluralize }}</b></div>{% endif %}{% endfor %}</div></section>{% endif %}
+    {% if regulars %}<section><div class="sec-t"><h2>Regulars</h2></div><div class="card rows">{% for player, n in regulars %}{% if player %}<div class="line2">{% include 'main/ui/_player.html' %}<b>{{ n }} of {{ data.event_count }} event{{ data.event_count|pluralize }}</b></div>{% endif %}{% endfor %}</div></section>{% endif %}
+    {% if records %}<section><div class="sec-t"><h2>Best records</h2></div><div class="card rows">{% for row in records %}{% if row.player %}<div class="line2">{% include 'main/ui/_player.html' with player=row.player %}<b>{{ row.wins }}–{{ row.losses }} <span class="muted">{{ row.rate }}%</span></b></div>{% endif %}{% endfor %}</div></section>{% endif %}
+  </div>
+</article>
+</div>
+{% endblock %}

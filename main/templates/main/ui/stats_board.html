@@ -1,0 +1,29 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}{{ heading }} | MI Melee Stats{% endblock %}
+{% block description %}{{ heading }}, Michigan Melee.{% endblock %}
+{% block preview_title %}{{ heading }}{% endblock %}
+{% block preview_text %}{{ heading }}, Michigan Melee.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/player.css' %}"><link rel="stylesheet" href="{% asset 'site/stats.css' %}"><script src="{% asset 'site/chart.js' %}" defer></script><script src="{% asset 'site/stats.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div id="eb">
+<header class="eb-t" id="eb-head"><h1>{{ heading }}</h1><span class="muted">{{ page.paginator.count|commas }} player{{ page.paginator.count|pluralize }}</span></header>
+<div class="eb">
+<section class="card" aria-label="Players">
+  <form class="tools filters" data-filters data-one-of="season year" action="{{ request.path }}" hx-get="{{ request.path }}" hx-target="#eb-list" hx-select="#eb-list" hx-select-oob="#eb-head,#eb-side" hx-swap="outerHTML" hx-push-url="true" hx-trigger="change, submit, input delay:300ms from:#eb-q" hx-sync="this:replace">
+    <input class="field" type="search" name="q" id="eb-q" value="{{ board.search }}" placeholder="Filter by name" aria-label="Filter by name" autocomplete="off">
+    <select class="field" name="season" id="eb-season" aria-label="End of a season"><option value="">Season</option>{% for s in seasons %}<option value="{{ s.id }}"{% if s.id == board.season_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}</select>
+    <select class="field" name="year" id="eb-year" aria-label="End of a year"><option value="">Year</option>{% for y in years %}<option value="{{ y }}"{% if y == board.year and not board.season_id %} selected{% endif %}>{{ y }}</option>{% endfor %}</select>
+    <select class="field" name="sort" id="eb-sort" aria-label="Order">{% for key, label in orders %}<option value="{% if key != 'rank' %}{{ key }}{% endif %}"{% if key == sort %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+    <details class="more more-f"><summary>More filters</summary><div class="menu">
+      <select class="field" name="region" id="eb-region" aria-label="Where from">{% for key, label in region_choices %}<option value="{% if key != 'mi' %}{{ key }}{% endif %}"{% if key == board.region %} selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+      <select class="field" name="active" id="eb-active" aria-label="When they last played">{% for days, label in active_choices %}<option value="{% if days != default_active %}{{ days }}{% endif %}"{% if days == board.active_days %} selected{% endif %}>{% if days %}Played in the {{ label|lower }}{% else %}Played at any time{% endif %}</option>{% endfor %}</select>
+      <select class="field" name="min_sets" id="eb-min" aria-label="Fewest sets">{% for n in min_choices %}<option value="{% if n != usual_min %}{{ n }}{% endif %}"{% if n == board.min_sets %} selected{% endif %}>{% if n %}{{ n }}+ sets{% else %}Any number of sets{% endif %}</option>{% endfor %}</select>
+    </div></details>
+    <noscript><button class="btn">Show</button></noscript>
+  </form>
+  <div id="eb-list">{% if rows|length %}<div class="ebr ebr-h" aria-hidden="true"><span class="r">Rank</span><span>Player</span><span class="r">Elo</span><span class="r eb-2">Best</span><span class="r">90 days</span><span class="r eb-2">Sets</span><span class="r eb-2">Won</span><span class="r eb-3">Last set</span><span></span></div>{% include 'main/ui/stats_board_rows.html' %}{% else %}<p class="empty">No players match.</p>{% endif %}</div>
+</section>
+<aside class="eb-m" id="eb-side" aria-label="Biggest moves">{% if movers.up %}<section class="card"><div class="ch"><h2>Biggest rises, 90 days</h2></div>{% for m in movers.up %}{% include 'main/ui/stats_mover.html' %}{% endfor %}</section>{% endif %}{% if movers.down %}<section class="card"><div class="ch"><h2>Biggest drops, 90 days</h2></div>{% for m in movers.down %}{% include 'main/ui/stats_mover.html' %}{% endfor %}</section>{% endif %}</aside>
+</div>
+</div>
+{% endblock %}

@@ -1,0 +1,20 @@
+{% if features.replays_public or feature_locks.replays_public %}
+<div class="card shadow-sm mb-4 border-primary" id="tournament-replays">
+    <div class="card-body py-2 d-flex flex-wrap align-items-center justify-content-between" style="gap: 8px;">
+        <div>
+            <strong>Replays ({{ replay_count }})</strong>
+            <span class="text-muted small">Slippi replays of {{ replay_count }} set{{ replay_count|pluralize }} from this event.</span>
+        </div>
+        <div class="d-flex flex-wrap" style="gap: 8px;">
+            {% if features.replays_public %}
+                <a href="{% url 'replay_browser' %}?tournament={{ tournament.id }}" class="btn btn-sm btn-primary">&#9654;&#xFE0E; Watch replays</a>
+                {% if features.replay_downloads %}
+                    <a href="{% url 'replay_download_tournament' tournament.id %}" class="btn btn-sm btn-outline-success" download>Download all (.zip)</a>
+                {% endif %}
+            {% else %}
+                <a href="{% url 'replay_login' %}?next={% url 'replay_browser' %}%3Ftournament%3D{{ tournament.id }}" class="btn btn-sm btn-outline-primary">Log in to watch</a>
+            {% endif %}
+        </div>
+    </div>
+</div>
+{% endif %}

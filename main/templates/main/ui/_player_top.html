@@ -1,0 +1,4 @@
+{% load ui %}{% if player.main_char %}<span class="prof-c">{% include 'main/ui/_char.html' with char=player.main_char big=1 %}{% include 'main/ui/_char.html' with char=player.secondary_char %}</span>{% endif %}
+  <h1>{{ player|show_name }}</h1>
+  <p class="muted sub">{% if player.main_char %}Plays {{ player.main_char.name }}{% if player.secondary_char %} and {{ player.secondary_char.name }}{% endif %}{% endif %}{% if player.region_code %}{% if player.main_char %} · {% endif %}{{ player.region_code.name }}{% endif %}</p>
+  {% include 'main/ui/_quick_edit.html' with target='#prof-top' %}

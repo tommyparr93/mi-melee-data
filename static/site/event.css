@@ -1,0 +1,58 @@
+/* The event page: header, podium, standings, upsets and replays. */
+@layer page {
+  .open-h { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 30px; align-items: center } .open-h h1 { font-size: calc(var(--h1) + 4px); overflow-wrap: anywhere } .open-h > .art { border-radius: var(--r); box-shadow: var(--shadow) }
+  .lead { margin: 10px 0 0; font-size: 19px; line-height: 1.45 } .lead + .muted { margin: 4px 0 0 }
+  .links { grid-column: 1 / -1; display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px } .links .art { width: 24px; height: 24px; border-radius: 6px; margin-left: -6px } .links .end { margin-left: auto }
+  .tools .field { width: 210px } .under { margin: 12px 4px 0 }
+
+  .fine { margin: -18px 4px 0; font-size: 15px }
+  .podium { display: grid; grid-template-columns: 1.3fr 1fr 1fr; gap: 16px; margin-bottom: 16px }
+  .pod { position: relative; display: flex; align-items: center; gap: 14px; min-width: 0; padding: 22px } .pod:has(.hit):hover { background: var(--hover) } .pod:has([aria-expanded=true]) { background: var(--accent-soft) }
+  .pod-n { display: block; width: fit-content; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 21px; font-weight: 700; line-height: 1.25; letter-spacing: -.01em } .pod[data-pl="1"] .pod-n { font-size: 30px; letter-spacing: -.02em }
+  .pod-m { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 7px; margin-top: 3px; color: var(--muted); white-space: nowrap } .pod-m .place:not([data-place="1"]) { color: var(--ink) }
+  .pod-e { display: flex; flex-direction: column; align-items: flex-end; gap: 5px } .pod-e small { white-space: nowrap }
+  .pod-s { order: 1; grid-column: 1 / -1; overflow: hidden } .pod-s h3 { padding: 20px var(--pad) 12px }
+
+  /* place, player, lost to, sets, Elo, change, arrow */
+  .run, .cols { --c: 52px minmax(0, 1.2fr) minmax(0, 1fr) 52px 124px 84px 12px; display: grid; grid-template-columns: var(--c); gap: 14px; align-items: center }
+  .run { position: relative; padding: 14px var(--pad); border-top: 1px solid var(--line); font-size: 17px } .cols { padding: 14px var(--pad) 10px; color: var(--muted); font-size: 14px }
+  .cols + .run { border-top: 0 }
+  .run:has(.hit):hover { background: var(--hover) } .run:has([aria-expanded=true]) { background: var(--accent-soft) }
+  .run:has(.hit)::after { content: ""; grid-column: -2; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -2px } .run:has([aria-expanded=true])::after { rotate: 225deg; translate: 0 2px }
+  .run-n { display: flex; align-items: center; gap: 8px; min-width: 0 } .run-n > a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
+  .lt2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px } .run .lt2 { color: var(--muted) }
+  .run-w, .run-ft, .run-d { text-align: right; white-space: nowrap } .run-w, .run-ft { color: var(--muted) } .run-ft { font-size: 15px }
+  .rows .run-sets { border-bottom: 10px solid var(--sunk) }
+  .noelo .run, .noelo .cols { --c: 52px minmax(0, 1.2fr) minmax(0, 1fr) 52px 12px }
+  .noplace .run-p { visibility: hidden; width: 0 } .noplace .run, .noplace .cols { grid-template-columns: 0 minmax(0, 1.2fr) minmax(0, 1fr) 52px 124px 84px 12px; column-gap: 14px }
+  .noplace.noelo .run, .noplace.noelo .cols { grid-template-columns: 0 minmax(0, 1.2fr) minmax(0, 1fr) 52px 12px }
+
+  .two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px }
+  .li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 16px; align-items: center; padding: 16px var(--pad); border-top: 1px solid var(--line) }
+  .li p { display: flex; align-items: center; gap: 7px; min-width: 0; margin: 0; font-size: 17px } .li .player { font-weight: 700 } .li p > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .li small { grid-column: 1 } .li .delta { grid-column: 2; grid-row: 1 / 3 }
+
+  .duels { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px }
+  .duel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; justify-items: center; gap: 2px 8px; padding: 20px 14px 16px; color: var(--ink); text-align: center } .duel:hover { background: var(--hover); text-decoration: none }
+  .duel .sc { font-size: 26px; font-weight: 750; letter-spacing: -.02em } .duel .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500 } .duel .nm.w { font-weight: 700 } .duel small { grid-column: 1 / -1; margin-top: 6px }
+
+  /* Lost to and three cards in a row need a wide screen: between 1280 and 1500 they overlap. */
+  @media (max-width: 1499px) {
+    .podium { grid-template-columns: 1fr 1fr } .pod[data-pl="1"] { grid-column: 1 / -1 }
+    .lt2 { display: none }
+    .run, .cols { --c: 52px minmax(0, 1fr) 60px 130px 92px 12px } .noelo .run, .noelo .cols { --c: 52px minmax(0, 1fr) 60px 12px }
+    .noplace .run, .noplace .cols { grid-template-columns: 0 minmax(0, 1fr) 60px 130px 92px 12px } .noplace.noelo .run, .noplace.noelo .cols { grid-template-columns: 0 minmax(0, 1fr) 60px 12px }
+  }
+  @media (max-width: 1280px) { .two { grid-template-columns: minmax(0, 1fr) } }
+  @media (max-width: 960px) {
+    .pics { display: none } .open-h { gap: 0 18px; align-items: start } .open-h h1 { font-size: var(--h1) } .lead { font-size: 17px }
+    .links .end { margin-left: 0; flex-basis: 100% } .duels { grid-template-columns: minmax(0, 1fr); gap: 10px }
+    .cols { display: none } .cols + .run { border-top: 0 }
+    .run, .noplace .run, .noelo .run, .noplace.noelo .run { grid-template-columns: 44px minmax(0, 1fr) auto 12px; gap: 2px 11px } .noplace .run { grid-template-columns: 0 minmax(0, 1fr) auto 12px }
+    .run > .run-p { grid-row: 1 / 3 } .run-n { grid-column: 2; grid-row: 1; flex-wrap: wrap; gap: 4px 8px } .run-w { grid-column: 2; grid-row: 2; text-align: left; font-size: 15px } .run-d { grid-column: 3; grid-row: 1 / 3 } .run-ft { display: none } .run:has(.hit)::after { grid-column: 4; grid-row: 1 / 3 }
+    .li p { flex-wrap: wrap; gap: 0 7px }
+  }
+  @media (max-width: 700px) {
+    .podium { grid-template-columns: minmax(0, 1fr); gap: 12px } .pod { padding: 16px 18px } .pod[data-pl="1"] .pod-n { font-size: 25px } .pod-s { order: 0 }
+  }
+  @media (max-width: 600px) { .sec-t .tools, .tools .field { width: 100% } }
+}

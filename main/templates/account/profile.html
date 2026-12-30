@@ -1,0 +1,80 @@
+{% extends 'account/site_base.html' %}
+{% block head_title %}My account{% endblock %}
+{% block card_width %}wide{% endblock %}
+{% block account_nav %}{% include 'account/_manage_nav.html' %}{% endblock %}
+{% block card %}
+<div class="d-flex align-items-center flex-wrap gap-2 mb-2">
+  <h1 class="mb-0 me-2">{{ user.username }}</h1>
+  {% if user.is_superuser %}<span class="badge bg-danger">Superuser</span>{% elif user.is_staff %}<span class="badge bg-danger">Staff</span>{% endif %}
+</div>
+<dl class="row mb-0">
+  <dt class="col-sm-4">Email</dt>
+  <dd class="col-sm-8 text-break">
+    {% for e in email_addresses %}
+      {% if e.primary %}{{ e.email }}
+        {% if e.verified %}<span class="badge bg-success">Verified</span>{% else %}<span class="badge bg-secondary">Not verified</span>{% endif %}
+      {% endif %}
+    {% empty %}
+      {{ user.email|default:"None" }}
+    {% endfor %}
+    <a class="small ms-1" href="{% url 'account_email' %}">Change</a>
+  </dd>
+  <dt class="col-sm-4">Member since</dt>
+  <dd class="col-sm-8">{{ user.date_joined|date:"M j, Y" }}</dd>
+  <dt class="col-sm-4">Linked player</dt>
+  <dd class="col-sm-8">
+    {% if profile.player %}
+      <a href="{% url 'player_detail' profile.player.id %}">{{ profile.player.name }}</a>
+      {% if profile.player_verified %}<span class="badge bg-success">Verified</span>{% else %}<span class="badge bg-secondary">Not verified yet</span>{% endif %}
+    {% else %}
+      <span class="text-secondary">None yet. A site admin can link your account to your player page.</span>
+    {% endif %}
+  </dd>
+</dl>
+
+{% with managed=user.managed_series.all %}{% if managed %}
+<h2>Series I manage</h2>
+<ul class="mb-3">
+  {% for s in managed %}<li><a href="{% url 'series_detail' s.slug %}">{{ s.name }}</a> &middot; <a class="small" href="{% url 'series_manage' s.slug %}">Edit details</a></li>{% endfor %}
+</ul>
+{% endif %}{% endwith %}
+
+<h2>Today's usage</h2>
+{% if user.is_staff %}
+  <p class="small text-secondary">Staff accounts have no daily limits.</p>
+{% endif %}
+<div class="table-responsive">
+<table class="table table-sm align-middle mb-1" id="usage-table">
+  <thead><tr><th>Feature</th><th class="text-end">Used today</th><th class="text-end">Daily limit</th><th style="width: 35%"></th></tr></thead>
+  <tbody>
+  {% for row in usage %}
+    <tr data-usage="{{ row.key }}">
+      <td>{{ row.label }}</td>
+      <td class="text-end">{{ row.used }}</td>
+      <td class="text-end">{% if row.limit %}{{ row.limit }}{% else %}No limit{% endif %}</td>
+      <td>
+        {% if row.limit %}
+        <div class="progress" style="height: 8px;" title="{{ row.remaining }} left today">
+          <div class="progress-bar {% if row.percent >= 100 %}bg-danger{% elif row.percent >= 75 %}bg-warning{% endif %}" role="progressbar" style="width: {{ row.percent }}%"></div>
+        </div>
+        {% endif %}
+      </td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+<p class="small text-secondary mb-0">Limits reset at midnight UTC.</p>
+{% endblock %}
+
+{% block below_card %}
+<div class="card border-danger mt-4" style="border-radius: 12px;">
+  <div class="card-body p-3 d-flex align-items-center flex-wrap gap-2">
+    <div class="me-auto">
+      <strong>Delete my account</strong>
+      <div class="small text-secondary">Removes your login and usage history. Results and stats on the site are not affected.</div>
+    </div>
+    <a class="btn btn-outline-danger btn-sm" href="{% url 'account_delete' %}">Delete account&hellip;</a>
+  </div>
+</div>
+{% endblock %}

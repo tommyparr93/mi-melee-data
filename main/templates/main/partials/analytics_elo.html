@@ -1,0 +1,165 @@
+{% load pr_badges %}
+<!-- Filters (auto-apply on change) -->
+<div class="card shadow-sm mb-4">
+    <div class="card-body py-2">
+        <div class="row align-items-center g-3">
+            <div class="col-auto"><label class="col-form-label col-form-label-sm text-muted" for="elo-an-region">Region</label></div>
+            <div class="col-auto">
+                <select id="elo-an-region" class="form-select form-select-sm" name="region" data-elo-filter
+                        hx-get="{% url 'analytics_elo' %}" hx-target="#analytics-content" hx-trigger="change" hx-include="[data-elo-filter]">
+                    {% for value, label in region_choices %}
+                    <option value="{{ value }}" {% if board.region == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+            <div class="col-auto"><label class="col-form-label col-form-label-sm text-muted" for="elo-an-season">Upsets and gains in</label></div>
+            <div class="col-auto">
+                <select id="elo-an-season" class="form-select form-select-sm" name="season" data-elo-filter
+                        hx-get="{% url 'analytics_elo' %}" hx-target="#analytics-content" hx-trigger="change" hx-include="[data-elo-filter]">
+                    <option value="">All time</option>
+                    {% for s in seasons %}
+                    <option value="{{ s.id }}" {% if selected_season == s.id %}selected{% endif %}>{{ s.name }}</option>
+                    {% endfor %}
+                </select>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% if season_chart_id %}
+<div class="card shadow-sm mb-4">
+    <div class="card-body" hx-get="{% url 'elo_season_chart' season_chart_id %}" hx-trigger="load" hx-swap="innerHTML">
+        <div class="text-muted small py-5 text-center">Loading the season chart&hellip;</div>
+    </div>
+</div>
+{% endif %}
+
+<div class="row g-4 mb-4">
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h5 class="mb-0">Rating distribution</h5>
+                <small class="text-muted">{{ dist_total }} players · {{ provisional_sets }}+ sets, active in the last 12 months · current ratings</small>
+            </div>
+            <div class="card-body">
+                {% if dist_total %}
+                <div style="position: relative; height: 300px;"><canvas id="elo-dist-chart" aria-label="Number of players per 100-point Elo band"></canvas></div>
+                {% else %}
+                <div class="text-muted text-center py-5">No rated players here yet.</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-6">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h5 class="mb-0">Elo rank vs PR rank</h5>
+                {% if comparison %}
+                <small class="text-muted">
+                    {{ comparison.season.name }} · ratings as of {{ comparison.as_of|date:"M j, Y" }} ·
+                    {% if comparison.spearman is not None %}rank correlation <strong>{{ comparison.spearman }}</strong> over {{ comparison.compared }} ranked players (1.0 = same order){% else %}too few ranked players to compare{% endif %}
+                </small>
+                {% endif %}
+            </div>
+            <div class="card-body">
+                {% if comparison %}
+                <div style="position: relative; height: 300px;"><canvas id="elo-pr-chart" aria-label="Each ranked player's PR rank against their Elo rank"></canvas></div>
+                <details class="mt-2">
+                    <summary class="small text-muted" style="cursor: pointer;">Table view</summary>
+                    <table class="table table-sm small mt-2 mb-0">
+                        <thead class="table-light"><tr><th>PR</th><th>Player</th><th class="text-end">Elo</th><th class="text-end">Elo rank</th><th class="text-end">Difference</th></tr></thead>
+                        <tbody>
+                        {% for r in comparison.rows %}
+                        <tr>
+                            <td class="fw-bold">{{ r.pr_rank }}</td>
+                            <td><a href="{% url 'player_detail' r.player_id %}" class="text-decoration-none">{{ r.name|clean_tag }}</a></td>
+                            <td class="text-end">{% if r.rating is not None %}{{ r.rating|floatformat:0 }}{% else %}–{% endif %}</td>
+                            <td class="text-end">{% if r.elo_rank %}#{{ r.elo_rank }}{% else %}–{% endif %}</td>
+                            <td class="text-end {% if r.diff > 0 %}text-success{% elif r.diff < 0 %}text-danger{% else %}text-muted{% endif %}"
+                                title="Positive: Elo ranks this player higher than the PR">
+                                {% if r.diff is None %}–{% elif r.diff > 0 %}+{{ r.diff }}{% else %}{{ r.diff }}{% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                        </tbody>
+                    </table>
+                </details>
+                <p class="small text-muted mt-2 mb-0">The PR is decided by people; Elo is evidence. It judges all of a player's history, while the PR judges one season.</p>
+                {% else %}
+                <div class="text-muted text-center py-5">No Michigan PR season with results yet.</div>
+                {% endif %}
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row g-4 mb-4">
+    <div class="col-lg-7">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h5 class="mb-0">Biggest upsets</h5>
+                <small class="text-muted">Sets won by the player Elo gave the smallest chance beforehand{% if board.region != 'all' %} · at least one player from the region{% endif %}</small>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 small">
+                    <thead class="table-light"><tr><th>Winner</th><th>Loser</th><th class="text-end">Chance</th><th>Event</th><th class="text-end">Gain</th></tr></thead>
+                    <tbody>
+                    {% for u in upsets %}
+                    <tr>
+                        <td><a href="{% url 'player_detail' u.winner_id %}" class="fw-semibold text-decoration-none">{{ u.winner_name|clean_tag }}</a>
+                            <span class="text-muted">({{ u.winner_before|floatformat:0 }})</span></td>
+                        <td><a href="{% url 'player_detail' u.loser_id %}" class="text-decoration-none">{{ u.loser_name|clean_tag }}</a>
+                            <span class="text-muted">({{ u.loser_before|floatformat:0 }})</span></td>
+                        <td class="text-end fw-bold">{{ u.pct }}%</td>
+                        <td><a href="{% url 'tournament_details' u.tournament_id %}" class="text-decoration-none">{{ u.tournament_name }}</a>
+                            <div class="text-muted">{{ u.round }}{% if u.score %} · {{ u.score }}{% endif %} · {{ u.date|date:"M j, Y" }}</div></td>
+                        <td class="text-end text-success fw-bold">+{{ u.winner_delta|floatformat:0 }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="5" class="text-center text-muted py-4">No rated sets here.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    <div class="col-lg-5">
+        <div class="card shadow-sm h-100">
+            <div class="card-header bg-white">
+                <h5 class="mb-0">Biggest single-event gains</h5>
+                <small class="text-muted">Net change at one event, counting sets after a player's first {{ provisional_sets }}</small>
+            </div>
+            <div class="table-responsive">
+                <table class="table table-sm align-middle mb-0 small">
+                    <thead class="table-light"><tr><th>Player</th><th>Event</th><th class="text-end">Elo</th><th class="text-end">Gain</th></tr></thead>
+                    <tbody>
+                    {% for g in gains %}
+                    <tr>
+                        <td><a href="{% url 'player_detail' g.player_id %}" class="fw-semibold text-decoration-none">{{ g.name|clean_tag }}</a>
+                            <div class="text-muted">{{ g.wins }}-{{ g.losses }} in counted sets</div></td>
+                        <td><a href="{% url 'tournament_details' g.tournament_id %}" class="text-decoration-none">{{ g.tournament_name }}</a>
+                            <div class="text-muted">{{ g.date|date:"M j, Y" }}</div></td>
+                        <td class="text-end text-nowrap">{% if g.before is not None %}{{ g.before|floatformat:0 }}&rarr;{{ g.after|floatformat:0 }}{% endif %}</td>
+                        <td class="text-end text-success fw-bold">+{{ g.gain|floatformat:0 }}</td>
+                    </tr>
+                    {% empty %}
+                    <tr><td colspan="4" class="text-center text-muted py-4">No rated events here.</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script id="elo-dist-data" type="application/json">{{ dist_json|safe }}</script>
+<script id="elo-pr-data" type="application/json">{{ scatter_json|safe }}</script>
+{% include 'main/elo/_chart_loader.html' %}
+<script>
+window.eloWhenReady(function () {
+    var d = document.getElementById('elo-dist-chart');
+    if (d) window.EloCharts.histogram(d, JSON.parse(document.getElementById('elo-dist-data').textContent));
+    var p = document.getElementById('elo-pr-chart');
+    if (p) window.EloCharts.rankScatter(p, JSON.parse(document.getElementById('elo-pr-data').textContent));
+});
+</script>

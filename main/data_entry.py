@@ -328,6 +328,42 @@ def enter_tournament(tournament_url: str, is_pr_eligible: bool = True, player_li
                 query_parameters = (event_id, player_id, placement)
                 cur.execute(sql_query, query_parameters)
 
+    # Per-game stages and characters. Best effort: a miss is picked up by backfill_games.
+    # settings.STARTGG_IMPORT_GAMES = False turns it off.
+    from django.conf import settings
+    if getattr(settings, 'STARTGG_IMPORT_GAMES', True):
+        try:
+            from .games_import import import_event_games
+            time.sleep(1)  # API rate limit
+            import_event_games(event_id, smashggToken)
+        except Exception as e:
+            from .models import SyncErrorLog
+            SyncErrorLog.objects.create(tournament_name=t_name[:255], tournament_slug=tournament_slug,
+                                        error_message=f'Game import for event {event_id}: {e}')
+
+    # Tournament picture for the journey map and lists. Best effort: a miss is picked
+    # up by pull_tournament_images. settings.STARTGG_IMPORT_IMAGES = False turns it off.
+    if getattr(settings, 'STARTGG_IMPORT_IMAGES', True):
+        try:
+            from .tournament_images import save_tournament_image
+            time.sleep(1)  # API rate limit
+            save_tournament_image(Tournament.objects.get(id=event_id), smashggToken)
+        except Exception as e:
+            from .models import SyncErrorLog
+            SyncErrorLog.objects.create(tournament_name=t_name[:255], tournament_slug=tournament_slug,
+                                        error_message=f'Tournament image for event {event_id}: {e}')
+
+    # Best effort: join a confirmed series (weeklies). A miss is picked up by group_tournament_series.
+    try:
+        from .series import assign_series_for_tournament
+        assign_series_for_tournament(Tournament.objects.get(id=event_id))
+    except Exception as exc:
+        print(f"Series assignment skipped for {tournament_slug}: {exc}")
+
+    # New sets can make players PR notable (beat a PR-eligible player this season).
+    from .pr_notable import request_recompute as request_pr_notable
+    request_pr_notable()
+
     # Best effort, after the import has saved: a miss is picked up by backfill_player_slugs.
     new_player_ids = [player.id for player in players_to_create]
     for start in range(0, len(new_player_ids), 50):

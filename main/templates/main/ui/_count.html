@@ -1,0 +1,1 @@
+{% load ui %}<span class="muted end" id="count" role="status"{% if swapped %} hx-swap-oob="true"{% endif %}>{% if view != 'map' or not place %}{{ total|commas }} {{ thing }}{% if thing != 'series' %}{{ total|pluralize }}{% endif %}{% if season %} in {{ season.name }}{% endif %}{% if filtered %} <a href="{{ request.path }}">Clear filters</a>{% endif %}{% endif %}</span>

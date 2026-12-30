@@ -1,0 +1,33 @@
+/* Power rankings: the nominations and the grid. A season's page is season.css. */
+@layer page {
+  .up { color: var(--up); font-weight: 600 } .down { color: var(--down); font-weight: 600 }
+
+
+  .page-t { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; margin: 8px 0 20px }
+  .short .player { vertical-align: middle } .short td:first-child { overflow-wrap: anywhere } @media (min-width: 701px) { .only-s { display: none } }
+  /* a column's name sorts by it. The arrow keeps its room, so nothing moves when it shows. */
+  .by { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: inherit } .by:hover { color: var(--ink); text-decoration: none } .by i { font-size: 9px; font-style: normal; opacity: 0 } .by:is(:hover, :focus-visible) i { opacity: .5 } .r .by { flex-direction: row-reverse } [aria-sort] .by { color: var(--ink); font-weight: 650 } [aria-sort] .by i { opacity: 1 }
+  /* The table scrolls in its own box. Where all of it fits across, rankings.js adds .fits and the page scrolls instead. */
+  .grid-b { overflow: auto; max-height: calc(100dvh - var(--top-h) - 110px) } .grid-b.fits { overflow: visible; max-height: none } .fits .gridt thead th { top: var(--top-h) } .fits .gridt thead th:first-child { border-top-left-radius: var(--r) } .fits .gridt thead th:last-child { border-top-right-radius: var(--r) } .fits .gridt tbody tr:last-child th { border-bottom-left-radius: var(--r) } .fits .gridt tbody tr:last-child td:last-child { border-bottom-right-radius: var(--r) }
+  .gridt { min-width: 100%; border-collapse: separate; border-spacing: 0 } .gridt th, .gridt td { height: 44px; min-width: 62px; padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap }
+  .gridt thead th { position: sticky; top: 0; z-index: 2; height: 130px; padding: 0; background: var(--card); vertical-align: bottom } .gridt thead a { display: flex; align-items: flex-end; justify-content: center; height: 130px; padding-bottom: 10px; color: var(--ink) } .gridt thead a:hover { color: var(--accent) } .gridt thead a span { max-height: 118px; overflow: hidden; writing-mode: vertical-rl; rotate: 180deg; font-weight: 600; text-overflow: ellipsis }
+  .gridt td { padding: 0 } .gridt td a { display: grid; place-items: center; height: 48px; color: inherit } .gridt td a:hover { text-decoration: none; box-shadow: inset 0 0 0 2px currentColor } .gridt :is(td, thead th) a:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px }
+ 
+  .gridt tbody th { position: sticky; left: 0; z-index: 1; padding-left: 20px; background: var(--card); text-align: left } .gridt tbody .player { max-width: 170px; min-height: 40px } .gridt thead th:first-child { left: 0; z-index: 3 } .gridt td.up { background: var(--up-soft) } .gridt td.down { background: var(--down-soft) } .gridt .same { background: var(--sunk) }
+
+  /* the sets behind a score: a pop-up, or a card above the grid */
+  .pop-d { width: min(620px, calc(100vw - 24px)); max-height: calc(100dvh - 32px); padding: 0; overflow: auto; overscroll-behavior: contain; border: 0; border-radius: var(--r); background: var(--card); color: var(--ink); box-shadow: var(--pop) } .pop-d::backdrop { background: #13232e99 }
+  .pop-b { min-height: 220px; padding: 26px 0 0 } .pop-x { position: sticky; top: 8px; z-index: 2; float: right; display: grid; place-items: center; width: 44px; height: 44px; margin: 8px 8px 0 0; padding: 0; border: 0; border-radius: var(--round); background: var(--card); cursor: pointer } .pop-x:hover { background: var(--hover) } .pop-x svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round }
+  .pair { max-width: 620px; margin-bottom: var(--gap); padding-top: 24px }
+  .vs { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 16px; align-items: center; clear: both; padding: 0 var(--pad); font-size: 22px } .vs a { display: flex; align-items: center; gap: 12px; min-height: 48px } .vs a span { min-width: 0; overflow-wrap: anywhere } .vs a:first-child { justify-content: flex-end; text-align: right } .vs-n { font-size: 40px; font-weight: 740; white-space: nowrap }
+  .vs-s { margin: 4px 0 16px; text-align: center; max-width: none } .vs-l { margin: 0; padding: 0; list-style: none } .vs-l li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center; min-height: 64px; padding: 9px var(--pad); border-top: 1px solid var(--line) }
+  .vs-e .name { display: block; width: fit-content; max-width: 100%; overflow-wrap: anywhere; font-weight: 600 } .vs-e small { display: block } .vs-w { max-width: 210px; overflow-wrap: anywhere; text-align: right } .vs-c { max-width: none; margin: 0; padding: 16px var(--pad) 22px; border-top: 1px solid var(--line); text-align: center }
+
+
+  @media (max-width: 700px) {
+    .by { gap: 3px } th:not([aria-sort]) > .by i { display: none }
+    .short :is(td, th) { padding-inline: 5px } .short :is(td, th):first-child { padding-left: 16px } .short :is(td, th):last-child { padding-right: 16px } .short .player { max-width: 38vw }
+    .gridt tbody .player { max-width: 104px; min-height: 44px } .gridt tbody th { padding-left: 14px }
+    .vs { gap: 10px; padding: 0 16px; font-size: 18px } .vs a, .vs a:first-child { flex-direction: column; justify-content: flex-start; align-items: center; gap: 6px; text-align: center } .vs a:last-child .char { order: -1 } .vs-n { font-size: 34px } .vs-l li { padding-inline: 16px } .vs-w { max-width: 130px }
+  }
+}

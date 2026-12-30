@@ -1,0 +1,38 @@
+<div class="jv-stats" role="group" aria-label="Running totals">
+    <div class="jv-card">
+        <div class="jv-card-label">Total Distance</div>
+        <div class="jv-card-value"><span data-j="total-miles">0</span> <small>miles</small></div>
+    </div>
+    <div class="jv-card">
+        <div class="jv-card-label">Record</div>
+        <div class="jv-card-value"><span class="jv-w" data-j="total-wins">0</span><span class="jv-dash">–</span><span class="jv-l" data-j="total-losses">0</span></div>
+    </div>
+    <div class="jv-card jv-card-twins" data-j="card-twins" hidden>
+        <div class="jv-card-label">Tournament Wins</div>
+        <div class="jv-card-value"><span data-j="total-twins">0</span></div>
+        <small class="jv-card-sub" data-j="last-twin"></small>
+    </div>
+    <div class="jv-card jv-card-pr" data-j="card-pr" hidden>
+        <div class="jv-card-label">Highest PR</div>
+        <div class="jv-card-value"><span data-j="best-pr">&ndash;</span></div>
+        <small class="jv-card-sub" data-j="best-pr-season"></small>
+    </div>
+    {% if elo_on %}
+    <div class="jv-card jv-card-elo" data-j="card-elo">
+        <div class="jv-card-label">Elo</div>
+        <div class="jv-card-value"><span data-j="elo">&ndash;</span> <span class="jv-delta" data-j="elo-delta"></span></div>
+    </div>
+    {% endif %}
+    <div class="jv-card">
+        <div class="jv-card-label">Sets Played</div>
+        <div class="jv-card-value"><span data-j="total-sets">0</span></div>
+    </div>
+    <div class="jv-card">
+        <div class="jv-card-label">Unique Opponents</div>
+        <div class="jv-card-value"><span data-j="total-opponents">0</span></div>
+    </div>
+    <div class="jv-card">
+        <div class="jv-card-label">Unique Venues</div>
+        <div class="jv-card-value"><span data-j="total-venues">0</span></div>
+    </div>
+</div>

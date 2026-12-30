@@ -1,0 +1,31 @@
+{% extends 'base_new.html' %}
+{% block title %}How Elo works | MI Melee Stats{% endblock %}
+{% block description %}How Elo works on MI Melee Stats, and why it is not the power ranking.{% endblock %}
+{% block preview_title %}How Elo works{% endblock %}
+{% block preview_text %}How Elo works on MI Melee Stats, and why it is not the power ranking.{% endblock %}
+{% block content %}
+<article class="card read">
+<h1>How Elo works</h1>
+<p class="lead"><b>Elo is not the power ranking.</b> People decide the Michigan power ranking. Elo is a number worked out from results. It is one thing they can look at.</p>
+<h2>The idea</h2>
+<p>Every player has a number. Win a set and yours goes up. Lose and it goes down. Beating someone rated far above you moves it a lot. Beating someone rated far below you barely moves it.</p>
+<p>The gap between two numbers gives each player’s chance to win. At {{ favourite }} against {{ underdog }}, the higher player wins about {{ chance }}% of the time.</p>
+<table class="plain">
+<thead><tr><th>A 2–1 win at a small weekly</th><th class="r">Elo gained</th></tr></thead>
+<tbody><tr><td>The {{ favourite }} player wins</td><td class="r">{{ expected_gain }}</td></tr><tr><td>The {{ underdog }} player wins</td><td class="r">{{ upset_gain }}</td></tr></tbody></table>
+<h2>What changes how much a set counts</h2>
+<ul>
+<li><b>The event.</b> Majors count more than weeklies.</li>
+<li><b>The score.</b> A 3–0 counts more than a 3–2.</li>
+<li><b>New players.</b> Your first {{ new_player_sets }} rated sets move your number faster, so it finds your level. Until then the site calls you new.</li>
+</ul>
+<h2>Good to know</h2>
+<ul>
+<li>Most players start at {{ start }}. Players on a national or regional ranking may start higher.</li>
+<li>Your number does not drop while you take a break.</li>
+<li>DQs are never rated. Some events aren’t rated either. Those sets say “Not rated”.</li>
+<li>Records count every finished set except DQs, so a record can cover more sets than Elo does.</li>
+<li>All numbers are worked out again when results change, so an old number can shift a little.</li>
+</ul>
+</article>
+{% endblock %}

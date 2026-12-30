@@ -1,0 +1,195 @@
+{% extends 'base.html' %}
+{% block title %}Michigan Melee - Elo Ratings{% endblock %}
+
+{% block content %}
+<style>
+    .elo-board th a { color: inherit; text-decoration: none; white-space: nowrap; }
+    .elo-board th a.active { color: #0d6efd; }
+    .elo-row { cursor: pointer; }
+    .elo-row:hover td { background: #f8f9fa; }
+    .elo-row.open td { background: #eef4ff; }
+    .elo-exp td { background: #fbfcfe; }
+    .elo-char { width: 22px; height: 22px; object-fit: contain; }
+    .elo-up { color: #198754 !important; font-weight: 600; }
+    .elo-down { color: #dc3545 !important; font-weight: 600; }
+    .elo-side .card-header { font-size: 0.8rem; letter-spacing: 0.4px; }
+    .elo-mover { font-size: 0.9rem; }
+    .elo-board.htmx-request { opacity: 0.55; transition: opacity .15s; }
+</style>
+
+<div class="d-flex flex-wrap align-items-center justify-content-between gap-3 mt-4 mb-3">
+    <div>
+        <h1 class="h2 fw-bold mb-0">Elo Ratings</h1>
+        <div class="text-muted small">Evidence for the Michigan PR team, built from every PR-eligible set. The PR itself is decided by people.</div>
+    </div>
+    <div class="d-flex flex-wrap align-items-center gap-2">
+        <div class="btn-group" role="group" aria-label="Region">
+            <button type="button" class="btn btn-sm {% if board.region == 'mi' %}btn-primary{% else %}btn-outline-primary{% endif %}" data-region="mi">MI only</button>
+            <button type="button" class="btn btn-sm {% if board.region == 'all' %}btn-primary{% else %}btn-outline-primary{% endif %}" data-region="all">All</button>
+        </div>
+        <input type="search" name="q" form="elo-filters" value="{{ board.search }}" placeholder="Search players..."
+               class="form-control form-control-sm" style="width: 200px;" aria-label="Search players">
+    </div>
+</div>
+
+<div class="row g-4">
+    <div class="col-lg-9">
+        <div class="card shadow-sm border-0">
+            <div id="elo-board" class="elo-board">
+                {% include 'main/elo/_board.html' %}
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-3 elo-side">
+        <form id="elo-filters" class="card shadow-sm border-0 mb-3"
+              hx-get="{% url 'elo_leaderboard' %}" hx-target="#elo-board" hx-push-url="true"
+              hx-trigger="change, keyup changed delay:300ms from:input[name='q'], search from:input[name='q']"
+              hx-indicator="#elo-board">
+            <div class="card-header bg-white fw-bold text-uppercase text-muted">Filters</div>
+            <div class="card-body">
+                <label class="form-label small fw-bold text-muted mb-1" for="elo-region">Region</label>
+                <select name="region" id="elo-region" class="form-select form-select-sm mb-3">
+                    {% for value, label in region_choices %}
+                    <option value="{{ value }}" {% if board.region == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+
+                <label class="form-label small fw-bold text-muted mb-1" for="elo-season">As of PR season end</label>
+                <select name="season" id="elo-season" class="form-select form-select-sm mb-2" data-exclusive="elo-year">
+                    <option value="">Now</option>
+                    {% for s in seasons %}
+                    <option value="{{ s.id }}" {% if board.season_id == s.id %}selected{% endif %}>{{ s.name }}</option>
+                    {% endfor %}
+                </select>
+                <label class="form-label small fw-bold text-muted mb-1" for="elo-year">or as of year end</label>
+                <select name="year" id="elo-year" class="form-select form-select-sm mb-3" data-exclusive="elo-season">
+                    <option value="">Now</option>
+                    {% for y in years %}
+                    <option value="{{ y }}" {% if board.year == y and not board.season_id %}selected{% endif %}>{{ y }}</option>
+                    {% endfor %}
+                </select>
+
+                <label class="form-label small fw-bold text-muted mb-1" for="elo-min-sets">Minimum sets</label>
+                <input type="number" min="0" max="500" step="1" name="min_sets" id="elo-min-sets"
+                       value="{{ board.min_sets }}" class="form-control form-control-sm mb-3">
+
+                <label class="form-label small fw-bold text-muted mb-1" for="elo-active">Active (a set in the)</label>
+                <select name="active" id="elo-active" class="form-select form-select-sm">
+                    {% for value, label in active_choices %}
+                    <option value="{{ value }}" {% if board.active_days == value %}selected{% endif %}>{{ label }}</option>
+                    {% endfor %}
+                </select>
+                <input type="hidden" name="sort" id="elo-sort" value="{{ sort }}">
+                <input type="hidden" name="dir" id="elo-dir" value="{{ dir }}">
+                <a href="{% url 'elo_leaderboard' %}" class="d-inline-block small mt-3">Reset to Michigan defaults</a>
+            </div>
+        </form>
+
+        {% include 'main/elo/_movers.html' %}
+
+        <details class="card shadow-sm border-0 mb-3">
+            <summary class="card-header bg-white fw-bold text-uppercase text-muted" style="cursor: pointer;">How Elo works here</summary>
+            <div class="card-body small">
+                <p><strong>Evidence, not the ranking.</strong> The Michigan PR is decided by people. Elo is one more piece of
+                    evidence for them: it has matched each season's PR #1, but it judges all of a player's history, while the PR
+                    judges one season.</p>
+                <p><strong>Which sets count.</strong> Every PR-eligible set at a dated tournament, including out-of-state events.
+                    Ratings are rebuilt from scratch in date order after each import.</p>
+                <p><strong>How much a set moves you.</strong> A win against the odds moves you more than an expected one. Base K is
+                    {{ base_k|floatformat:0 }}, scaled by the tournament tier, by the score (a sweep counts 1.5&times;, a 3-2 0.83&times;) and,
+                    for a player's first {{ provisional_sets }} sets, by a new-player boost. A 400-point gap means about 10:1 odds.</p>
+                {% if tiers %}
+                <table class="table table-sm mb-3">
+                    <thead><tr><th>Tier</th><th class="text-end">From</th><th class="text-end">K &times;</th></tr></thead>
+                    <tbody>
+                    {% for t in tiers %}
+                        <tr><td>{{ t.name }}</td><td class="text-end">{% if t.min_entrants is not None %}{{ t.min_entrants }}+{% else %}by hand{% endif %}</td><td class="text-end">{{ t.k_multiplier|floatformat:2 }}</td></tr>
+                    {% endfor %}
+                    </tbody>
+                </table>
+                {% endif %}
+                <p><strong>Starting ratings.</strong> Everyone starts at {{ default_rating }} unless seeded: players with a
+                    national (SSBMRank) or out-of-state regional rank start higher. Michigan PR history is deliberately not
+                    used as a seed, so the rating stays independent of the PR.</p>
+                <p class="mb-0"><strong>Provisional.</strong> Players with fewer than {{ provisional_sets }} rated sets are
+                    provisional. There is no decay: an inactive player keeps their last rating, which is why the board
+                    defaults to players active in the last 12 months.</p>
+            </div>
+        </details>
+    </div>
+</div>
+
+{% include 'main/elo/_chart_loader.html' %}
+<script>
+(function () {
+    var form = document.getElementById('elo-filters');
+    var region = document.getElementById('elo-region');
+
+    // Header MI/All buttons drive the sidebar region select.
+    document.querySelectorAll('[data-region]').forEach(function (btn) {
+        btn.addEventListener('click', function () {
+            region.value = btn.getAttribute('data-region');
+            region.dispatchEvent(new Event('change', {bubbles: true}));
+        });
+    });
+    function syncRegionButtons() {
+        document.querySelectorAll('[data-region]').forEach(function (btn) {
+            var on = btn.getAttribute('data-region') === region.value;
+            btn.classList.toggle('btn-primary', on);
+            btn.classList.toggle('btn-outline-primary', !on);
+        });
+    }
+    region.addEventListener('change', syncRegionButtons);
+
+    // "As of season" and "as of year" are alternatives: picking one clears the other.
+    form.querySelectorAll('[data-exclusive]').forEach(function (sel) {
+        sel.addEventListener('change', function () {
+            if (sel.value) document.getElementById(sel.getAttribute('data-exclusive')).value = '';
+        });
+    });
+    // A new filter starts again from page 1 but keeps the current sort.
+    form.addEventListener('htmx:configRequest', function (e) {
+        delete e.detail.parameters.page;
+        // Leave defaults out so shared URLs stay short (the server applies the same defaults).
+        var p = e.detail.parameters;
+        ['season', 'year', 'q'].forEach(function (k) { if (!p[k]) delete p[k]; });
+        if (p.region === 'mi') delete p.region;
+        if (String(p.min_sets) === '{{ provisional_sets }}') delete p.min_sets;
+        if (String(p.active) === '{{ default_active }}') delete p.active;
+        if (e.detail.parameters.sort === 'rank' && e.detail.parameters.dir === 'asc') {
+            delete e.detail.parameters.sort; delete e.detail.parameters.dir;
+        }
+    });
+
+    var board = document.getElementById('elo-board');
+    // Keep the form's hidden sort fields in step with the table after any swap.
+    document.body.addEventListener('htmx:afterSwap', function (e) {
+        if (e.detail.target !== board) return;
+        var t = board.querySelector('[data-sort]');
+        if (t) {
+            document.getElementById('elo-sort').value = t.getAttribute('data-sort');
+            document.getElementById('elo-dir').value = t.getAttribute('data-dir');
+        }
+    });
+
+    // Click a row to show that player's rating chart underneath it.
+    board.addEventListener('click', function (e) {
+        var row = e.target.closest('.elo-row');
+        if (!row || e.target.closest('a')) return;
+        var exp = row.nextElementSibling;
+        var open = exp.classList.contains('d-none');
+        exp.classList.toggle('d-none', !open);
+        row.classList.toggle('open', open);
+        row.setAttribute('aria-expanded', open ? 'true' : 'false');
+        if (open) htmx.trigger(exp.querySelector('[hx-get]'), 'elo-open');
+    });
+    board.addEventListener('keydown', function (e) {
+        if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('elo-row')) {
+            e.preventDefault();
+            e.target.click();
+        }
+    });
+})();
+</script>
+{% endblock %}

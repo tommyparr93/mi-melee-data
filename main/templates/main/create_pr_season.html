@@ -21,7 +21,7 @@
   <button type="button" id="add-pr-season-result-btn">Add PR Season Result</button>
   <button type="submit">Save</button>
 </form>
-<script src="https://code.jquery.com/jquery-3.6.0.min.js"></script>
+{% load static %}<script src="{% static 'vendor/jquery/jquery-3.6.0.min.js' %}"></script>
 <script>
 $(document).ready(function() {
   var formCount = document.getElementById('id_form-TOTAL_FORMS').value;

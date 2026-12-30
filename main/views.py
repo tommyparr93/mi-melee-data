@@ -1,6 +1,7 @@
 import json
 import re
 import requests
+from .site_settings import feature_required
 from django.db import transaction, models
 from django.http import HttpResponse
 from django.core.paginator import Paginator
@@ -21,17 +22,32 @@ from django.views.generic.detail import DetailView
 from django.shortcuts import render, reverse, redirect
 from collections import namedtuple, defaultdict
 from django.urls import reverse_lazy
-from django.db.models import Count, Q, F, FloatField, Case, When, Value, Prefetch, Max, IntegerField
+from django.db.models import Count, Sum, Q, F, FloatField, Case, When, Value, Prefetch, Max, IntegerField
 from django.db.models.functions import Cast, Lower
 from django.core.cache import cache
 from django.utils.decorators import method_decorator
 from functools import wraps
 from urllib.parse import urlencode
+from django.contrib.auth.views import redirect_to_login
+from django.core.exceptions import PermissionDenied
 
 # Admin tools are superuser-only. Match base.html's `is_superuser` convention
 # (the only staff are superusers). Hiding a menu link is not access control:
 # every view that changes data needs this or an equivalent server-side check.
-superuser_required = user_passes_test(lambda u: u.is_superuser)
+def superuser_required(view_func):
+    """Logged-out visitors go to the login page; logged-in non-superusers get 403.
+
+    Not user_passes_test: that sends *logged-in* users to the login page too, and
+    allauth sends a logged-in user straight back to ?next=, which would loop.
+    """
+    @wraps(view_func)
+    def wrapper(request, *args, **kwargs):
+        if not request.user.is_authenticated:
+            return redirect_to_login(request.get_full_path())
+        if not request.user.is_superuser:
+            raise PermissionDenied
+        return view_func(request, *args, **kwargs)
+    return wrapper
 
 class HomeView(generic.TemplateView):
     template_name = 'main/home.html'
@@ -42,6 +58,8 @@ class HomeView(generic.TemplateView):
         context['total_tournaments'] = Tournament.objects.count()
         context['total_sets'] = Set.objects.count()
         context['recent_tournaments'] = Tournament.objects.order_by('-date')[:5]
+        from .views_series import this_week_strip
+        context['this_week'] = this_week_strip()
         return context
 
 
@@ -321,8 +339,21 @@ def merge_accounts(main_account, duplicate_account):
         if not EloSeedOverride.objects.filter(player_id=main_account).exists():
             EloSeedOverride.objects.filter(player_id=duplicate_account).update(player_id=main_account)
 
+        # Newer player-linked data (replays, per-game rows, aliases, accounts). Without
+        # this, deleting the duplicate would blank (SET_NULL) or delete (CASCADE) it.
+        from .models import Game, PlayerTagAlias, ReplayPlayerGame, ReplaySet, UserProfile
+        Game.objects.filter(winner_id=duplicate_account).update(winner_id=main_account)
+        ReplaySet.objects.filter(player1_id=duplicate_account).update(player1_id=main_account)
+        ReplaySet.objects.filter(player2_id=duplicate_account).update(player2_id=main_account)
+        ReplayPlayerGame.objects.filter(player_id=duplicate_account).update(player_id=main_account)
+        UserProfile.objects.filter(player_id=duplicate_account).update(player_id=main_account)
+        known = PlayerTagAlias.objects.filter(player_id=main_account).values('alias')
+        PlayerTagAlias.objects.filter(player_id=duplicate_account).exclude(alias__in=known).update(player_id=main_account)
+
         # Delete the old player record
         Player.objects.filter(id=duplicate_account).delete()
+        from .pr_notable import request_recompute as request_pr_notable
+        request_pr_notable()
 
         # UpdateWinnerID
         Set.objects.filter(
@@ -496,10 +527,24 @@ def _round_sort_key(round_name):
 
 
 class TournamentListView(generic.ListView):
+    """Tournaments with filters (series, tier, dates, season, place, size,
+    region, online, replays) and two layouts, ?view=table or ?view=cards.
+    Filter changes swap #tournament-results through HTMX and push the URL, so
+    every filtered view is a shareable link. Filter logic is in views_series."""
     model = Tournament
     template_name = 'main/tournaments.html'
     context_object_name = 'tournaments'
-    paginate_by = 25
+
+    def get_paginate_by(self, queryset):
+        return 24 if self._view_mode() == 'cards' else 25
+
+    def get_template_names(self):
+        if self.request.headers.get('HX-Request') and self.request.headers.get('HX-Target') == 'tournament-results':
+            return ['main/series/_tournament_results.html']
+        return [self.template_name]
+
+    def _view_mode(self):
+        return 'cards' if self.request.GET.get('view') == 'cards' else 'table'
 
     def _current_sort(self):
         requested = self.request.GET.get('sort', '')
@@ -509,13 +554,21 @@ class TournamentListView(generic.ListView):
         return key, 'desc' if requested.startswith('-') else 'asc'
 
     def _query_string(self, **overrides):
-        """The active search, season and sort as a URL query, without the page number."""
-        params = {name: self.request.GET.get(name) for name in ('q', 'pr_season', 'sort')}
+        """The active search, filters, sort and layout as a URL query, without the page number."""
+        from .views_series import TOURNAMENT_FILTER_PARAMS
+        params = {name: self.request.GET.get(name) for name in TOURNAMENT_FILTER_PARAMS}
         params.update(overrides)
         return urlencode({name: value for name, value in params.items() if value})
 
+    def _tiers(self):
+        if not hasattr(self, '_tier_list'):
+            from .models import EloTier
+            self._tier_list = list(EloTier.objects.all())
+        return self._tier_list
+
     def get_queryset(self):
-        queryset = Tournament.objects.all()
+        from .views_series import filter_tournaments
+        queryset = Tournament.objects.select_related('series')
 
         query = self.request.GET.get('q', '').strip()
         if query:
@@ -525,6 +578,8 @@ class TournamentListView(generic.ListView):
         if pr_season_id is not None:
             queryset = queryset.filter(pr_season_id=pr_season_id)
 
+        queryset = filter_tournaments(self.request, queryset, self._tiers())
+
         key, direction = self._current_sort()
         field = F(TOURNAMENT_SORTS[key][0])
         if key in ('name', 'city'):
@@ -533,8 +588,14 @@ class TournamentListView(generic.ListView):
         return queryset.order_by(order, '-date', '-id')
 
     def get_context_data(self, **kwargs):
+        import datetime
+        from .models import TournamentSeries
+        from .site_settings import feature_enabled
+        from .views_series import effective_tier_name, has_active_filters
         context = super().get_context_data(**kwargs)
         page = context['page_obj']
+        tiers = self._tiers()
+        tiers_by_id = {t.id: t for t in tiers}
 
         # One query for the page's winners. Some events have several first places.
         tournaments = list(page.object_list)
@@ -547,6 +608,9 @@ class TournamentListView(generic.ListView):
         for tournament in tournaments:
             tournament.winners = winners[tournament.id]
             tournament.extra_winner_count = max(len(tournament.winners) - 1, 0)
+            tournament.tier_name = effective_tier_name(tournament, tiers_by_id, tiers)
+            tournament.public_series = (tournament.series if tournament.series_id
+                                        and tournament.series.status == 'confirmed' else None)
         page.object_list = tournaments
 
         current_key, current_direction = self._current_sort()
@@ -562,15 +626,23 @@ class TournamentListView(generic.ListView):
                 'arrow': ('▼' if current_direction == 'desc' else '▲') if is_current else '',
             }
 
+        this_year = datetime.date.today().year
         context.update({
             'pr_seasons': PRSeason.objects.filter(
                 id__in=Tournament.objects.exclude(pr_season=None).values('pr_season'),
                 region_code_id=MICHIGAN_REGION_CODE,
             ).order_by('-end_date'),
+            'series_options': TournamentSeries.objects.filter(status='confirmed').order_by('name').only('name', 'slug'),
+            'tier_options': sorted(tiers, key=lambda t: (t.k_multiplier, t.name)),
+            'year_options': range(this_year, 2017, -1),
+            'show_replay_filter': feature_enabled('replays_public', self.request.user),
+            'view_mode': self._view_mode(),
+            'view_links': {'table': '?' + self._query_string(view=None),
+                           'cards': '?' + self._query_string(view='cards')},
             'sort_links': sort_links,
             'page_query': self._query_string(),
             'page_range': page.paginator.get_elided_page_range(page.number, on_each_side=2, on_ends=1),
-            'has_filters': bool(self.request.GET.get('q') or self.request.GET.get('pr_season')),
+            'has_filters': has_active_filters(self.request),
         })
         return context
 
@@ -641,7 +713,10 @@ class PlayerDetailView(DetailView):
             )
             h2h_data[opp_id]['sets'].append(display)
 
-        # Convert dict to list for pagination/template
+        # Convert dict to list for pagination/template. "Notable" in the PR view:
+        # PR notable this season (main/pr_notable.py) or ranked nationally/elsewhere.
+        from .pr_notable import ranked_elsewhere_ids
+        elsewhere = ranked_elsewhere_ids()
         h2h_list = []
         for opp_id, stats in h2h_data.items():
             total = stats['wins'] + stats['losses']
@@ -651,7 +726,8 @@ class PlayerDetailView(DetailView):
                 'losses': stats['losses'],
                 'win_rate': int((stats['wins'] / total) * 100) if total > 0 else 0,
                 'sets': stats['sets'],
-                'pr_notable': stats['opponent_obj'].pr_notable if stats['opponent_obj'] else False
+                'pr_notable': bool(stats['opponent_obj'] and (stats['opponent_obj'].pr_notable
+                                                               or stats['opponent_obj'].id in elsewhere)),
             })
 
         # Sorting logic (Notable players first)
@@ -692,7 +768,7 @@ class PlayerDetailView(DetailView):
                     'player1_name': player.name, 'player2_name': p2_name,
                     'p1_score': s.player1_score if s.player1_id == player.id else s.player2_score,
                     'p2_score': s.player2_score if s.player1_id == player.id else s.player1_score,
-                    'id': s.id, 'p2_id': p2_id
+                    'id': s.id, 'p2_id': p2_id, 'round': s.location or '',
                 })
 
         # 6. Pagination & Context
@@ -700,6 +776,7 @@ class PlayerDetailView(DetailView):
         context['tournaments'] = Paginator(tournaments, 40).get_page(self.request.GET.get('tournaments_page'))
         context['calculations'] = player_detail_calculations(player, all_sets)
         context['pr_standing'] = _player_pr_standing(player)
+        context['replay_set_ids'] = _replay_set_ids([s.id for s in all_sets])
 
         # Attendance by location, for whatever season filter is applied.
         tournament_regions = {s.tournament_id: s.tournament.region_code_id for s in all_sets if s.tournament_id}
@@ -711,6 +788,13 @@ class PlayerDetailView(DetailView):
         }
 
         return context
+
+
+def _replay_set_ids(set_ids):
+    """Set ids with a published replay (one query), or nothing when replays are off."""
+    from .replays.lookup import published_replay_set_ids
+    from .site_settings import feature_enabled
+    return published_replay_set_ids(set_ids) if feature_enabled('replays_public') else set()
 
 
 class PrSeasonDetailView(DetailView):
@@ -772,7 +856,7 @@ def _season_graphic(request, season):
 
 
 class TournamentDetailView(DetailView):
-    queryset = Tournament.objects.select_related('pr_season')
+    queryset = Tournament.objects.select_related('pr_season', 'series')
     template_name = 'main/tournament_detail.html'
     standings_per_page = 128
 
@@ -795,7 +879,26 @@ class TournamentDetailView(DetailView):
             'has_placements': any(row['placement'] is not None for row in standings),
             'unplaced_count': sum(row['placement'] is None for row in standings),
         })
+        from .site_settings import feature_enabled
+        if feature_enabled('replays_public'):
+            from .models import ReplaySet
+            context['replay_count'] = ReplaySet.objects.filter(tournament=self.object, is_published=True).count()
+        context.update(self._series_nav())
         return context
+
+    def _series_nav(self):
+        """Series badge plus previous/next event in the series (confirmed series, or any for staff)."""
+        series = self.object.series if self.object.series_id else None
+        user = self.request.user
+        if series is None or (series.status != 'confirmed' and not user.is_staff):
+            return {'series': None}
+        siblings = Tournament.objects.filter(series=series).exclude(id=self.object.id).only('id', 'name', 'date')
+        date = self.object.date
+        previous = next_ = None
+        if date:
+            previous = siblings.filter(Q(date__lt=date) | Q(date=date, id__lt=self.object.id)).order_by('-date', '-id').first()
+            next_ = siblings.filter(Q(date__gt=date) | Q(date=date, id__gt=self.object.id)).order_by('date', 'id').first()
+        return {'series': series, 'series_previous': previous, 'series_next': next_}
 
 
 def _tournament_standings(tournament_id):
@@ -868,7 +971,8 @@ def tournament_player_sets(request, pk, player_id):
             'result': result,
         })
     rows.sort(key=lambda row: (_round_sort_key(row['round']), row['id']))
-    return render(request, 'main/partials/tournament_player_sets.html', {'rows': rows})
+    return render(request, 'main/partials/tournament_player_sets.html', {
+        'rows': rows, 'replay_set_ids': _replay_set_ids([row['id'] for row in rows])})
 
 
 class PrEligiblePlayerListView(PlayerListView):
@@ -956,7 +1060,18 @@ def _data_version():
     max_set = Set.objects.aggregate(m=Max('id'))['m'] or 0
     max_tourn = Tournament.objects.aggregate(m=Max('id'))['m'] or 0
     elig = Player.objects.filter(pr_eligible=True).count()
-    return f"{max_set}-{max_tourn}-{elig}"
+    # Elo rebuilds and replay publishing change page content without moving the
+    # ids above, so they are part of the token too.
+    from .models import PlayerRating, ReplaySet
+    elo = PlayerRating.objects.aggregate(m=Max('updated_at'))['m']
+    elo = int(elo.timestamp()) if elo else 0
+    # Count plus id-sum, so unpublishing one set and publishing another still moves it.
+    pub = ReplaySet.objects.filter(is_published=True).aggregate(n=Count('id'), s=Sum('id'))
+    replays = f"{pub['n']}.{pub['s'] or 0}"
+    from .site_settings import get_site_settings
+    switches = get_site_settings().updated_at
+    switches = int(switches.timestamp()) if switches else 0
+    return f"{max_set}-{max_tourn}-{elig}-{elo}-{replays}-{switches}"
 
 
 def cached_partial(timeout=900):
@@ -985,6 +1100,7 @@ def cached_partial(timeout=900):
     return decorator
 
 
+@superuser_required            # outside the cache, so nobody else is served a cached copy
 @cached_partial(timeout=900)
 def pr_table(request):
     # 1. Get eligible players and the active season
@@ -1352,6 +1468,7 @@ def _parse_int_param(request, name, default=None):
         return default
 
 
+@method_decorator(feature_required('analytics_access'), name='dispatch')
 class AnalyticsView(generic.TemplateView):
     """Shell view — renders the tab nav and auto-loads the active tab via HTMX."""
     template_name = 'main/analytics.html'
@@ -1370,6 +1487,11 @@ class AnalyticsView(generic.TemplateView):
             'pr': reverse('analytics_pr'),
             'h2h': reverse('analytics_h2h'),
         }
+        from .site_settings import feature_enabled
+        if feature_enabled('elo_analytics', self.request.user):
+            tab_url_map['elo'] = reverse('analytics_elo')
+        if feature_enabled('stage_analytics', self.request.user):
+            tab_url_map['stages'] = reverse('analytics_stages')
         base = tab_url_map.get(active_tab, tab_url_map['records'])
         context['initial_tab_url'] = base + ('?' + qs if qs else '')
         return context
@@ -1379,6 +1501,7 @@ class AnalyticsView(generic.TemplateView):
 # Tab 1: General (Fun Stats)
 # ---------------------------------------------------------------------------
 
+@method_decorator(feature_required('analytics_access'), name='dispatch')
 @method_decorator(cached_partial(timeout=900), name='dispatch')
 class AnalyticsRecordsView(generic.TemplateView):
     template_name = 'main/partials/analytics_records.html'
@@ -1499,7 +1622,7 @@ class AnalyticsRecordsView(generic.TemplateView):
             'selected_year': selected_year,
             'available_seasons': available_seasons,
             'selected_season': selected_season,
-            'tournaments_per_year_data': json.dumps(per_year_rows, cls=DjangoJSONEncoder),
+            'tournaments_per_year_data': _json_for_script(per_year_rows),
         })
         return context
 
@@ -1508,6 +1631,7 @@ class AnalyticsRecordsView(generic.TemplateView):
 # Tab 2: PR Analytics
 # ---------------------------------------------------------------------------
 
+@method_decorator(feature_required('analytics_access'), name='dispatch')
 class AnalyticsPRView(generic.TemplateView):
     template_name = 'main/partials/analytics_pr.html'
 
@@ -1636,9 +1760,9 @@ class AnalyticsPRView(generic.TemplateView):
             'selected_min_sets': min_sets,
             'top_n_options': [10, 15, 20, 30],
             'min_sets_options': [5, 10, 20, 50],
-            'win_rate_data': json.dumps(win_rate_rows[:top_n], cls=DjangoJSONEncoder),
-            'activity_data': json.dumps(activity_rows[:top_n], cls=DjangoJSONEncoder),
-            'pr_history_data': json.dumps({'seasons': season_order, 'players': pr_history}, cls=DjangoJSONEncoder),
+            'win_rate_data': _json_for_script(win_rate_rows[:top_n]),
+            'activity_data': _json_for_script(activity_rows[:top_n]),
+            'pr_history_data': _json_for_script({'seasons': season_order, 'players': pr_history}),
             'pr_players': pr_players,
             'h2h_table_data': h2h_table_data,
             'pr_table_season_name': pr_table_season_name,
@@ -1650,6 +1774,7 @@ class AnalyticsPRView(generic.TemplateView):
 # Tab 3: Head to Head
 # ---------------------------------------------------------------------------
 
+@method_decorator(feature_required('analytics_access'), name='dispatch')
 class AnalyticsH2HView(generic.TemplateView):
     template_name = 'main/partials/analytics_h2h.html'
 
@@ -1880,9 +2005,13 @@ class AnalyticsH2HView(generic.TemplateView):
             'p3_stats': p3_stats,
             'common_opponents': display_opponents,
             'extra_str': ','.join(str(i) for i in extra_ids),
-            'chart_data': json.dumps(chart_data, cls=DjangoJSONEncoder),
+            'chart_data': _json_for_script(chart_data),
             'chart_title': chart_title,
         })
+        from .site_settings import feature_enabled
+        if feature_enabled('elo_analytics', self.request.user):
+            from .elo_queries import h2h_prediction
+            context['elo_h2h'] = h2h_prediction(p1_id, p2_id)
         return context
 
 
@@ -1915,6 +2044,9 @@ class AnalyticsPlayerSearchView(generic.TemplateView):
 # ---------------------------------------------------------------------------
 # Player Journey Map
 # ---------------------------------------------------------------------------
+
+from .site_settings import feature_required  # noqa: E402
+
 
 def _json_for_script(obj):
     """JSON that is safe to drop inside <script type="application/json">:
@@ -1971,23 +2103,173 @@ def _journey_pr_history(player):
     return seasons, summary
 
 
+@method_decorator(feature_required('journey_access'), name='dispatch')
 class JourneyView(generic.TemplateView):
     """Shell page for the player journey map. Supports deep links:
-    /journey/?player=<id>&year=<yyyy> opens straight onto that journey."""
+    /journey/?player=<id>&year=<yyyy> opens straight onto that journey.
+    With the journey_v2 switch on, the MapLibre page in views_journey renders instead."""
     template_name = 'main/player_journey.html'
+
+    def get(self, request, *args, **kwargs):
+        from .site_settings import feature_enabled
+        if feature_enabled('journey_v2'):
+            from .views_journey import journey_v2_page
+            return journey_v2_page(request)
+        return super().get(request, *args, **kwargs)
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        player_id = _parse_int_param(self.request, 'player')
-        if player_id:
-            p = Player.objects.filter(id=player_id).only('id', 'name').first()
-            if p:
-                context['initial_player'] = p.id
-                context['initial_player_name'] = _clean_player_tag(p.name)
-                context['initial_year'] = _parse_int_param(self.request, 'year')
+        context.update(_journey_initial_context(self.request))
         return context
 
 
+def _journey_initial_context(request):
+    """Deep-link context shared by the Leaflet and MapLibre journey shells."""
+    player_id = _parse_int_param(request, 'player')
+    if player_id:
+        p = Player.objects.filter(id=player_id).only('id', 'name').first()
+        if p:
+            return {
+                'initial_player': p.id,
+                'initial_player_name': _clean_player_tag(p.name),
+                'initial_year': _parse_int_param(request, 'year'),
+            }
+    return {}
+
+
+def _journey_payload(request, player):
+    """Everything both journey pages show for one player: the event list
+    (`journey`, oldest first), year list, PR history and counts. The year comes
+    from ?year= and narrows the events (unknown years mean all time)."""
+    out = {}
+    out['player'] = player
+    out['player_display_name'] = _clean_player_tag(player.name)
+
+    # Fetch all sets for the player + tournament data
+    all_sets = list(Set.objects.filter(
+        Q(player1=player) | Q(player2=player)
+    ).select_related('tournament').order_by('tournament__date'))
+
+    # Group sets by tournament
+    tourney_sets = defaultdict(list)
+    for s in all_sets:
+        if s.tournament_id:
+            tourney_sets[s.tournament_id].append(s)
+
+    # Fetch geocoded, non-online tournaments
+    all_tournaments = list(Tournament.objects.filter(
+        id__in=tourney_sets.keys(),
+        lat__isnull=False,
+        lng__isnull=False,
+    ).exclude(online=True).order_by('date'))
+
+    # PR tracker (independent of the time frame being viewed)
+    pr_seasons, pr_summary = _journey_pr_history(player)
+    out['pr_summary'] = pr_summary
+    out['pr_seasons'] = pr_seasons
+
+    # Year selector: always built from the player's whole history, then the
+    # journey itself is narrowed to the chosen year (stats restart from zero).
+    year_counts = defaultdict(int)
+    for t in all_tournaments:
+        if t.date:
+            year_counts[t.date.year] += 1
+    out['years'] = [{'year': y, 'count': c} for y, c in sorted(year_counts.items())]
+    selected_year = _parse_int_param(request, 'year')
+    if selected_year not in year_counts:
+        selected_year = None          # unknown/blank year means "all time"
+    out['selected_year'] = selected_year
+    out['total_journey_count'] = len(all_tournaments)
+    tournaments = ([t for t in all_tournaments if t.date and t.date.year == selected_year]
+                   if selected_year else all_tournaments)
+
+    if not tournaments:
+        out['journey'] = []
+        out['journey_count'] = 0
+        return out
+
+    # Placements (one query)
+    placements = {
+        res.tournament_id: res.placement
+        for res in TournamentResults.objects.filter(
+            player_id=player.id, tournament_id__in=[t.id for t in tournaments]
+        )
+    }
+
+    # Collect every opponent ID across mapped tournaments, then resolve all
+    # names + notable flags in one query (used for both notable wins and
+    # the expandable per-tournament set list).
+    all_opp_ids = set()
+    for t in tournaments:
+        for s in tourney_sets[t.id]:
+            opp_id = s.player2_id if s.player1_id == player.id else s.player1_id
+            if opp_id:
+                all_opp_ids.add(opp_id)
+
+    opp_lookup = {}      # id -> name
+    notable_ids = set()  # ids that are pr_notable or pr_eligible
+    for p in Player.objects.filter(id__in=all_opp_ids).only('id', 'name', 'pr_notable', 'pr_eligible'):
+        opp_lookup[p.id] = p.name
+        if p.pr_notable or p.pr_eligible:
+            notable_ids.add(p.id)
+
+    journey = []
+    for t in tournaments:
+        t_sets = tourney_sets[t.id]
+        wins = sum(1 for s in t_sets if s.winner_id == player.id)
+        losses = len(t_sets) - wins
+
+        notable_wins = []
+        t_opponents = set()
+        set_list = []
+        for s in t_sets:
+            if s.player1_id == player.id:
+                opp_id = s.player2_id
+                my_score, opp_score = s.player1_score, s.player2_score
+            else:
+                opp_id = s.player1_id
+                my_score, opp_score = s.player2_score, s.player1_score
+
+            if opp_id:
+                t_opponents.add(opp_id)
+            won = s.winner_id == player.id
+            if won and opp_id in notable_ids:
+                notable_wins.append(opp_lookup.get(opp_id, 'Unknown'))
+
+            set_list.append({
+                'set_id': s.id,
+                'opp': opp_lookup.get(opp_id, 'Unknown'),
+                'opp_id': opp_id,
+                'ms': my_score if my_score is not None and my_score >= 0 else None,
+                'os': opp_score if opp_score is not None and opp_score >= 0 else None,
+                'won': won,
+                'round': s.location or '',
+            })
+
+        journey.append({
+            'name': t.name,
+            'date': t.date.isoformat() if t.date else None,
+            'city': t.city or '',
+            'state': t.state or '',
+            'lat': t.lat,
+            'lng': t.lng,
+            'wins': wins,
+            'losses': losses,
+            'notable_wins': notable_wins,
+            'opponent_ids': sorted(t_opponents),
+            'sets': set_list,
+            'entrant_count': t.entrant_count or 0,
+            'placement': placements.get(t.id),
+            'tournament_id': t.id,
+            'slug': t.slug or '',
+        })
+
+    out['journey'] = journey
+    out['journey_count'] = len(journey)
+    return out
+
+
+@method_decorator(feature_required('journey_access'), name='dispatch')
 class JourneyDataView(generic.TemplateView):
     """HTMX partial — returns the map + animation block for a selected player."""
     template_name = 'main/partials/player_journey_map.html'
@@ -2003,133 +2285,15 @@ class JourneyDataView(generic.TemplateView):
         except Player.DoesNotExist:
             return context
 
-        context['player'] = player
-        context['player_display_name'] = _clean_player_tag(player.name)
-
-        # Fetch all sets for the player + tournament data
-        all_sets = list(Set.objects.filter(
-            Q(player1=player) | Q(player2=player)
-        ).select_related('tournament').order_by('tournament__date'))
-
-        # Group sets by tournament
-        tourney_sets = defaultdict(list)
-        for s in all_sets:
-            if s.tournament_id:
-                tourney_sets[s.tournament_id].append(s)
-
-        # Fetch geocoded, non-online tournaments
-        all_tournaments = list(Tournament.objects.filter(
-            id__in=tourney_sets.keys(),
-            lat__isnull=False,
-            lng__isnull=False,
-        ).exclude(online=True).order_by('date'))
-
-        # PR tracker (independent of the time frame being viewed)
-        pr_seasons, pr_summary = _journey_pr_history(player)
-        context['pr_summary'] = pr_summary
-        context['pr_seasons'] = pr_seasons
-        context['pr_data'] = _json_for_script(pr_seasons)
-
-        # Year selector: always built from the player's whole history, then the
-        # journey itself is narrowed to the chosen year (stats restart from zero).
-        year_counts = defaultdict(int)
-        for t in all_tournaments:
-            if t.date:
-                year_counts[t.date.year] += 1
-        context['years'] = [{'year': y, 'count': c} for y, c in sorted(year_counts.items())]
-        selected_year = _parse_int_param(self.request, 'year')
-        if selected_year not in year_counts:
-            selected_year = None          # unknown/blank year means "all time"
-        context['selected_year'] = selected_year
-        context['total_journey_count'] = len(all_tournaments)
-        tournaments = ([t for t in all_tournaments if t.date and t.date.year == selected_year]
-                       if selected_year else all_tournaments)
-
-        if not tournaments:
-            context['journey_data'] = _json_for_script([])
-            context['journey_count'] = 0
-            return context
-
-        # Placements (one query)
-        placements = {
-            res.tournament_id: res.placement
-            for res in TournamentResults.objects.filter(
-                player_id=player.id, tournament_id__in=[t.id for t in tournaments]
-            )
-        }
-
-        # Collect every opponent ID across mapped tournaments, then resolve all
-        # names + notable flags in one query (used for both notable wins and
-        # the expandable per-tournament set list).
-        all_opp_ids = set()
-        for t in tournaments:
-            for s in tourney_sets[t.id]:
-                opp_id = s.player2_id if s.player1_id == player.id else s.player1_id
-                if opp_id:
-                    all_opp_ids.add(opp_id)
-
-        opp_lookup = {}      # id -> name
-        notable_ids = set()  # ids that are pr_notable or pr_eligible
-        for p in Player.objects.filter(id__in=all_opp_ids).only('id', 'name', 'pr_notable', 'pr_eligible'):
-            opp_lookup[p.id] = p.name
-            if p.pr_notable or p.pr_eligible:
-                notable_ids.add(p.id)
-
-        journey = []
-        for t in tournaments:
-            t_sets = tourney_sets[t.id]
-            wins = sum(1 for s in t_sets if s.winner_id == player.id)
-            losses = len(t_sets) - wins
-
-            notable_wins = []
-            t_opponents = set()
-            set_list = []
-            for s in t_sets:
-                if s.player1_id == player.id:
-                    opp_id = s.player2_id
-                    my_score, opp_score = s.player1_score, s.player2_score
-                else:
-                    opp_id = s.player1_id
-                    my_score, opp_score = s.player2_score, s.player1_score
-
-                if opp_id:
-                    t_opponents.add(opp_id)
-                won = s.winner_id == player.id
-                if won and opp_id in notable_ids:
-                    notable_wins.append(opp_lookup.get(opp_id, 'Unknown'))
-
-                set_list.append({
-                    'opp': opp_lookup.get(opp_id, 'Unknown'),
-                    'opp_id': opp_id,
-                    'ms': my_score if my_score is not None and my_score >= 0 else None,
-                    'os': opp_score if opp_score is not None and opp_score >= 0 else None,
-                    'won': won,
-                    'round': s.location or '',
-                })
-
-            journey.append({
-                'name': t.name,
-                'date': t.date.isoformat() if t.date else None,
-                'city': t.city or '',
-                'state': t.state or '',
-                'lat': t.lat,
-                'lng': t.lng,
-                'wins': wins,
-                'losses': losses,
-                'notable_wins': notable_wins,
-                'opponent_ids': sorted(t_opponents),
-                'sets': set_list,
-                'entrant_count': t.entrant_count or 0,
-                'placement': placements.get(t.id),
-                'tournament_id': t.id,
-                'slug': t.slug or '',
-            })
-
+        payload = _journey_payload(self.request, player)
+        journey = payload.pop('journey')
+        context.update(payload)
+        context['pr_data'] = _json_for_script(payload['pr_seasons'])
         context['journey_data'] = _json_for_script(journey)
-        context['journey_count'] = len(journey)
         return context
 
 
+@method_decorator(feature_required('journey_access'), name='dispatch')
 class JourneyZipGeocodeView(generic.View):
     """Geocode a US zip code to lat/lng for the journey 'home base' feature.
 

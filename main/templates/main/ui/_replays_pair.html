@@ -1,0 +1,1 @@
+<td class="two r {{ c.cls }}">{% if c.row %}<span class="{% if not c.plain %}{% if c.row.better == 'left' %}hi{% elif c.row.better %}lo{% endif %}{% endif %}">{{ c.row.left }}</span><span class="{% if not c.plain %}{% if c.row.better == 'right' %}hi{% elif c.row.better %}lo{% endif %}{% endif %}">{{ c.row.right }}</span>{% else %}<span class="lo">–</span>{% endif %}</td>

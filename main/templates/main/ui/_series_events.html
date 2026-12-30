@@ -1,0 +1,5 @@
+{% load ui %}{% comment %}An opened series row: the line of their places, then every time they went, newest first.{% endcomment %}
+{% if row %}{% if points %}{% with id='places-'|add:row.key %}{{ points|json_script:id }}<div class="placebox" data-places="{{ id }}" data-name="{{ row.series.name }}"></div>{% endwith %}{% endif %}
+<div class="visits">{% for run in runs %}{% include 'main/ui/_run.html' %}{% endfor %}
+{% if more_runs %}<button type="button" class="showall" data-show="more-{{ row.key }}">Show all {{ row.went }} events</button><div id="more-{{ row.key }}" hidden>{% for run in more_runs %}{% include 'main/ui/_run.html' %}{% endfor %}</div>{% endif %}</div>
+{% else %}<p class="empty">No results match.</p>{% endif %}

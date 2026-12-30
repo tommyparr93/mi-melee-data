@@ -22,7 +22,16 @@ from django.urls import include, path
 urlpatterns = [
     path('', include('main.urls')),
     path('admin/', admin.site.urls),
+    # Viewer accounts: our own pages (profile, delete) first, then allauth's
+    # (login, signup, logout, password, email).
+    path('accounts/', include('main.urls_accounts')),
+    path('accounts/', include('allauth.urls')),
 ]
+
+# Friendly error pages on the new look (used when DEBUG is off).
+handler404 = 'main.views_errors.not_found'
+handler403 = 'main.views_errors.no_access'
+handler500 = 'main.views_errors.server_error'
 
 # Uploads are served by nginx in production; this is the local-dev fallback.
 if settings.DEBUG:

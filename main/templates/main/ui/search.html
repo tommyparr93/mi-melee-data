@@ -1,0 +1,16 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}{% if query %}{{ query }} | {% endif %}Search | MI Melee Stats{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% endblock %}
+{% block search_value %}{{ query }}{% endblock %}
+{% block content %}
+<h1 class="page-h">{% if query %}Results for “{{ query }}”{% else %}Search{% endif %}</h1>
+{% if not query %}<p class="card empty">Type a player, event or series in the search box at the top.</p>
+{% elif not players and not events and not series_found %}<div class="card empty"><h2>Nothing matches</h2><p>Try a shorter part of the name.</p></div>
+{% else %}<div class="found">
+  {% if players %}<section class="card"><h2>Players</h2>{% for p in players %}<a class="found-r" href="{% url 'player_detail' p.id %}">{% include 'main/ui/_char.html' with char=p.main_char %}<span class="s-n">{{ p|show_name }}{% if p.other_tag %} <small>also {{ p.other_tag }}</small>{% endif %}</span>{% pr_tag p %}<span class="s-m">{% if show_elo and p.rating %}{{ p.rating.rating|floatformat:0 }} Elo{% elif p.region_code %}{{ p.region_code.name }}{% endif %}</span></a>{% endfor %}</section>{% endif %}
+  {% if series_found or events %}<div class="stack">
+  {% if series_found %}<section class="card"><h2>Series</h2>{% for s in series_found %}<a class="found-r" href="{% url 'series_detail' s.slug %}">{% series_art s 'art-xs' %}<span class="s-n">{{ s.name }}</span></a>{% endfor %}</section>{% endif %}
+  {% if events %}<section class="card"><h2>Events</h2>{% for e in events %}<a class="found-r" href="{% url 'tournament_details' e.id %}">{% event_art e 'art-xs' %}<span class="s-n">{{ e.name }}</span><span class="s-m">{{ e.date|date:"M j, Y" }}</span></a>{% endfor %}</section>{% endif %}
+  </div>{% endif %}
+</div>{% endif %}
+{% endblock %}

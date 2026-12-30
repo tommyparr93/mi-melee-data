@@ -1,0 +1,21 @@
+{% load ui %}<section class="card pad"><h2>Events each month</h2>
+<div class="mo" role="img" aria-label="Events each month in Michigan, {{ most }} at most">{% for m in months %}<span class="{% if m.on %}on{% endif %}" title="{{ m.name }}: {{ m.n }} event{{ m.n|pluralize }}"><i style="height:{{ m.height }}%"></i>{% if m.year %}<em>{{ m.year }}</em>{% endif %}</span>{% endfor %}</div></section>
+<div class="two">
+<section class="card pad"><h2>Day of the week</h2>
+{% for d in week %}<div class="hb"><span>{{ d.name }}</span><i><u style="width:{{ d.width }}%"></u></i><b>{{ d.events|commas }}{% if d.players %}<small>about {{ d.players }} player{{ d.players|pluralize }}</small>{% endif %}</b></div>{% endfor %}</section>
+<section class="card pad"><h2>Towns</h2>
+{% if towns %}<div class="mapc"><svg class="stmap" viewBox="0 10 600 655" role="group" aria-label="Where Michigan events are held">{% include 'main/ui/_michigan.html' %}{% for p in spots %}<a href="{% url 'event_map' %}?place={{ p.key }}" aria-label="{{ p.name }}, {{ p.count }} event{{ p.count|pluralize }}"><title>{{ p.name }}, {{ p.count }} event{{ p.count|pluralize }}</title><circle cx="{{ p.x }}" cy="{{ p.y }}" r="{{ p.size }}"/></a>{% endfor %}</svg>
+<div>{% for t in towns %}{% include 'main/ui/stats_town.html' %}{% endfor %}</div></div>
+{% if more_towns %}<div id="st-towns" class="towns" hidden>{% for t in more_towns %}{% include 'main/ui/stats_town.html' %}{% endfor %}</div><button type="button" class="showall in" data-expand aria-expanded="false" aria-controls="st-towns">All {{ scene.towns|length }} towns</button>{% endif %}
+{% else %}<p class="empty">No towns here yet.</p>{% endif %}</section>
+{% if show_elo %}<section class="card pad"><h2>Does Elo get it right?</h2>
+{% if scene.odds %}<div class="odd h"><span>Elo’s chance for the favorite</span><span>They won</span></div>
+{% for said, won in scene.odds %}<div class="odd"><span>{{ said }}%</span><i><u style="width:{{ won }}%"></u><s style="left:{{ said }}%"></s></i><b>{{ won }}%</b></div>{% endfor %}
+{% else %}<p class="empty">No rated sets here yet.</p>{% endif %}</section>{% endif %}
+<section class="card pad"><h2>How sets end</h2>
+{% for e in scene.ends %}<h3>Best of {% if e.best_of == 3 %}three{% else %}five{% endif %}</h3>{% for label, n in e.rows %}<div class="hb"><span>{{ label }}</span><i><u style="width:{{ n }}%"></u></i><b>{{ n }}%</b></div>{% endfor %}{% empty %}<p class="empty">No game counts here yet.</p>{% endfor %}</section>
+<section class="card pad"><h2>New players</h2>
+{% for f in fresh %}<div class="hb both{% if f.dim %} dim{% endif %}"><span>{{ f.year }}</span><i><u style="width:{{ f.width }}%"><u style="width:{{ f.back }}%"></u></u></i><b>{{ f.n|commas }}<small>{{ f.back }}% came back</small></b></div>{% empty %}<p class="empty">Nobody here yet.</p>{% endfor %}</section>
+<section class="card pad"><h2>Mains now <small>known for {{ known }} of {{ active }} active players</small></h2>
+<div class="mains">{% for char, n in mains %}<span>{% include 'main/ui/_char.html' %}<b>{{ char.name }}</b> {{ n }}</span>{% endfor %}</div></section>
+</div>

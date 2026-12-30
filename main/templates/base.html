@@ -9,11 +9,11 @@
       {% bootstrap_css %}
       {% bootstrap_javascript %}
     <link rel="icon" type="image/jpeg" href="{% static '/images/mi_melee_icon.jpg' %}">
-    <link href="https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/css/bootstrap.min.css" rel="stylesheet">
-      <script src="https://code.jquery.com/jquery-3.3.1.slim.min.js"></script>
-      <script src="https://cdnjs.cloudflare.com/ajax/libs/popper.js/1.14.7/umd/popper.min.js"></script>
-      <script src="https://stackpath.bootstrapcdn.com/bootstrap/4.3.1/js/bootstrap.min.js"></script>
-      <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+    <link href="{% static 'vendor/bootstrap-4.3.1/bootstrap.min.css' %}" rel="stylesheet">
+      <script src="{% static 'vendor/jquery/jquery-3.3.1.slim.min.js' %}"></script>
+      <script src="{% static 'vendor/popper/popper-1.14.7.min.js' %}"></script>
+      <script src="{% static 'vendor/bootstrap-4.3.1/bootstrap.min.js' %}"></script>
+      <script src="{% static 'vendor/htmx/htmx-1.9.10.min.js' %}"></script>
     {% block extra_head %}{% endblock %}
   </head>
     <div class="container" style="max-width: 1366px">
@@ -30,6 +30,9 @@
       <a class="nav-link link-light" href="{% url 'tournaments' %}">Tournaments</a>
     </li>
     <li class="nav-item">
+      <a class="nav-link link-light" href="/series/">Series</a>
+    </li>
+    <li class="nav-item">
       <a class="nav-link link-light" href="{% url 'pr_eligible_players' %}">PR Shortlist</a>
     </li>
     <li class="nav-item">
@@ -41,27 +44,78 @@
     <li class="nav-item">
       <a class="nav-link link-light" href="{% url 'journey' %}">Journey</a>
     </li>
+    {% if features.elo_page %}
+    <li class="nav-item">
+      <a class="nav-link link-light" href="/elo/">Elo</a>
+    </li>
+    {% endif %}
+    {% if features.replays_public %}
+    <li class="nav-item">
+      <a class="nav-link link-light" href="/replays/">Replays</a>
+    </li>
+    {% elif feature_locks.replays_public %}
+    <li class="nav-item">
+      <a class="nav-link link-light" href="{% url 'replay_login' %}" title="Log in to watch replays">Replays &#128274;</a>
+    </li>
+    {% endif %}
     {% if user.is_superuser %}
     <li class="nav-item">
       <a class="nav-link link-light" href="{% url 'ask_tom' %}">Ask Tom</a>
     </li>
     {% endif %}
-     <li class="btn-group dropdown ms-auto ml-auto">
-        <a href="/admin" type="button" class="btn btn-danger">
-          Admin
-        </a>
-       <button type="button" class="btn btn-danger dropdown-toggle" data-bs-toggle="dropdown"></button>
+    {# Right side. The Admin button is for staff only; everyone else sees log in or their account menu. #}
+    {% if user.is_authenticated %}
+     {% if user.is_staff %}
+     <li class="btn-group dropdown ms-auto ml-auto" id="nav-admin">
+        <a href="/admin/" class="btn btn-danger">Admin</a>
+       {% if can_switch_look %}
+       <form method="post" action="{% url 'set_look' %}" class="m-0">{% csrf_token %}<input type="hidden" name="next" value="{{ request.get_full_path }}">
+         <button type="submit" name="look" value="new" class="btn btn-outline-light">New look</button>
+       </form>
+       {% endif %}
        {% if user.is_superuser %}
-
+       <button type="button" class="btn btn-danger dropdown-toggle dropdown-toggle-split" data-bs-toggle="dropdown" aria-expanded="false" aria-label="Admin tools"></button>
         <ul class="dropdown-menu dropdown-menu-end dropdown-menu-right">
           <li><a class="dropdown-item" href="{% url 'tournament_form' %}">Tournament Form</a></li>
           <li><a class="dropdown-item" href="{% url 'join_duplicate' %}">Duplicate Account Tool</a></li>
           <li><a class="dropdown-item" href="{% url 'pr_season_list' %}">PR Seasons</a></li>
+          <li><a class="dropdown-item" href="{% url 'admin:main_sitesettings_changelist' %}">Site Switches</a></li>
         </ul>
        {% endif %}
      </li>
+     {% endif %}
+     <li class="nav-item dropdown {% if not user.is_staff %}ms-auto ml-auto{% endif %}" id="nav-user">
+       <a class="nav-link link-light dropdown-toggle" href="{% url 'account_profile' %}" role="button" data-bs-toggle="dropdown" aria-expanded="false">{{ user.username|truncatechars:20 }}</a>
+       <ul class="dropdown-menu dropdown-menu-end dropdown-menu-right">
+         <li><a class="dropdown-item" href="{% url 'account_profile' %}">My account</a></li>
+         {% if user.is_superuser %}<li><a class="dropdown-item" href="{% url 'admin:main_sitesettings_changelist' %}">Site Switches</a></li>{% endif %}
+         <li><hr class="dropdown-divider"></li>
+         <li>
+           <form method="post" action="{% url 'account_logout' %}" class="m-0">{% csrf_token %}
+             <button type="submit" class="dropdown-item">Log out</button>
+           </form>
+         </li>
+       </ul>
+     </li>
+    {% else %}
+     <li class="nav-item ms-auto ml-auto" id="nav-login">
+       <a class="nav-link link-light" href="{% url 'account_login' %}{% if request.path != '/' and not '/accounts/' in request.path %}?next={{ request.get_full_path|urlencode }}{% endif %}">Log in</a>
+     </li>
+    {% endif %}
 
   </ul>
+  {% block messages %}
+  {% if messages %}
+  <div class="site-messages mt-2">
+    {% for message in messages %}
+    <div class="alert alert-{% if message.tags == 'error' %}danger{% elif message.tags %}{{ message.tags }}{% else %}info{% endif %} alert-dismissible fade show py-2 mb-2" role="alert">
+      {{ message }}
+      <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+    {% endfor %}
+  </div>
+  {% endif %}
+  {% endblock %}
     <main>
       {% block content %}
       {% endblock %}

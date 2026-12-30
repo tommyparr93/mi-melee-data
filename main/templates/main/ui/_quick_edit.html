@@ -1,0 +1,5 @@
+{% if quick %}<form class="quick" method="post" action="{% url 'quick_edit' player.id %}" hx-post="{% url 'quick_edit' player.id %}" hx-target="{{ target }}" hx-swap="innerHTML">{% csrf_token %}{% if panel %}<input type="hidden" name="from" value="panel">{% endif %}
+{% if quick.saved %}<span role="status">Saved</span><button type="submit" name="undo" value="1">Undo</button>{% endif %}
+{% if quick.michigan %}<button type="submit" name="region" value="mi">Set to Michigan</button>{% endif %}
+{% if quick.characters %}<details><summary>Add character</summary><div class="quick-c">{% for c in quick.characters %}<button type="submit" name="character" value="{{ c.id }}" title="{{ c.name }}" aria-label="{{ c.name }}"><img class="char" src="{{ c.icon_path }}" alt="" loading="lazy"></button>{% endfor %}</div></details>{% endif %}
+</form>{% endif %}

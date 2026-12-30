@@ -1,0 +1,1 @@
+{% load ui %}{% if t.key %}<a class="hb" href="{% url 'event_map' %}?place={{ t.key }}">{% else %}<div class="hb">{% endif %}<span>{{ t.name }}</span><i><u style="width:{{ t.width }}%"></u></i><b>{{ t.n|commas }}</b>{% if t.key %}</a>{% else %}</div>{% endif %}

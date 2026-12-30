@@ -1,0 +1,14 @@
+{# Needs `coverage` from game_stats.coverage(). Always shown so thin data isn't over-read. #}
+<div class="stage-coverage small text-muted mb-3" role="note">
+    {% if coverage.total_sets %}
+    Based on <strong class="text-dark">{{ coverage.sets_with_games }}</strong> of
+    <strong class="text-dark">{{ coverage.total_sets }}</strong> sets with game data
+    ({{ coverage.percent }}%{% if coverage.games %}, {{ coverage.games }} game{{ coverage.games|pluralize }}{% endif %}).
+    {% if coverage.sets_with_games %}
+    Sources: {% if coverage.by_source.replay %}replays {{ coverage.by_source.replay }}{% endif %}{% if coverage.by_source.replay and coverage.by_source.startgg %} &middot; {% endif %}{% if coverage.by_source.startgg %}start.gg reports {{ coverage.by_source.startgg }}{% endif %}{% if coverage.by_source.manual %} &middot; manual {{ coverage.by_source.manual }}{% endif %} sets.
+    Replays are exact; start.gg data is what players reported.
+    {% endif %}
+    {% else %}
+    No sets match these filters.
+    {% endif %}
+</div>

@@ -1,0 +1,51 @@
+/* The lists: players, events, series. A list on the left, the picked row in a panel on the right. */
+@layer page {
+  .page-t { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; margin: 8px 0 22px } .page-t .end { margin-left: auto }
+  .beside { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 28px; align-items: start } .beside > .card:not(.peek) { overflow: visible } .beside :is(.tray, .showall) { border-radius: 0 0 var(--r) var(--r) } #list > .who:last-child { border-radius: 0 0 var(--r) var(--r) }
+  .filters { padding: 18px 20px 6px; gap: 10px } .filters .field { background: var(--bg); width: auto; flex: 1 1 150px; min-width: 0; max-width: 240px } .filters input.field { flex: 1 1 190px }
+  /* "More filters" opens under its button, or under the whole row of filters where that would not fit */
+  .filters { position: relative } .filters .more-f .field { flex: none; width: 100%; max-width: none } .filters .more-f > .menu { left: auto; right: 0 }
+
+  .bar { position: relative } .bar:hover { background: var(--hover) } @media (min-width: 1181px) { .bar[data-on] { background: var(--accent-soft) } .bar[data-on] .prtag { background: var(--card) } }
+  .bar .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
+
+  /* the players table: columns drop out as the card gets narrower */
+  .pl-h .end { margin-left: 0; padding-top: 10px } .beside.table { grid-template-columns: minmax(0, 1fr) 420px; gap: var(--gap) } .beside.table > section { container-type: inline-size } .beside.table.shut { grid-template-columns: minmax(0, 1fr) } .beside.shut .peek { display: none }
+  .table .filters { padding-bottom: 18px; border-bottom: 1px solid var(--line) } .table .filters select.field { flex: 0 1 auto; field-sizing: content } .table .filters input.field { flex: 1 1 150px }
+  .who { --cols: 26px 36px minmax(0, 1fr) 52px 74px 84px 142px 104px; display: grid; grid-template-columns: var(--cols); gap: 14px; align-items: center; min-height: 56px; padding: 4px 22px 4px 14px; border-top: 1px solid var(--line) } .who.noelo { --cols: 26px 0 minmax(0, 1fr) 84px 142px 104px } .who-h { min-height: 44px; border-top: 0; color: var(--muted); font-size: 14px }
+  .who-n { display: flex; align-items: center; gap: 8px; min-width: 0 } .who-n small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap } .who-l { white-space: nowrap } .w-spark { display: none } .w-spark polyline { fill: none; stroke: var(--accent); stroke-width: 1.6 } .w-pr { white-space: nowrap }
+  .w-pick label { position: relative; z-index: 1; display: grid; place-items: center; width: 40px; height: 44px; margin: 0 -7px; cursor: pointer } .w-pick input { width: 18px; height: 18px; margin: 0; accent-color: var(--accent); cursor: pointer }
+  @container (min-width: 1080px) { .who { --cols: 26px 36px minmax(0, 1fr) 56px 78px 96px 88px 150px 108px; gap: 24px } .who.noelo { --cols: 26px 0 minmax(0, 1fr) 88px 150px 108px } .w-spark { display: block } }
+  @container (min-width: 920px) and (max-width: 1079px) { .who { gap: 20px } }
+  @container (max-width: 800px) { .who { --cols: 26px 36px minmax(0, 1fr) 52px 74px 142px } .who.noelo { --cols: 26px 0 minmax(0, 1fr) 142px 104px } .w-sets, .who:not(.noelo) .who-l { display: none } }
+  .tray { position: sticky; bottom: 0; z-index: 2; display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; padding: 12px 22px; background: var(--card); border-top: 1px solid var(--field-line) } .tray[hidden] { display: none } .shut-b { width: 40px; height: 40px; margin: -6px -10px 0 0; align-self: flex-start; border: 0; border-radius: var(--r-s); background: none; color: var(--muted); font-size: 24px; line-height: 1; cursor: pointer } .shut-b:hover { background: var(--hover); color: var(--ink) }
+
+  /* the panel */
+  .peek { position: sticky; top: calc(var(--top-h) + var(--gap)); max-height: calc(100vh - var(--top-h) - var(--gap) * 2); overflow: auto !important; scrollbar-width: thin; padding: 24px 0 10px }
+  .peek-h { display: flex; align-items: center; gap: 16px; padding: 0 24px 14px } .peek-h p { margin: 2px 0 0 } .peek-h h2 { overflow-wrap: anywhere } .art-m { width: 104px; height: 104px }
+  .peek .nums { display: flex; flex-wrap: wrap; gap: 12px 32px; margin: 0; padding: 0 24px 14px } .peek .nums dt { color: var(--muted); font-size: 14px } .peek .nums dd { margin: 0; font-size: 20px; font-weight: 650 }
+  .peek h3 { padding: 16px 24px 8px } .peek-b { display: flex; flex-wrap: wrap; gap: 10px; margin: 0; padding: 14px 24px } .peek-b .btn-main { flex: 1 }
+  .top3 { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 46px; margin: 0 24px; border-top: 1px solid var(--line) } h3 + .top3 { border-top: 0 } .up1 { margin: 0; padding: 0 24px }
+  .mini-e { display: grid; grid-template-columns: 30px minmax(0, 1fr) auto; gap: 12px; align-items: center; min-height: 58px; padding: 6px 24px; border-top: 1px solid var(--line); color: var(--ink) } .mini-e:hover { background: var(--hover); text-decoration: none } .mini-e b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 } .mini-e small { display: block }
+  /* as many results as fit without a scroll bar in the panel */
+  @media (max-height: 1010px) { .peek .mini-e:nth-of-type(n+5) { display: none } } @media (max-height: 895px) { .peek .mini-e:nth-of-type(n+4) { display: none } } @media (max-height: 820px) { .peek .mini-e:nth-of-type(n+3) { display: none } }
+
+  /* one series */
+  .series [data-all] { display: none } .about { padding: 22px var(--pad) } .about p:last-child { margin: 0 } .bar-read { color: var(--muted); font-size: 17px } .bar-read b { color: var(--ink) }
+  .att-c { padding: 26px } .att { position: relative; display: flex; align-items: flex-end; gap: 3px; height: 200px } .att.few { gap: 14px; padding-top: 28px } .att.many { gap: 1px } .att a { display: flex; flex: 1; align-items: flex-end; min-width: 0; height: 100% } .att i { position: relative; display: block; width: 100%; min-height: 2px; border-radius: 4px 4px 0 0; background: var(--accent); opacity: .65 } .att a:is(:hover, :focus-visible, .on) i { opacity: 1 } .att i span { position: absolute; inset: -26px -10px auto; color: var(--ink); font-size: 15px; font-style: normal; font-weight: 650; text-align: center }
+  .att em { position: absolute; inset-inline: 0; border-top: 2px dashed var(--ink); opacity: .4; pointer-events: none } .ax { display: flex; justify-content: space-between; gap: 12px; margin-top: 10px; color: var(--muted); font-size: 15px } .key::before { content: ""; display: inline-block; width: 26px; margin-right: 8px; border-top: 2px dashed var(--ink); vertical-align: middle; opacity: .5 }
+  .two-up { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px } .two-up > section:nth-child(3) { grid-column: 1 / -1 } .line2 { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px var(--pad); border-top: 1px solid var(--line); font-size: 17px } .line2 > .player { min-width: 0 } .line2 > b { font-weight: 650; white-space: nowrap } .line2 .muted { font-weight: 400 } .line2:first-child { padding-block: 20px; border-top: 0 } .line2:first-child .player { font-size: 23px; font-weight: 700; letter-spacing: -.01em }
+
+  @media (min-width: 1700px) { .beside.table { grid-template-columns: minmax(0, 1fr) 480px } .beside.table.shut { grid-template-columns: minmax(0, 1fr) } }
+  @media (max-width: 1280px) { .two-up { grid-template-columns: minmax(0, 1fr) } }
+  @media (max-width: 1300px) { .beside.table { grid-template-columns: minmax(0, 1fr) 380px } }
+  @media (max-width: 1180px) { .beside, .beside.table { grid-template-columns: minmax(0, 1fr) } .peek { display: none } }
+  @media (max-width: 960px) {
+    .filters { padding: 14px 16px 4px }
+    .series { display: flex; flex-direction: column; align-items: stretch } .series .detail { display: contents } .series .open-h { order: 0 } .series .pics { order: 1; display: block } .series .detail > :not(.open-h) { order: 2 } .series .pics:not(.all) .late { display: none } .series .pics:not(.all) [data-all] { display: flex } .att-c { padding: 18px } .att { gap: 1px } .att.few { gap: 6px } .att.many { gap: 0 } .att i span { font-size: 13px } .line2:first-child .player { font-size: 20px }
+  }
+  @media (max-width: 700px) {
+    .table .filters :is(select.field, .more-f) { flex: 1 1 42%; max-width: none } .table .filters input.field { flex: 1 1 100%; max-width: none } .table .filters .more-f { position: static } .table .filters .more-f > .menu { right: 16px; top: calc(100% - 6px) }
+    .who, .who.noelo { --cols: 30px minmax(0, 1fr) auto; gap: 10px; padding: 4px 16px 4px 8px } .who.noelo { --cols: 0 minmax(0, 1fr) auto } .w-pick, .w-sets, .who .who-l, .who-d, .who-h, .tray { display: none } .who-n { flex-wrap: wrap; gap: 0 8px } .who-n .name { max-width: calc(100% - 32px) } .w-pr { grid-column: 2 / -1; margin: -8px 0 6px 32px } .w-pr:empty { display: none }
+  }
+}

@@ -1,0 +1,2 @@
+{% load ui %}{% for row in rows %}{% include 'main/ui/_set.html' %}{% empty %}<p class="empty">No sets recorded.</p>{% endfor %}
+{% if on_player_page %}<a class="run-more" href="{% url 'tournament_details' event.id %}">Open the event page</a>{% else %}<a class="run-more" href="{% url 'player_detail' player.id %}">Go to {{ player|show_name }}’s page</a>{% endif %}

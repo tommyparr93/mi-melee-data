@@ -1,0 +1,42 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}Add replays | MI Melee Stats{% endblock %}
+{% block description %}Add Melee replays from an event.{% endblock %}{% block preview_text %}Add Melee replays from an event.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/replays-upload.css' %}"><script src="{% asset 'site/replays-upload.js' %}" defer></script>{% endblock %}
+{% block content %}
+<header class="uh"><h1>Add replays</h1><a class="btn" href="{% url 'replay_upload_list' %}">{% if user.is_staff %}All uploads{% else %}Your uploads{% endif %}</a></header>
+<div class="work">{% include 'main/ui/_replays_upload_way.html' with picking=1 %}
+<section class="card big" id="send">
+{% if not event %}{% if error %}<div class="tell bad" role="alert"><i>!</i><div><b>{{ error }}</b></div></div>{% endif %}
+<h2>Which event are they from?</h2>
+<form class="pick" role="search" action="{% url 'replay_upload' %}"><input class="field" type="search" id="find" name="q" value="{{ q }}" autocomplete="off" placeholder="Event, city, date or start.gg id" aria-label="Find an event" hx-get="{% url 'replay_upload_tournament_search' %}" hx-trigger="input changed delay:250ms, search" hx-target="#picks" hx-sync="this:replace"><noscript><button class="btn">Find</button></noscript></form>
+<div class="pick" id="picks">{% include 'main/ui/_replays_upload_events.html' %}</div>
+{% else %}
+<form method="post" enctype="multipart/form-data" action="{% url 'replay_upload' %}" id="upload-form" data-max="{{ max_bytes }}" data-size="{{ max_size }}">{% csrf_token %}<input type="hidden" name="tournament" value="{{ event.id }}">
+  <div data-state="idle">
+    {% if error %}<div class="tell bad" role="alert"><i>!</i><div><b>{{ error }}</b></div></div>{% endif %}
+    <div class="drop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 15v3a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-3"/></svg><h2>Drop your replays here</h2><p>One .zip with the .slp files from the event, up to {{ max_size }}.</p><label class="btn btn-main"><span class="js">Choose the zip</span><input type="file" name="archive" id="archive" accept=".zip,application/zip" required></label><noscript><button class="btn btn-main">Send it</button></noscript></div>
+    <details class="help"><summary>How the files should be named</summary><div>
+      <p>Put one zip or folder for each set inside your zip, named like this:</p>
+      <p><code>Melee Singles WSF - Keaton (Marth) vs Walrus (Sheik).zip</code></p>
+      <p>That is the bracket, the round, then each player with their character. Rounds are WR1, LR2, WQF, LSF, WF, GF and so on.</p>
+      <p>Name the games inside like this:</p><p><code>1 - Keaton (Marth), Walrus (Sheik) - Battlefield.slp</code></p>
+      <p>Anything that isn’t a .slp file is left out. Side brackets are fine too.</p></div></details>
+  </div>
+</form>
+<div data-state="sending" hidden>
+  <h2 data-title tabindex="-1">Sending your replays</h2><p class="sub" data-name></p>
+  <div class="pc"><span class="n" data-percent>0%</span><span class="t"><span data-left></span><small data-sent></small></span></div>
+  <div class="progress" role="progressbar" aria-label="Sent" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i></i></div>
+  <div class="tell"><i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 9h18M3 9V6a1.5 1.5 0 0 1 1.5-1.5H10L12 9M3 9v9a1.5 1.5 0 0 0 1.5 1.5h15A1.5 1.5 0 0 0 21 18V9"/></svg></i><div><b>Keep this tab open</b><p>Closing it stops the upload. You can use the rest of the site in another tab.</p></div></div>
+  <div class="acts" data-ask-off><button type="button" class="btn" data-do="ask">Cancel upload</button></div>
+  <div class="acts" data-ask-on role="alert" hidden><p><b>Stop sending?</b></p><button type="button" class="btn" data-do="cancel">Yes, stop</button><button type="button" class="btn btn-main" data-do="keep">No, carry on</button></div>
+</div>
+<div data-state="stopped" hidden>
+  <h2 data-title tabindex="-1">The upload stopped</h2><p class="sub" data-name></p>
+  <div class="tell bad" role="alert"><i>!</i><div><b data-why></b><p data-what></p></div></div>
+  <div class="acts"><button type="button" class="btn btn-main" data-do="again">Try again</button><button type="button" class="btn" data-do="other">Choose another file</button><a class="btn btn-main" data-login hidden>Log in</a></div>
+</div>
+{% endif %}
+</section></div>
+<p class="sr" role="status" id="say"></p>
+{% endblock %}

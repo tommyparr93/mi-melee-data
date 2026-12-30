@@ -1,0 +1,25 @@
+/* The home page: regular events and short lists on the left, news on the right. */
+@layer page {
+  .home-h { margin: 8px 0 26px } .home-h p { max-width: none; margin: 8px 0 0; font-size: 18px }
+  .home { display: grid; grid-template-columns: 430px minmax(0, 1fr); gap: 36px; align-items: start } .home-l { display: flex; flex-direction: column; gap: var(--gap); min-width: 0 } .home-r { display: flex; flex-direction: column; gap: 44px; min-width: 0 }
+  .home-l .card { overflow: clip } .home-l h2 { padding: 22px 22px 8px; font-size: 22px } .home-l h2 + p { margin: -4px 0 6px; padding: 0 22px } .home-l h3 { padding: 14px 22px 4px; color: var(--muted); font-size: 16px; font-weight: 600; letter-spacing: 0 } .home-l h3 span { margin-left: 6px; color: var(--accent) } .home-l .showall { margin-top: 8px }
+  .wk { display: flex; align-items: center; gap: 15px; padding: 9px 22px; color: var(--ink) } .wk:hover { background: var(--hover); text-decoration: none } .wk b { display: block; font-weight: 650; overflow-wrap: anywhere } .wk small { display: block } .wk .r { white-space: nowrap } .wk .art { width: 48px; height: 48px }
+  .mv { display: flex; align-items: center; gap: 14px; min-height: 46px; padding: 2px 22px } .mv .player { flex: 1 } .mv .delta { min-width: 72px; justify-content: center }
+
+  .h-big { display: grid; grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr); gap: 30px; align-items: center; padding: 30px } .h-big.plain { grid-template-columns: auto minmax(0, 1fr) } .big-t p { margin: 0 0 6px } .big-t h2 { margin-bottom: 8px; font-size: 34px; overflow-wrap: anywhere }
+  .top3 { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 14px; align-items: center; min-height: 54px } .top3 .player { font-size: 18px } .top3:first-child .player { font-size: 23px; font-weight: 700 }
+  .posters { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 32px 20px } .poster { display: block; min-width: 0; color: var(--ink) } .poster:hover { text-decoration: none } .poster:hover > b { color: var(--accent); text-decoration: underline } .poster .art { display: block; width: 128px; height: 128px; margin-bottom: 12px; border-radius: var(--r) } .poster .art-none { display: grid; font-size: 30px }
+  .poster > b { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; font-size: 17px; font-weight: 650; line-height: 1.3 } .poster small { display: block; margin: 3px 0; font-size: 15px } .poster > span { font-size: 15px; overflow-wrap: anywhere } .poster .char { vertical-align: -6px }
+  .upsets { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); padding: 10px } .ups { display: flex; align-items: center; gap: 16px; padding: 14px; border-radius: var(--r-art); color: var(--ink) } .ups:hover { background: var(--hover); text-decoration: none } .ups b { display: block; font-size: 17px; font-weight: 650; overflow-wrap: anywhere } .ups small { display: block }
+
+  @media (max-width: 1600px) { .posters { grid-template-columns: repeat(4, minmax(0, 1fr)) } .poster .art { width: 100%; max-width: 184px; height: auto; aspect-ratio: 1 } }
+  @media (max-width: 1366px) { .home { grid-template-columns: 350px minmax(0, 1fr); gap: 26px } .h-big { gap: 22px; padding: 24px } .h-big .art-l { width: 130px; height: 130px } .big-t h2 { font-size: 28px } }
+  @media (max-width: 1100px) { .posters { grid-template-columns: repeat(3, minmax(0, 1fr)) } }
+  @media (max-width: 1100px) { .h-big { grid-template-columns: auto minmax(0, 1fr) } .big-r { grid-column: 1 / -1 } }
+  @media (max-width: 960px) {
+    /* One column: the big event, regular events, latest events, then the short lists. */
+    .home { display: flex; flex-direction: column; align-items: stretch; gap: 28px } .home-l, .home-r { display: contents } .h-big { order: 1 } .h-week { order: 2 } .h-new { order: 3 } .h-elo { order: 4 } .h-ups { order: 5 }
+    .poster:nth-child(n+7) { display: none } .home-h { margin-bottom: 20px } .home-h p { font-size: 17px } .home-l h2 { padding: 18px 16px 8px } .home-l h2 + p, .home-l h3, .wk, .mv { padding-inline: 16px } .mv .player { min-height: 44px }
+  }
+  @media (max-width: 700px) { .h-big { gap: 14px 16px; padding: 18px 16px } .h-big .art-l { width: 92px; height: 92px } .big-t h2 { font-size: 23px } .posters { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px 14px } .poster .art { max-width: none } .top3 { min-height: 46px } .upsets { padding: 4px } .ups { padding: 12px } .ups .art { width: 56px; height: 56px } }
+}

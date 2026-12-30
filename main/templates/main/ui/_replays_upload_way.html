@@ -1,0 +1,4 @@
+{% load ui %}<aside class="way" aria-label="Where you are">
+<div class="ev">{% if event %}{% event_art event %}<div><h2>{{ event.name }}</h2><p>{{ event.date|date:"M j, Y" }}{% if event.entrant_count %}, {{ event.entrant_count }} player{{ event.entrant_count|pluralize }}{% endif %}</p>{% if event.replay_count %}<p>Already has {{ event.replay_count }} set{{ event.replay_count|pluralize }}</p>{% endif %}{% if picking %}<a id="other-event" href="{% url 'replay_upload' %}">Pick another event</a>{% endif %}</div>{% else %}<h2>No event picked yet</h2>{% endif %}</div>
+<ol class="steps">{% for s in steps %}<li class="{{ s.state }}"{% if 'now' in s.state %} aria-current="step"{% endif %}><i>{% if s.state == 'done' %}✓<span class="sr">Done</span>{% else %}{{ s.n }}{% endif %}</i><span><b>{{ s.title }}</b><small data-note="{{ s.n }}">{{ s.note }}</small></span></li>{% endfor %}</ol>
+</aside>

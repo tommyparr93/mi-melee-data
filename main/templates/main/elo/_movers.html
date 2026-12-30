@@ -1,0 +1,23 @@
+{% load pr_badges %}
+<div id="elo-movers" class="card shadow-sm border-0 mb-3"{% if oob %} hx-swap-oob="true"{% endif %}>
+    <div class="card-header bg-white fw-bold text-uppercase text-muted">Top movers <span class="fw-normal" style="text-transform: none;">· {{ trend_days }} days{% if data.as_of %} to {{ data.as_of|date:"M j, Y" }}{% endif %}</span></div>
+    <div class="card-body py-2">
+        {% if movers.up or movers.down %}
+        {% for m in movers.up %}
+        <div class="d-flex justify-content-between align-items-center elo-mover py-1">
+            <a href="{% url 'player_detail' m.player_id %}" class="text-decoration-none text-truncate me-2">{{ m.name|clean_tag }}</a>
+            <span class="elo-up text-nowrap">&#9650; +{{ m.delta|floatformat:0 }}</span>
+        </div>
+        {% endfor %}
+        {% if movers.up and movers.down %}<hr class="my-1">{% endif %}
+        {% for m in movers.down %}
+        <div class="d-flex justify-content-between align-items-center elo-mover py-1">
+            <a href="{% url 'player_detail' m.player_id %}" class="text-decoration-none text-truncate me-2">{{ m.name|clean_tag }}</a>
+            <span class="elo-down text-nowrap">&#9660; {{ m.delta|floatformat:0 }}</span>
+        </div>
+        {% endfor %}
+        {% else %}
+        <div class="small text-muted py-2">No rated sets in this window.</div>
+        {% endif %}
+    </div>
+</div>

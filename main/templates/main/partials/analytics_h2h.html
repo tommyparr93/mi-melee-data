@@ -136,8 +136,21 @@
             <div class="progress-bar bg-danger" style="width: {% widthratio p2_direct_wins direct_total 100 %}%"></div>
         </div>
         {% endif %}
+        {% if elo_h2h %}
+        <div class="row text-center align-items-center mt-3 pt-3 border-top small" id="h2h-elo">
+            <div class="col"><span class="text-muted">Elo</span> <span class="fw-bold">{{ elo_h2h.p1_rating }}</span>
+                · <span class="fw-bold">{{ elo_h2h.p1_pct }}%</span> <span class="text-muted">to win</span></div>
+            <div class="col-auto text-muted">Elo prediction for their next set</div>
+            <div class="col"><span class="text-muted">Elo</span> <span class="fw-bold">{{ elo_h2h.p2_rating }}</span>
+                · <span class="fw-bold">{{ elo_h2h.p2_pct }}%</span> <span class="text-muted">to win</span></div>
+        </div>
+        {% endif %}
     </div>
 </div>
+
+{% if features.stage_analytics %}
+<div hx-get="{% url 'h2h_stage_record' %}?p1={{ p1.id }}&p2={{ p2.id }}{% if selected_season %}&season={{ selected_season }}{% endif %}" hx-trigger="load" hx-swap="outerHTML"></div>
+{% endif %}
 
 <!-- Side-by-Side Stats -->
 <div class="row g-4 mb-4">
@@ -295,7 +308,7 @@
 </div>
 
 <script id="chart-data" type="application/json">{{ chart_data|safe }}</script>
-<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+{% load static %}<script src="{% static 'vendor/chart/chart-4.4.0.umd.min.js' %}"></script>
 <script>
 function initWinRateChart() {
     const data = JSON.parse(document.getElementById('chart-data').textContent);
@@ -320,7 +333,7 @@ function initWinRateChart() {
 if (window.Chart) {
     initWinRateChart();
 } else {
-    document.querySelector('script[src*="chart.js@4.4.0"]').addEventListener('load', initWinRateChart);
+    document.querySelector('script[src*="chart-4.4.0"]').addEventListener('load', initWinRateChart);
 }
 </script>
 

@@ -1,0 +1,7 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}Add replays | MI Melee Stats{% endblock %}
+{% block description %}Add Melee replays from an event.{% endblock %}{% block preview_text %}Add Melee replays from an event.{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/replays-upload.css' %}">{% endblock %}
+{% block content %}
+<section class="card small-c"><h1>Adding replays is for organizers</h1><p>This account can’t add replays. Ask the site’s staff to turn it on for you.</p><div class="acts">{% if features.replays_public %}<a class="btn btn-main" href="{% url 'replay_browser' %}">Watch replays</a>{% endif %}<a class="btn" href="{% url 'contact' %}">Contact</a></div></section>
+{% endblock %}

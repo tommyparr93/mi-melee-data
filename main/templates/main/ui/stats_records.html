@@ -1,0 +1,7 @@
+{% load ui %}<section class="card rows" aria-label="Records, {{ period }}">
+<div class="bk bk-h" aria-hidden="true"><span>Record</span><span>Held by</span><span>Mark</span><span class="bk-w">Details</span><span class="bk-d">Date</span></div>
+{% for r in records %}{% ifchanged r.group %}<h2 class="bk-g">{{ r.group }}</h2>{% endifchanged %}
+<div class="bk"><span class="bk-t">{{ r.title }}</span>{% include 'main/ui/stats_record.html' with x=r.first %}{% if r.rest %}<button type="button" class="hit" data-expand aria-label="{{ r.title }}: the next best" aria-expanded="false" aria-controls="bk-{{ r.key }}"></button>{% endif %}</div>{% include 'main/ui/_set_fix_box.html' with set_id=r.first.set %}
+{% if r.rest %}<div class="bk-more" id="bk-{{ r.key }}" hidden>{% for x in r.rest %}<div class="bk"><span class="bk-t">{{ x.number }}</span>{% include 'main/ui/stats_record.html' %}</div>{% include 'main/ui/_set_fix_box.html' with set_id=x.set %}{% endfor %}{% if r.key in on_board %}<a class="showall" href="?tab=leaders&amp;by={{ r.key }}{% if everyone %}&amp;region=all{% endif %}{% if when %}&amp;{{ when }}{% endif %}">Leaderboard</a>{% endif %}</div>{% endif %}
+{% empty %}<p class="empty">No results here yet.</p>{% endfor %}
+</section>

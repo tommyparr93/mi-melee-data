@@ -1,0 +1,1 @@
+{% load ui %}{% if player.main_char.icon_path %}<img class="rk-face" src="{{ player.main_char.icon_path }}" alt="{{ player.main_char.name }}" title="{{ player.main_char.name }}" loading="lazy">{% else %}<span class="rk-face rk-letter" aria-hidden="true">{{ player|show_name|slice:":1"|upper }}</span>{% endif %}

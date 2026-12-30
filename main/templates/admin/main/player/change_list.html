@@ -1,0 +1,5 @@
+{% extends "admin/change_list.html" %}
+{% block object-tools-items %}
+<li><a href="{% url 'admin:main_player_recalculate_pr_notable' %}">Recalculate PR notable</a></li>
+{{ block.super }}
+{% endblock %}

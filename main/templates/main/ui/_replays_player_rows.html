@@ -1,0 +1,10 @@
+{% load ui %}{% for row in rows %}<div class="pr bar{% if not show_elo %} noelo{% endif %}">
+<span class="pr-w"><span class="chs">{% include 'main/ui/_replays_chars.html' with chars=row.other.chars %}</span>{% include 'main/ui/_replays_name.html' with side=row.other %}</span>
+<span class="pr-r">{% if row.won is None %}{{ row.score|yesno:'Played,' }}{% elif row.won %}Won{% else %}Lost{% endif %}{% if row.score %} <b>{{ row.me.score }}–{{ row.other.score }}</b>{% endif %}</span>
+{% if show_elo %}<span class="pr-d r">{{ row.me.delta|delta }}</span>{% endif %}
+<span class="pr-o">{{ row.round }}{% if not row.rs.is_published %} <span class="prtag old">Hidden</span>{% endif %}</span>
+<span class="pr-e"><a class="name" href="{% url 'tournament_details' row.rs.tournament_id %}">{{ row.rs.tournament.name }}</a><small>{{ row.rs.tournament.date|date:"M j, Y" }}</small></span>
+<a class="hit" href="{{ row.url }}" aria-label="Watch the set against {{ row.other.name|show_name }}, {{ row.round }}"></a>
+<span class="pr-p" aria-hidden="true"><svg class="play" viewBox="0 0 10 10"><path d="M2 1l7 4-7 4z"/></svg>Watch</span>
+</div>{% empty %}<p class="empty">{% if filtered %}No replays match.{% else %}No replays yet.{% endif %}</p>{% endfor %}
+{% if page.has_next %}<a class="showall" id="more-replays" href="{% url 'player_replays_tab' player.id %}" hx-get="{% url 'player_replays_tab' player.id %}?{% if page_query %}{{ page_query }}&amp;{% endif %}page={{ page.next_page_number }}" hx-target="#more-replays" hx-swap="outerHTML">Show more</a>{% endif %}

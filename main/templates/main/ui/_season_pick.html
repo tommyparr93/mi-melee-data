@@ -1,0 +1,1 @@
+<select class="field" name="season" id="f-season" aria-label="Season"><option value="{% if pr_only %}all{% endif %}">Every season</option>{% for s in season_list %}<option value="{{ s.season.id }}"{% if s.season.id == season_id %} selected{% endif %}>{{ s.season.name }} ({{ s.events }})</option>{% endfor %}</select>

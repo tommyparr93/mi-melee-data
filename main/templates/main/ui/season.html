@@ -1,0 +1,19 @@
+{% extends 'base_new.html' %}{% load ui %}
+{% block title %}{{ season.short }} power rankings | MI Melee Stats{% endblock %}
+{% block description %}Michigan Melee power rankings, {{ season.short }}.{% endblock %}
+{% block preview_title %}{{ season.short }} power rankings{% endblock %}
+{% block preview_text %}{% if board.ranked %}{{ board.ranked.0.player|show_name }} is 1st of {{ board.ranked|length }} ranked players.{% else %}Michigan Melee power rankings, {{ season.short }}.{% endif %}{% endblock %}
+{% block preview_image %}{% if season.picture.absolute_url %}<meta property="og:image" content="{{ season.picture.absolute_url }}">{% else %}{{ block.super }}{% endif %}{% endblock %}
+{% block head %}<link rel="stylesheet" href="{% asset 'site/season.css' %}"><script src="{% asset 'site/season.js' %}" defer></script>{% endblock %}
+{% block content %}
+<div class="rk" data-mode="{{ view }}" data-current="{{ season.id }}">
+<div class="rk-top"><nav class="seg rk-views" aria-label="Show"><a href="{% url 'pr_season_details' season.id %}" data-turn=""{% if not view %} aria-current="true"{% endif %}>Graphics</a><a href="{% url 'pr_season_details' season.id %}?view=list" data-turn="list"{% if view %} aria-current="true"{% endif %}>Leaderboards</a></nav>
+<div class="rk-title"><a class="rk-arrow" data-go="-1" aria-label="Newer season"{% if newer %} href="{% url 'pr_season_details' newer.id %}{% if view %}?view={{ view }}{% endif %}"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></a><h1><label class="sr" for="rk-pick">Season</label><select id="rk-pick">{% for s in seasons %}<option value="{{ s.id }}"{% if s.id == season.id %} selected{% endif %}>{{ s.short }}</option>{% endfor %}</select></h1><a class="rk-arrow" data-go="1" aria-label="Older season"{% if older %} href="{% url 'pr_season_details' older.id %}{% if view %}?view={{ view }}{% endif %}"{% endif %}><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 5 7 7-7 7"/></svg></a></div></div>
+<div class="rk-track" role="region" aria-label="Season graphics">
+{% for s in seasons %}<div class="rk-item{% if s.id == season.id %} on{% endif %}" data-season="{{ s.id }}" data-name="{{ s.short }}" data-url="{% url 'pr_season_details' s.id %}"{% if not s.top %} data-bare{% endif %} style="--ratio:{{ s.picture.ratio }}">{% include 'main/ui/_season_picture.html' %}</div>{% endfor %}
+</div>
+<p class="sr" role="status" data-status></p>
+{% include 'main/ui/_season_board.html' %}
+</div>
+<dialog class="grown" id="rk-full" aria-label="Ranking graphic"><div class="grown-b"><button type="button" class="btn" data-actual aria-pressed="false" hidden>Full size</button><button type="button" class="btn" data-close>Close</button></div><img alt=""></dialog>
+{% endblock %}

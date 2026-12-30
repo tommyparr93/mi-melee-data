@@ -1,0 +1,19 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+{% if not result %}
+  <p>There is no active PR season, so PR notable can't be worked out. Mark a season active first.</p>
+{% else %}
+  <p>PR notable means: PR-eligible, or beat a PR-eligible player in a PR-eligible set during
+     <strong>{{ result.season.name }}</strong>. This normally happens by itself whenever eligibility,
+     the active season or the sets change; use this to check or force it.</p>
+  <p><strong>{{ result.total }}</strong> players would be notable.</p>
+  <h2>Would be added ({{ added|length }})</h2>
+  <p>{{ added|join:", "|default:"None" }}</p>
+  <h2>Would be removed ({{ removed|length }})</h2>
+  <p>{{ removed|join:", "|default:"None" }}</p>
+  <form method="post">{% csrf_token %}
+    <input type="submit" value="Recalculate now" class="default">
+    <a href="{% url 'admin:main_player_changelist' %}" class="button cancel-link">Cancel</a>
+  </form>
+{% endif %}
+{% endblock %}

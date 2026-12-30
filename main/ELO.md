@@ -1,8 +1,12 @@
 # Elo rating system
 
 Every player gets an Elo rating built from PR-eligible sets. It is evidence for
-the Michigan PR team, not a ranking: the PR is still decided by people. There is
-no public page for it yet; ratings are visible in Django admin only.
+the Michigan PR team, not a ranking: the PR is still decided by people.
+
+Public pages: the `/elo/` leaderboard (Michigan by default), the player page's
+Elo tile and tab, the analytics Elo tab and Elo odds in head-to-heads. Each one
+follows its switch in Site settings (Off / Logged-in users / Everyone), and
+all of them start Off. Read queries for these pages are in `main/elo_queries.py`.
 
 Possible next steps are in [ELO_IMPROVEMENTS.md](ELO_IMPROVEMENTS.md).
 
