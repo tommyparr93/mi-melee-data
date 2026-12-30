@@ -38,13 +38,11 @@ class JourneyPageTests(JourneyBase):
         self.assertNotContains(response, 'bootstrap')
         self.assertNotContains(response, 'jquery')
 
-    def test_without_a_player_it_asks_for_one_and_offers_the_ranked(self):
-        PRSeasonResult.objects.create(pr_season=self.season, player=self.cat, rank='2')
+    def test_without_a_player_it_only_asks_for_one(self):
         PRSeasonResult.objects.create(pr_season=self.season, player=self.ann, rank='1')
-        PRSeasonResult.objects.create(pr_season=self.season, player=self.ben, rank='HM')
         response = self.page('/journey/')
         self.assertContains(response, 'Type a name')
-        self.assertEqual([r.player_id for r in response.context['ranked']], [1, 3])
+        self.assertNotContains(response, '?player=1')        # no suggested names
         self.assertNotContains(response, 'journey-config')
 
     def test_an_unknown_player_says_so(self):

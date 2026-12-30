@@ -17,7 +17,7 @@ from django.templatetags.static import static
 from django.urls import reverse
 from django.views.decorators.http import require_GET
 
-from .models import Player, PRSeasonResult, Set
+from .models import Player, Set
 from .records import counts, is_dq
 from .search import find_players
 from .site_settings import feature_enabled, feature_required
@@ -51,7 +51,6 @@ def journey(request):
     show_elo = feature_enabled('elo_journey', request.user)
     context = {'player': player, 'missing': bool(request.GET.get('player')) and not player, 'show_elo': show_elo}
     if not player:
-        context['ranked'] = _ranked_now()
         return render(request, 'main/ui/journey_page.html', context)
     map_files = map_config()
     context['street_map'] = map_files['mode'] == 'protomaps'
@@ -65,17 +64,6 @@ def journey(request):
                    'maplibre_worker': static('vendor/maplibre-gl-6.22.0/maplibre-gl-worker.js')},
     }
     return render(request, 'main/ui/journey_page.html', context)
-
-
-def _ranked_now():
-    """The latest Michigan ranking, as quick picks for someone who hasn't chosen a player."""
-    from .context_processors import active_pr_instance
-    season = active_pr_instance(None)['current_mi_pr_season']
-    if not season:
-        return []
-    rows = [r for r in PRSeasonResult.objects.filter(pr_season_id=season.id).select_related('player__main_char')
-            if (r.rank or '').strip().isdigit()]
-    return sorted(rows, key=lambda r: int(r.rank))
 
 
 @require_GET
