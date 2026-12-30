@@ -14,6 +14,9 @@ Scope (the `scope` dict, built by make_scope):
               "games at Michigan events".
               'mi_players': both players marked Michigan (Player.region_code 7).
               'all': no region filter.
+    close     only sets where both players had 40% to 60% odds beforehand (CLOSE_ODDS, from their Elo).
+              Without it a character's win rate mostly shows how good its players are: Fox beats Marth in
+              66% of all games at Michigan events. Sets without a rating are left out.
 
 A game's winner is stored as a Player, so "player 1 won" is winner_id = set.player1_id.
 Games whose winner is empty count towards pick rates and usage but not win rates.
@@ -29,11 +32,12 @@ from .query_params import safe_year
 
 REGIONS = ('mi_events', 'mi_players', 'all')
 SOURCES = ('replay', 'startgg', 'manual')
+CLOSE_ODDS = (0.4, 0.6)
 
 
-def make_scope(season=None, year=None, pr_only=False, region='mi_events'):
+def make_scope(season=None, year=None, pr_only=False, region='mi_events', close=False):
     return {'season': season, 'year': safe_year(year), 'pr_only': bool(pr_only),
-            'region': region if region in REGIONS else 'mi_events'}
+            'region': region if region in REGIONS else 'mi_events', 'close': bool(close)}
 
 
 def set_filter(scope=None, prefix=''):
@@ -48,6 +52,8 @@ def set_filter(scope=None, prefix=''):
     if scope.get('pr_only'):
         q &= Q(**{f'{p}pr_eligible': True, f'{p}player1__pr_eligible': True,
                   f'{p}player2__pr_eligible': True, f'{p}tournament__pr_season__isnull': False})
+    if scope.get('close'):
+        q &= Q(**{f'{p}rating__player1_expected__range': CLOSE_ODDS})
     region = scope.get('region', 'all')
     if region == 'mi_events':
         q &= Q(**{f'{p}tournament__region_code_id': MICHIGAN_REGION_CODE})

@@ -135,10 +135,11 @@
   /* A select that goes to the picked page. */
   $$('form[data-go] select').forEach(box => box.addEventListener('change', () => { location.href = box.value; }));
 
-  /* Leave empty boxes out of the address when a filter form asks for its results. */
+  /* Leave empty boxes out of the address when a filter form asks for its results. A box that starts ticked has a hidden 0
+     before it, so unticking it can be sent; ticked (0 and 1) is how the page opens, so that is left out too. */
   document.addEventListener('htmx:configRequest', event => {
     const sent = event.detail.parameters;
-    if (event.detail.elt.matches('form[data-filters]')) Object.keys(sent).forEach(key => { if (sent[key] === '') delete sent[key]; });
+    if (event.detail.elt.matches('form[data-filters]')) Object.keys(sent).forEach(key => { if (sent[key] === '' || String(sent[key]) === '0,1') delete sent[key]; });
   });
 
   /* A failed load says so instead of "Loading" forever, and the next click tries again. */

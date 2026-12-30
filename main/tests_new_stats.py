@@ -6,7 +6,7 @@ from django.contrib.auth import get_user_model
 from django.core.cache import cache
 
 from main import elo, stats_book
-from main.models import Character, Game, Player, PRSeason, PRSeasonResult, Set, Stage, Tournament
+from main.models import Character, Game, Player, PRSeason, PRSeasonResult, Set, SetRating, Stage, Tournament
 from main.tests_new_look import NewLookBase
 
 TABS = ('records', 'scene', 'one', 'pr', 'elo', 'stages')
@@ -194,15 +194,36 @@ class NumbersTests(StatsBase):
 
     def test_matchups_and_stages(self):
         self.games()
-        context = self.stats('?tab=stages').context
+        context = self.stats('?tab=stages&close=0&min_games=5').context
         row = next(row for row in context['matchups'] if row['char'] == self.fox)
         cell = next(c for c in row['cells'] if c.get('other') == self.marth)
         self.assertEqual((cell['wins'], cell['losses'], cell['shown'], cell['way']), (5, 1, 83, 'up'))
-        few = self.stats('?tab=stages&min_games=10').context['matchups'][0]['cells']
+        few = self.stats('?tab=stages&close=0&min_games=10').context['matchups'][0]['cells']
         self.assertFalse([c for c in few if 'shown' in c])      # too few games: only the count
         self.assertEqual(context['picks'][0]['games'], 6)
         self.assertContains(self.stats('?tab=stages&pr_only=1'), 'No game results here yet')
         self.assertTrue(self.stats('?tab=stages&pr_only=1').context['pr_only'])
+
+
+    def test_win_rates_count_close_matches(self):
+        self.games()
+        def shown():
+            cache.clear()
+            context = self.stats('?tab=stages&min_games=5').context
+            row = next(row for row in context['matchups'] if row['char'] == self.fox)
+            return next(c for c in row['cells'] if c.get('other') == self.marth).get('shown'), context['counted'], context['picks'][0]['games']
+        SetRating.objects.filter(set_id=1).delete()
+        self.assertEqual(shown(), (None, 0, 6))         # not rated: only the stage picks count it
+        rating = SetRating.objects.create(set_id=1, date=datetime.date(2026, 2, 1), player1_before=1500, player1_after=1500,
+                                          player2_before=1500, player2_after=1500, player1_expected=.5, tournament_k=1, margin_k=1)
+        for odds, counted in ((.4, True), (.5, True), (.6, True), (.39, False), (.61, False)):
+            rating.player1_expected = odds
+            rating.save()
+            self.assertEqual(shown(), (83, 6, 6) if counted else (None, 0, 6))
+        self.assertContains(self.stats('?tab=stages'), 'value="1" checked> Close matches only')
+        # the box is sent after its hidden 0, so the last one counts
+        self.assertTrue(self.stats('?tab=stages&close=0&close=1').context['close'])
+        self.assertFalse(self.stats('?tab=stages&close=0').context['close'])
 
 
 class ThreePlayerTests(StatsBase):
