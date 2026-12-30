@@ -123,13 +123,17 @@ Old code can read everything on the new schema, but it **cannot add tournaments*
 ```bash
 python manage.py check && python manage.py migrate
 python manage.py sync_startgg_ids --save-json startgg_ids.json   # start.gg character/stage ids; check the "missing" list is empty
-python manage.py backfill_games --after 2024-01-01 --dry-run --limit 3
-python manage.py backfill_games --after 2024-01-01               # per-game stages/characters; about 1 s per page
+python manage.py backfill_games --missing-only --after 2022-10-01 --dry-run --limit 3
+python manage.py backfill_games --missing-only --after 2022-10-01 --delay 0.5                        # per-game stages/characters; well over an hour
+python manage.py backfill_games --missing-only --after 2022-01-01 --before 2022-07-01 --delay 0.5
 python manage.py group_tournament_series --dry-run               # then without --dry-run; review at /series/review/
 python manage.py pull_tournament_images --dry-run --limit 5      # then without --dry-run
 python manage.py recompute_pr_notable --dry-run                  # preview, then run it (see step 7)
 python manage.py ingest_replays <archive.zip> --tournament <event id> --dry-run   # optional first replays
 ```
+
+start.gg had nothing for the events of 2021 and July to September 2022 that were tried. Don't run the game import during
+the nightly sync. A stopped import can be started again: each event is saved whole, and `--missing-only` skips it.
 
 New imports do all of this themselves: game data, series assignment, images and PR notable. The nightly sync needs no crontab change.
 
