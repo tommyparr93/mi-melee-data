@@ -6,18 +6,17 @@ The brief is `NEW_LOOK_PARTS.md`. Mockup: http://127.0.0.1:8010/blend/stats-list
 
 Nothing left. Changes wanted in files of other parts are under "For other parts".
 
-Files: `views_stats.py` (page and tabs), `views_stats_tabs.py` (Records, The scene, Number one, Power ranking), `views_stats_elo.py`,
+Files: `views_stats.py` (page and tabs), `views_stats_tabs.py` (Records, Leaderboard, The scene), `views_stats_elo.py`,
 `views_stats_stages.py`, `views_stats_trio.py`, `stats_book.py` (numbers), `ui/stats_*.html`, `site/stats.css`, `site/stats.js`.
 A tab named `x` uses `stats_x.html`.
 
 ## Checklist
 
-- [x] `main/stats_book.py`: records, scene, number one, cached by data version
+- [x] `main/stats_book.py`: records, leaderboard, scene, cached by data version
 - [x] Frame: years on the left, tabs, `views_stats.py`, `stats.html`, `stats.css`, `stats.js`
 - [x] Tab Records (`?tab=records`, also the old `?tab=general`)
 - [x] Tab The scene (`?tab=scene`)
-- [x] Tab Number one (`?tab=one`)
-- [x] Tab Power ranking (`?tab=pr`)
+- [x] Tab Leaderboard (`?tab=leaders`, also the old `?tab=pr` and `?tab=one`)
 - [x] Tab Elo (`?tab=elo`)
 - [x] Tab Characters and stages (`?tab=stages`)
 - [x] Three-player head to head (`?tab=h2h&p3=`)
@@ -33,7 +32,7 @@ A tab named `x` uses `stats_x.html`.
 | Top 10 rivalries with record and a link to compare | Records, "Most played rivalry" opened |
 | Best win streaks, most sets, most events, biggest events (10 each) | Records, each row opens its top ten |
 | Tournaments per year | The scene |
-| PR: season, top N, min sets; grid; win rate; most active; rank movement | Power ranking |
+| PR: season, top N, min sets; grid; win rate; most active; rank movement | Win rate and most active: Leaderboard. Grid: Rankings. Rank movement: gone (see Decisions) |
 | Elo: region, season; season chart; spread of ratings; Elo and PR order; upsets; gains | Elo |
 | Stages: season, year, region, min games, PR sets only; coverage; matchups; stage picks; win rate by stage | Characters and stages. Every match counts; a toggle keeps only close matches (40 to 60% odds), `?close=1` (Tom, 2026-12-29) |
 | Head to head, two players | Already `/compare/` |
@@ -41,6 +40,14 @@ A tab named `x` uses `stats_x.html`.
 | `/elo/` as of a season or year; region, min sets, active, name, sorting, movers, row chart | Its own page at the same address |
 
 ## Decisions
+
+- Tom, 2026-12-29: the tabs Number one and Power ranking are gone. Leaderboard took their place: the top 20 (or 100) by any
+  column, and a row opens to that player's place in every column. The chart of ranks by season went with them (in git
+  before this change, `data-ranks` in `stats.js`).
+- "Fix" beside an upset (Records, the Elo tab, event pages) is for staff who may change sets: leave the set out of Elo and
+  PR (`Set.pr_eligible`), or set a player's starting Elo (`EloSeedOverride`). Elo is worked out again in the background,
+  about 15 seconds here. Code: `set_fix` in `views_quick_edit.py`. Every change is in the admin history.
+- Upsets on the Elo tab follow the rule Records had: both players had 20 rated sets by then.
 
 - Records follow `main/records.py`: DQs never count. Every finished set counts, so totals are a little above the mockup's.
 - Record holders are Michigan players, as in the mockup. "Everyone" shows all players, as the old page did.

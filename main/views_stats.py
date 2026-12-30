@@ -17,12 +17,12 @@ from .views_stats_trio import trio
 
 TABS = (    # key, label, the switch it needs, what it shows
     ('records', 'Records', None, views_stats_tabs.records_tab),
+    ('leaders', 'Leaderboard', None, views_stats_tabs.leaders_tab),
     ('scene', 'The scene', None, views_stats_tabs.scene_tab),
-    ('one', 'Number one', 'elo_analytics', views_stats_tabs.one_tab),
-    ('pr', 'Power ranking', None, views_stats_tabs.pr_tab),
     ('elo', 'Elo', 'elo_analytics', views_stats_elo.elo_tab),
     ('stages', 'Characters and stages', 'stage_analytics', views_stats_stages.stages_tab),
 )
+OLD_TABS = {'pr': 'leaders', 'one': 'leaders'}      # shared links to tabs that are gone
 
 
 def michigan_seasons():
@@ -42,7 +42,8 @@ def stats(request):
             return trio(request)
         return redirect(_address(_number(params.get('p1')), _number(params.get('p2')), _number(params.get('season'))))
     tabs = {key: (label, show) for key, label, switch, show in TABS if not switch or feature_enabled(switch, request.user)}
-    tab = params.get('tab') if params.get('tab') in tabs else 'records'      # also the old ?tab=general
+    tab = OLD_TABS.get(params.get('tab'), params.get('tab'))
+    tab = tab if tab in tabs else 'records'      # also the old ?tab=general
 
     seasons = michigan_seasons()
     by_month, by_year = stats_book.months()

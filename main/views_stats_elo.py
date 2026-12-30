@@ -1,17 +1,18 @@
 """Elo on the new look: the Elo tab of the Stats page, and /elo/ for the end of a season or a year.
 The numbers come from elo_queries.py."""
 import datetime
+from itertools import islice
 
 from django.core.paginator import Paginator
-from django.db.models import F
+from django.db.models import F, Q
 from django.shortcuts import get_object_or_404, render
 from django.utils.cache import patch_vary_headers
 
 from . import elo
 from . import elo_queries as eq
-from .models import MICHIGAN_REGION_CODE, Player, PRSeason, PRSeasonResult
+from .models import MICHIGAN_REGION_CODE, Player, PRSeason, PRSeasonResult, SetRating
 from .site_settings import feature_required
-from .stats_book import kept
+from .stats_book import SETTLED, kept
 from .templatetags.ui import show_name
 
 ROWS = 15       # upsets and gains, as on the old page
@@ -43,10 +44,14 @@ def season_lines(season):
 
 
 def upsets(region, season, year):
-    # A doubles night that was imported like singles has no real upsets.
-    found = eq.biggest_upsets(limit=ROWS * 4, region=region, season_id=season, year=year)
-    return [{**row, 'score': row['score'].replace('-', '–')} for row in found
-            if 'double' not in row['tournament_name'].lower()][:ROWS]
+    """The same rules as in Records: both had a settled Elo, and no doubles nights that were imported like singles."""
+    def settled(player, date):
+        rated = SetRating.objects.filter(Q(set__player1_id=player) | Q(set__player2_id=player), date__lt=date)
+        return rated[:SETTLED].count() >= SETTLED
+    found = (row for row in eq.biggest_upsets(limit=ROWS * 10, region=region, season_id=season, year=year)
+             if 'double' not in row['tournament_name'].lower()
+             and settled(row['winner_id'], row['date']) and settled(row['loser_id'], row['date']))
+    return [{**row, 'score': row['score'].replace('-', '–')} for row in islice(found, ROWS)]
 
 
 def elo_tab(request, page):

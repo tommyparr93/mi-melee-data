@@ -1,9 +1,8 @@
-"""The numbers on the Stats page: the record book, the scene and who was number one by Elo.
+"""The numbers on the Stats page: the record book, the leaderboard and the scene.
 
     numbers(season=None, year=None)   {'book': {'mi': [...], 'all': [...]}, 'scene': {...},
-                                       'totals': {Michigan player: (sets won, sets, events)}}
+                                       'leaders': {'mi': {...}, 'all': {...}}}
     new_players()                     first-time players each year, and how many came back
-    reigns()                          who had the highest Elo in Michigan, day by day
 
 Each reads every set once, in the order Elo is worked out in, and keeps only totals, because the
 server has little memory. Results hold ids, not names, and are kept until the data changes.
@@ -25,11 +24,11 @@ from .records import counts
 KEEP = 6 * 3600     # seconds; the data version in the key does the real work
 TOP = 10            # places kept for each record
 SETTLED = 20        # rated sets before a player's Elo counts for a record
-LEADER_SETS, LEADER_DAYS = 30, 365      # who can be number one: this many rated sets, a set this recently
+LEADERS = 100       # players kept for each column of the leaderboard
 
 FIELDS = ('tournament_id', 'tournament__date', 'player1_id', 'player2_id', 'player1_score', 'player2_score',
           'winner_id', 'location', 'rating__player1_before', 'rating__player1_after', 'rating__player2_before',
-          'rating__player2_after', 'rating__player1_expected')
+          'rating__player2_after', 'rating__player1_expected', 'id')
 
 
 def kept(name, work):
@@ -52,18 +51,18 @@ def michigan_events(season=None, year=None):
 
 
 def finished_sets(where=Q()):
-    """Every set that counts, oldest first, as (event, date, winner, loser, (most games, fewest), round, elo).
+    """Every set that counts, oldest first, as (event, date, winner, loser, (most games, fewest), round, elo, set).
     elo is None or (winner before, winner after, loser before, loser after, winner's chance)."""
     rows = (Set.objects.filter(where, tournament__date__isnull=False, player1__isnull=False, player2__isnull=False)
             .order_by('tournament__date', 'tournament_id', 'id').values_list(*FIELDS))
-    for event, date, p1, p2, s1, s2, winner, name, b1, a1, b2, a2, chance in rows.iterator(chunk_size=2000):
+    for event, date, p1, p2, s1, s2, winner, name, b1, a1, b2, a2, chance, set_id in rows.iterator(chunk_size=2000):
         if not counts(s1, s2, winner, p1, p2):
             continue
         score = None if s1 is None or s2 is None else (max(s1, s2), min(s1, s2))
         if winner == p1:
-            yield event, date, p1, p2, score, name or '', None if b1 is None else (b1, a1, b2, a2, chance)
+            yield event, date, p1, p2, score, name or '', None if b1 is None else (b1, a1, b2, a2, chance), set_id
         else:
-            yield event, date, p2, p1, score, name or '', None if b1 is None else (b2, a2, b1, a1, 1 - chance)
+            yield event, date, p2, p1, score, name or '', None if b1 is None else (b2, a2, b1, a1, 1 - chance), set_id
 
 
 def rated_before(season, year):
@@ -142,7 +141,7 @@ class Tally:
         self.close(event, here)
 
     def add(self, row, here):
-        event, date, winner, loser, score, name, elo = row
+        event, date, winner, loser, score, name, elo, set_id = row
         for player in (winner, loser):
             self.sets[player] += 1
             if player not in here:      # wins, losses, wins in losers, Elo before, Elo after, rated sets before today
@@ -169,9 +168,9 @@ class Tally:
             self.home_sets += 1
             self.people.update((winner, loser))
         if elo:
-            self.add_elo(event, winner, loser, score, elo, here)
+            self.add_elo(event, winner, loser, score, elo, here, set_id)
 
-    def add_elo(self, event, winner, loser, score, elo, here):
+    def add_elo(self, event, winner, loser, score, elo, here, set_id):
         won_before, won_after, lost_before, lost_after, chance = elo
         settled = self.rated[winner] >= SETTLED and self.rated[loser] >= SETTLED
         for player, before, after in ((winner, won_before, won_after), (loser, lost_before, lost_after)):
@@ -193,7 +192,7 @@ class Tally:
             favorite[2] += max(chance, 1 - chance)
             # A doubles night that was imported like singles has no real upsets.
             if chance < .5 and 'double' not in (self.info[event][1] or '').lower():
-                self.upsets.append((chance, winner, loser, event, score, won_before, lost_before))
+                self.upsets.append((chance, winner, loser, event, score, won_before, lost_before, set_id))
 
     def close(self, event, here):
         """The end of one event: what each player did there."""
@@ -261,7 +260,7 @@ def book(tally, titles, people, full):
     upsets = heapq.nsmallest(TOP, (u for u in tally.upsets if mine(u[1])), key=lambda u: u[0])
     add('Big nights', 'upset', 'Biggest upset', 'chance',
         [one(winner, max(1, round(100 * chance)), f'{score[0]}–{score[1]}, ' * bool(score) + f'{round(b1)} Elo beat {round(b2)}',
-             event, vs=loser) for chance, winner, loser, event, score, b1, b2 in upsets], elo=True)
+             event, vs=loser, set=set_id) for chance, winner, loser, event, score, b1, b2, set_id in upsets], elo=True)
     add('Big nights', 'gain', 'Best single event', 'Elo',
         [one(player, round(gain), f'{won}–{lost} on the day', event)
          for gain, player, event, won, lost in top(g for g in tally.gains if mine(g[1]))], elo=True)
@@ -324,6 +323,30 @@ def book(tally, titles, people, full):
     return out
 
 
+def leaders(tally, titles, people, full):
+    """The leaderboard for the players in `people` (None: everyone):
+    {'order': {column: [the best players, best first]}, 'rows': {player: {column: (value, detail)}}, 'need': {column: fewest sets}}."""
+    wins, entered, runs = titles
+    need = {'rate': 50 if full else 20, 'clutch': 40 if full else 12}
+    found = {
+        'titles': wins, 'events': tally.events, 'sets': tally.sets,
+        'rate': {p: round(100 * tally.won[p] / n, 1) for p, n in tally.sets.items() if n >= need['rate']},
+        'streak': {p: run[0] for p, run in tally.best_streak.items()}, 'titles-row': {p: run[0] for p, run in runs.items()},
+        'clutch': {p: round(100 * won / (won + lost)) for p, (won, lost) in tally.last_game.items() if won + lost >= need['clutch']},
+        'dog': {p: row[0] for p, row in tally.underdog.items()}, 'peak': {p: round(row[0]) for p, row in tally.peaks.items()},
+        'cities': {p: len(places) for p, places in tally.cities.items()}}
+    order = {column: heapq.nlargest(LEADERS, (p for p, value in values.items() if value and (people is None or p in people)),
+                                    key=lambda p: (values[p], tally.sets[p], -p)) for column, values in found.items()}
+    detail = {
+        'titles': lambda p: f'of {entered[p]:,} entered', 'sets': lambda p: f'{tally.won[p]:,} won',
+        'rate': lambda p: f'{tally.won[p]:,}–{tally.sets[p] - tally.won[p]:,}', 'streak': lambda p: stretch(*tally.best_streak[p][1:]),
+        'titles-row': lambda p: stretch(*runs[p][1:]), 'clutch': lambda p: '{}–{}'.format(*tally.last_game[p]),
+        'dog': lambda p: f'of {tally.underdog[p][1]:,}', 'peak': lambda p: month(tally.info[tally.peaks[p][1]][2])}
+    rows = {p: {column: (values[p], detail[column](p) if column in detail else '') for column, values in found.items() if values.get(p)}
+            for p in {p for best in order.values() for p in best}}
+    return {'order': order, 'rows': rows, 'need': need}
+
+
 def scene(tally, season, year):
     """Michigan events in this stretch: when, where, how sets went."""
     week, towns = defaultdict(list), defaultdict(list)
@@ -357,7 +380,7 @@ def numbers(season=None, year=None):
         full = not season and not year
         return {'book': {'mi': book(tally, titles, people, full), 'all': book(tally, titles, None, full)},
                 'scene': scene(tally, season, year),
-                'totals': {player: (tally.won[player], n, tally.events[player]) for player, n in tally.sets.items() if player in people}}
+                'leaders': {'mi': leaders(tally, titles, people, full), 'all': leaders(tally, titles, None, full)}}
     return kept(f'numbers:{season or ""}:{"" if season else year or ""}', work)
 
 
@@ -408,37 +431,3 @@ def mains():
     return kept(f'mains:{datetime.date.today()}', work)
 
 
-def reigns():
-    """[{'player', 'from', 'to', 'days', 'elo'}], oldest first: the highest Elo among Michigan players each day,
-    counting those with 30 rated sets and a set in the past year. The last one runs to the newest rated set."""
-    def work():
-        people = set(Player.objects.filter(region_code=MICHIGAN_REGION_CODE).values_list('id', flat=True))
-        elo, played, last, out = {}, Counter(), {}, []
-
-        def settle(day, until):
-            """Who leads from `day` up to the day before `until`."""
-            while day < until:
-                able = [p for p in elo if played[p] >= LEADER_SETS and (day - last[p]).days <= LEADER_DAYS]
-                if able:
-                    leader = max(able, key=elo.get)
-                    if not out or out[-1]['player'] != leader:
-                        out.append({'player': leader, 'from': day, 'days': 0, 'elo': 0})
-                    out[-1].update(to=day, days=out[-1]['days'] + 1, elo=max(out[-1]['elo'], round(elo[leader])))
-                day += datetime.timedelta(days=1)
-
-        today = None
-        rows = (SetRating.objects.order_by('date', 'set__tournament_id', 'set_id')
-                .values_list('date', 'set__player1_id', 'player1_after', 'set__player2_id', 'player2_after'))
-        for date, p1, a1, p2, a2 in rows.iterator(chunk_size=2000):
-            if date != today:
-                if today:
-                    settle(today, date)
-                today = date
-            for player, after in ((p1, a1), (p2, a2)):
-                if player in people:
-                    elo[player], last[player] = after, date
-                    played[player] += 1
-        if today:
-            settle(today, today + datetime.timedelta(days=1))
-        return out
-    return kept('reigns', work)

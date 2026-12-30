@@ -11,6 +11,7 @@ urlpatterns = [
     path('player', by_look(new=views_browse.players, old=views.PlayerListView.as_view()), name='players'),
     path('player/<int:pk>/peek/', new_look_only(views_browse.player_peek), name='player_peek'),
     path('player/<int:pk>/quick-edit/', new_look_only(views_quick_edit.quick_edit), name='quick_edit'),
+    path('sets/<int:pk>/fix/', new_look_only(views_quick_edit.set_fix), name='set_fix'),
     path('player/<int:pk>/', by_look(new=views_player.player_page, old=views.PlayerDetailView.as_view()),
          name='player_detail'),
     path('tournaments', by_look(new=views_browse.events, old=views.TournamentListView.as_view()), name='tournaments'),

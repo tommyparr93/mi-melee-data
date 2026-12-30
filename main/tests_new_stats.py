@@ -9,7 +9,7 @@ from main import elo, stats_book
 from main.models import Character, Game, Player, PRSeason, PRSeasonResult, Set, SetRating, Stage, Tournament
 from main.tests_new_look import NewLookBase
 
-TABS = ('records', 'scene', 'one', 'pr', 'elo', 'stages')
+TABS = ('records', 'leaders', 'scene', 'elo', 'stages')
 
 
 class StatsBase(NewLookBase):
@@ -80,10 +80,8 @@ class EveryTabTests(StatsBase):
                 self.assertEqual(self.stats(query).context['tab'], 'records')
         both = self.stats(f'?year=2025&season={self.season.id}').context
         self.assertEqual((both['season'], both['year']), (self.season, None))       # a season wins
-        context = self.stats('?tab=pr&top_n=30&min_sets=5').context
-        self.assertEqual((context['top_n'], context['min_sets']), (30, 5))
-        context = self.stats('?tab=pr&top_n=9999&min_sets=x').context
-        self.assertEqual((context['top_n'], context['min_sets']), (15, 10))
+        for query in ('?tab=pr&top_n=30&min_sets=5', '?tab=one'):
+            self.assertEqual(self.stats(query).context['tab'], 'leaders')
 
     def test_the_old_look_still_answers(self):
         self.switches(new_look='off')
@@ -98,12 +96,12 @@ class SwitchTests(StatsBase):
     def test_no_word_of_elo_when_it_is_off(self):
         self.crowd()
         self.switches(elo_analytics='off', elo_page='off')
-        for query in ('?tab=records', '?tab=scene', '?tab=pr', '?tab=stages', '?tab=h2h&p1=1&p2=2&p3=3'):
+        for query in ('?tab=records', '?tab=scene', '?tab=leaders', '?tab=stages', '?tab=h2h&p1=1&p2=2&p3=3'):
             with self.subTest(query=query):
                 body = self.stats(query).content.decode()
                 main = body[body.index('<main'):body.index('</main>')]
                 self.assertNotIn('Elo', main)
-        for tab in ('one', 'elo'):
+        for tab in ('elo',):
             self.assertEqual(self.stats(f'?tab={tab}').context['tab'], 'records')
         self.assertNotEqual(self.client.get(f'/elo/?season={self.season.id}').status_code, 200)
         self.assertNotEqual(self.client.get('/elo/player/1/chart/').status_code, 200)
@@ -156,30 +154,30 @@ class NumbersTests(StatsBase):
         for ends in scene['ends']:
             self.assertAlmostEqual(sum(n for _, n in ends['rows']), 100, delta=1)
 
-    def test_number_one_is_cut_to_the_year(self):
+    def test_the_leaderboard(self):
         self.crowd()
-        everything = self.stats('?tab=one').context['reigns']
-        self.assertEqual(everything[0]['player'], self.ann)
-        self.assertEqual(self.stats('?tab=one&year=2026').context['holders'][0]['days'], sum(r['days'] for r in everything))
-        march = PRSeason.objects.create(name='Short', start_date='2026-08-01', end_date='2026-08-01', region_code=self.mi)
-        self.assertEqual(self.stats(f'?tab=one&season={march.id}').context['holders'][0]['days'], 1)
-
-    def test_power_ranking_rates_ranks_and_grid(self):
-        self.crowd()
-        fall = PRSeason.objects.create(name='Fall 2026 Power Rankings', start_date='2026-07-01', end_date='2026-12-31',
-                                       region_code=self.mi, is_active=True)
-        Tournament.objects.filter(id=102).update(pr_season=fall)
-        for season, rank in ((self.season, '2'), (fall, '1')):
-            PRSeasonResult.objects.create(player=self.ann, pr_season=season, rank=rank)
-        PRSeasonResult.objects.create(player=self.ben, pr_season=fall, rank='HM')
-        Player.objects.filter(id__in=(1, 3)).update(pr_eligible=True)
+        self.place(self.one, ann=1, ben=2)
         cache.clear()
-        context = self.stats('?tab=pr').context
-        self.assertEqual(context['best'][0]['player'], self.ann)
-        self.assertEqual(context['best'][0]['value'], round(100 * 27 / 33, 1))
-        self.assertEqual(context['ranks'], {'seasons': ['Spring 2026', 'Fall 2026'], 'lines': [{'name': 'Ann', 'ranks': [2, 1]}]})
-        self.assertEqual(context['grid_season'], fall)
-        self.assertEqual([(row['player'], row['wins']) for row in context['grid']], [(self.ann, 1), (self.cat, 0)])
+        context = self.stats('?tab=leaders').context
+        self.assertEqual([(row['player'], row['place']) for row in context['rows']], [(self.ann, 1)])      # Ben has no win
+        rows = self.stats('?tab=leaders&by=sets').context['rows']
+        self.assertEqual([(row['player'], row['place']) for row in rows], [(self.ann, 1), (self.ben, 2)])   # Michigan players only
+        self.assertEqual({mark['key']: mark['value'] for mark in rows[0]['marks']}['sets'], 33)
+        self.assertEqual(len(self.stats('?tab=leaders&by=sets&region=all').context['rows']), 3)
+        self.assertEqual(self.stats('?tab=leaders&by=nonsense').context['by'], 'titles')
+        self.assertNotIn('cities', [head['key'] for head in context['heads']])
+        self.assertIn('cities', [head['key'] for head in self.stats('?tab=leaders&by=cities').context['heads']])
+        self.assertContains(self.stats(), '?tab=leaders&amp;by=sets')       # from the record to the leaderboard
+
+    def test_a_shared_place_and_the_top_hundred(self):
+        for n in range(30):
+            pair = [Player.objects.create(id=500 + 2 * n + side, name=f'P{n}{side}', region_code=self.mi) for side in (0, 1)]
+            self.make(900 + n, self.one, *pair, pair[0])
+        cache.clear()
+        context = self.stats('?tab=leaders&by=streak').context
+        self.assertEqual((len(context['rows']), {row['place'] for row in context['rows']}), (20, {1}))      # one win in a row each
+        more = self.stats('?tab=leaders&by=streak&top=100').context
+        self.assertEqual((len(more['rows']), more['more']), (context['more'], 0))
 
     def test_elo_tab_regions_and_upsets(self):
         self.crowd()

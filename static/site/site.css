@@ -102,6 +102,9 @@
   .art-xs { width: 30px; height: 30px; border-radius: 8px; font-size: 11px } .art-s { width: 56px; height: 56px } .art-l { width: 168px; height: 168px; font-size: 40px }
   .delta { display: inline-flex; align-items: baseline; gap: 4px; padding: 3px 11px; border-radius: var(--round); font-weight: 650; white-space: nowrap } .delta b { font-weight: inherit } .delta i { font-style: normal; font-size: .68em; translate: 0 -.1em }
   .delta.up { color: var(--up); background: var(--up-soft) } .delta.down { color: var(--down); background: var(--down-soft) } .delta.flat { color: var(--muted); background: var(--sunk) }
+  /* staff: the small "Fix" at a silly upset, and the box it opens */
+  .fix { position: relative; z-index: 1; min-height: 28px; margin-right: 8px; padding: 0 10px; border: 1px solid var(--field-line); border-radius: var(--round); background: var(--card); color: var(--accent); font: inherit; font-size: 13px; cursor: pointer } .fix:hover { background: var(--hover) }
+  .fix-x { padding: 14px 20px; background: var(--hover); border-top: 1px solid var(--line); font-size: 15px; white-space: normal } .fix-x[hidden] { display: none } .fix-x form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 0 } .fix-x form + form { margin-top: 10px } .fix-x .field { width: 104px; background: var(--card) } .fix-n { margin: 0 0 10px; font-weight: 600 }
   .place { font-weight: 650; white-space: nowrap } .place[data-place="1"] { color: var(--gold) }
   .prtag { padding: 2px 9px; border-radius: var(--round); background: var(--accent-soft); color: var(--accent); font-size: .82em; font-weight: 600; white-space: nowrap } .prtag.old { background: var(--sunk); color: var(--muted) }
   .empty { max-width: none; margin: 0; padding: 40px var(--pad); text-align: center; color: var(--muted) } .empty h2 { color: var(--ink); margin-bottom: 8px } .empty p { margin: 0 auto }
