@@ -24,6 +24,8 @@ Nothing left in this part. Waiting for Tom to look at it, and to try it on a rea
   sets always add up to the score.
 - **Grid scrolling:** where the table fits across, the page scrolls and the names stick under the top bar (`.fits`).
   Where it doesn't, the table scrolls in its own box, because a wide table can't do both any other way.
+- **Sorting nominations:** click a column's name, and again to turn it round (`?ordering=wr`, `?ordering=-wr`). Phones hide two
+  columns, so they also get the Order box. Players without sets stay last both ways.
 - **Error pages:** `main/views_errors.py`, named in `melee/urls.py` and by `CSRF_FAILURE_VIEW` in `melee/settings.py`.
   Only a browser opening a page (Accept: text/html, not HTMX) gets them. Everything else keeps Django's short answer.
   They show only with DEBUG off: `DEBUG=False python manage.py runserver 127.0.0.1:8021 --insecure --noreload`.

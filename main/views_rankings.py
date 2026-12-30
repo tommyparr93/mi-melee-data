@@ -147,21 +147,29 @@ def _top_elo(limit=20):
 # --- Nominations and grid --------------------------------------------------------------
 
 FIRST_ROWS = 20     # the rest wait behind "Show more"
-NOMINATION_SORTS = {      # the keys are the ones the old page used, so its links still sort
-    'name': ('Name', lambda r: r['name'].lower(), False),
-    'wr': ('Best win rate', lambda r: (r['record']['percent'] or -1, r['record']['wins']), True),
-    'total': ('Most events', lambda r: r['record']['events'], True),
-    'mi': ('Most in Michigan', lambda r: r['michigan'], True),
-    'oos': ('Most outside Michigan', lambda r: r['elsewhere'], True),
+NOMINATION_SORTS = {      # one for each column, in order. The keys the old page had are the same, so its links still sort
+    # key: (column, (name in the Order box, and turned round), value, biggest first, classes)
+    'name': ('Player', ('Name', 'Name, Z to A'), lambda r: r['name'].lower(), False, ''),
+    'sets': ('PR sets', ('Most sets won', 'Fewest sets won'), lambda r: (r['record']['wins'], -r['record']['losses']), True, 'r'),
+    'wr': ('Won', ('Best win rate', 'Lowest win rate'), lambda r: (r['record']['percent'] or 0, r['record']['wins']), True, 'r'),
+    'mi': ('In Michigan', ('Most in Michigan', 'Fewest in Michigan'), lambda r: r['michigan'], True, 'r hide-s'),
+    'oos': ('Elsewhere', ('Most outside Michigan', 'Fewest outside Michigan'), lambda r: r['elsewhere'], True, 'r hide-s'),
+    'total': ('Events', ('Most events', 'Fewest events'), lambda r: r['record']['events'], True, 'r'),
 }
 
 
 def nominations(request):
-    """Players nominated for this season's ranking, with their season so far."""
+    """Players nominated for this season's ranking, with their season so far.
+
+    ?ordering=wr sorts by a column, and ?ordering=-wr turns it the other way round.
+    """
     from .templatetags.ui import show_name
     season = PRSeason.objects.filter(is_active=True).first()
     query = (request.GET.get('q') or '').strip()[:60]
-    sort = request.GET.get('ordering') if request.GET.get('ordering') in NOMINATION_SORTS else 'name'
+    asked = request.GET.get('ordering') or ''
+    sort, turned = asked.removeprefix('-'), asked.startswith('-')
+    if sort not in NOMINATION_SORTS:
+        sort, turned = 'name', False
     players = Player.objects.filter(pr_eligible=True).select_related('main_char')
     if query:
         players = players.filter(name__icontains=query)
@@ -183,11 +191,17 @@ def nominations(request):
     for row in rows:
         row['elsewhere'] = row['record']['events'] - row['michigan']
     rows.sort(key=lambda r: r['name'].lower())
-    _, value, biggest_first = NOMINATION_SORTS[sort]
-    rows.sort(key=value, reverse=biggest_first)
+    _, _, value, biggest_first, _ = NOMINATION_SORTS[sort]
+    down = biggest_first != turned
+    rows.sort(key=value, reverse=down)
+    if sort != 'name':      # players without a set have nothing to sort by, so they stay last both ways
+        rows.sort(key=lambda r: r['record']['percent'] is None)
+    columns = [{'key': key, 'title': title, 'classes': classes, 'on': key == sort, 'down': down if key == sort else first,
+                'url': '?' + urlencode({**({'q': query} if query else {}), 'ordering': f'-{key}' if key == sort and not turned else key})}
+               for key, (title, _, _, first, classes) in NOMINATION_SORTS.items()]
     return render(request, 'main/ui/shortlist.html', {
         'parts': [part for part in (rows[:FIRST_ROWS], rows[FIRST_ROWS:]) if part], 'rows': rows, 'season': season, 'name': short_name(season) if season else '', 'query': query, 'sort': sort,
-        'sorts': [(key, value[0]) for key, value in NOMINATION_SORTS.items()]})
+        'columns': columns, 'sorts': [(f'-{key}', key, value[1][1]) if key == sort and turned else (key, key, value[1][0]) for key, value in NOMINATION_SORTS.items()]})
 
 
 def _grid_sets(season, ids):

@@ -20,4 +20,6 @@ Done. Nothing left to build; `python manage.py test main.tests_new_journey --set
 - Own JSON address, because the old one counts DQs as losses. Events where someone only had DQs are left off: they did not play there.
 - The whole history is sent once; `?year=` and the year menu narrow it in the browser.
 - The mockup's "Since" and "Most often" lines gave way to the old page's numbers (events won, highest rank, opponents); the towns table shows where someone went most.
+- The map opens as a 3D globe (Tom, 2026-12-29). Turning either off is remembered in that browser.
+- Every player page has a "Journey map" button.
 - The old heat layer is left out: the size of the dots says the same.

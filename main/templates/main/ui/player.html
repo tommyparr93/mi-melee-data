@@ -22,7 +22,7 @@
     <div><dt>Events</dt><dd>{{ facts.events }}{% if facts.away %} <span class="muted">{{ facts.away }} out of state</span>{% endif %}</dd></div>
     {% if facts.last_played %}<div><dt>Last played</dt><dd>{{ facts.last_played|date:"M j, Y" }}</dd></div>{% endif %}
   </dl>
-  <p class="prof-l">{% if features.analytics_access %}<a class="btn" href="{% url 'analytics' %}?tab=h2h&amp;p1={{ player.id }}">Compare</a>{% endif %}{% if player.startgg_url %}<a class="btn" href="{{ player.startgg_url }}" target="_blank" rel="noopener">start.gg profile</a>{% endif %}{% if user.is_staff %}<a class="btn" href="{% url 'admin:main_player_change' player.id %}">Edit</a>{% endif %}</p>
+  <p class="prof-l">{% if features.journey_access %}<a class="btn" href="{% url 'journey' %}?player={{ player.id }}">Journey map</a>{% endif %}{% if features.analytics_access %}<a class="btn" href="{% url 'analytics' %}?tab=h2h&amp;p1={{ player.id }}">Compare</a>{% endif %}{% if player.startgg_url %}<a class="btn" href="{{ player.startgg_url }}" target="_blank" rel="noopener">start.gg profile</a>{% endif %}{% if user.is_staff %}<a class="btn" href="{% url 'admin:main_player_change' player.id %}">Edit</a>{% endif %}</p>
 </aside>
 <div id="pmain">{% include 'main/ui/_player_main.html' %}</div>
 </div>

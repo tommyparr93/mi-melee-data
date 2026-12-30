@@ -42,6 +42,14 @@ class LeftColumnTests(PlayerBase):
         self.assertContains(self.page('/player/1/'), '1 out of state')
 
 
+class JourneyButtonTests(PlayerBase):
+    def test_every_player_page_leads_to_the_journey(self):
+        self.switches(journey_access='public')
+        self.assertContains(self.page('/player/1/'), 'href="/journey/?player=1">Journey map</a>')
+        self.switches(journey_access='off')
+        self.assertNotContains(self.page('/player/1/'), '/journey/')
+
+
 class ResultsTests(PlayerBase):
     def test_there_is_one_results_tab_with_two_views(self):
         response = self.page('/player/1/?tab=results')

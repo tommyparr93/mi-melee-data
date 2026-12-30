@@ -81,6 +81,30 @@ class NominationsTests(Base):
         self.assertEqual([r['name'] for r in rows], ['Ann'])
         self.assertContains(self.page('/pr-eligible-players/?q=zzz'), 'No players match')
 
+    def test_every_column_sorts_both_ways(self):
+        for key in ('name', 'sets', 'wr', 'mi', 'oos', 'total'):
+            first = self.page(f'/pr-eligible-players/?ordering={key}')
+            turned = self.page(f'/pr-eligible-players/?ordering=-{key}')
+            self.assertContains(first, f'href="?ordering=-{key}"')          # a second click turns it round
+            self.assertContains(turned, f'href="?ordering={key}"')
+            self.assertContains(first, 'aria-sort=', count=1)
+            ways = [re.search(r'aria-sort="(\w+)"', page.content.decode())[1] for page in (first, turned)]
+            self.assertEqual(sorted(ways), ['ascending', 'descending'])
+        names = [r['name'] for r in self.page('/pr-eligible-players/?ordering=-name').context['rows']]
+        self.assertEqual(names, sorted(names, reverse=True))
+
+    def test_players_without_sets_stay_last_and_the_filter_keeps_the_order(self):
+        Player.objects.update(pr_eligible=True)
+        for key in ('wr', '-wr', 'total', '-total'):
+            empty = [r['record']['percent'] is None for r in self.page(f'/pr-eligible-players/?ordering={key}').context['rows']]
+            self.assertIn(True, empty)
+            self.assertIn(False, empty)
+            self.assertEqual(empty, sorted(empty))
+        response = self.page('/pr-eligible-players/?ordering=-wr&q=a')
+        self.assertContains(response, '<option value="-wr" selected>Lowest win rate')
+        self.assertContains(response, '?q=a&amp;ordering=total')
+        self.assertEqual(self.page('/pr-eligible-players/?ordering=-nope').context['sort'], 'name')
+
     def test_edit_links_are_for_staff(self):
         self.assertNotContains(self.page('/pr-eligible-players/'), '/admin/main/player/')
         self.member()

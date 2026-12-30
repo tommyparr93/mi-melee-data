@@ -137,8 +137,8 @@ class SiteMap extends JourneyMap {
 }
 // Until the map is there (or when it can't load) the playback talks to this instead.
 const noMap = new Proxy({}, { get: (_, name) => (name === 'travel' ? () => 'local' : () => {}) });
-const view = { jmap: null, ready: false, globe: false, globeChosen: false,
-  theme: keep.get('theme', 'light'), towers: keep.get('threeD', false), camera: keep.get('camera', 'calm') };
+const view = { jmap: null, ready: false, globe: keep.get('globe', true),
+  theme: keep.get('theme', 'light'), towers: keep.get('threeD', true), camera: keep.get('camera', 'calm') };
 
 /* The player's card lies over the map, so the camera keeps to the part beside it. */
 function pad() {
@@ -157,7 +157,6 @@ async function loadMap() {
   const slow = first && setTimeout(() => say('<b>The map is slow to load.</b><span>Everything else on the page works.</span>'), 9000);
   try {
     const mode = await view.jmap.chooseMode(points);
-    if (!view.globeChosen) view.globe = points.some(p => haversineMiles(points[0], p) > 3000);    // trips over an ocean
     view.jmap.globe = view.globe; $('o-globe').checked = view.globe;
     if (view.jmap.map) view.jmap.setGlobe(view.globe);
     await view.jmap.ensure(mode, view.theme);
@@ -401,7 +400,7 @@ document.body.addEventListener('keydown', event => { if (event.key === ' ' && ev
 const pressCamera = () => $$('[data-camera]').forEach(b => b.setAttribute('aria-pressed', b.dataset.camera === view.camera));
 $$('[data-camera]').forEach(b => b.addEventListener('click', () => { view.camera = b.dataset.camera; keep.set('camera', view.camera); pressCamera(); if (view.ready) view.jmap.setCameraMode(view.camera); }));
 $('o-3d').addEventListener('change', event => { view.towers = event.target.checked; keep.set('threeD', view.towers); if (view.ready) view.jmap.set3D(view.towers); });
-$('o-globe').addEventListener('change', event => { view.globe = event.target.checked; view.globeChosen = true; if (view.ready) view.jmap.setGlobe(view.globe); });
+$('o-globe').addEventListener('change', event => { view.globe = event.target.checked; keep.set('globe', view.globe); if (view.ready) view.jmap.setGlobe(view.globe); });
 $('o-dark').addEventListener('change', event => { view.theme = event.target.checked ? 'dark' : 'light'; keep.set('theme', view.theme); if (view.ready) view.jmap.setTheme(view.theme); });
 $('o-card').addEventListener('change', event => { page.classList.toggle('no-card', event.target.checked); pad(); });
 function full(on) {

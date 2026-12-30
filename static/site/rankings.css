@@ -14,7 +14,9 @@
   .light { display: flex; align-items: center; gap: 10px } .season-c { padding: 16px 0 6px }
 
   .page-t { display: flex; align-items: center; flex-wrap: wrap; gap: 12px 24px; margin: 8px 0 20px }
-  .short .player { vertical-align: middle } .short td:first-child { overflow-wrap: anywhere }
+  .short .player { vertical-align: middle } .short td:first-child { overflow-wrap: anywhere } @media (min-width: 701px) { .only-s { display: none } }
+  /* a column's name sorts by it. The arrow keeps its room, so nothing moves when it shows. */
+  .by { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: inherit } .by:hover { color: var(--ink); text-decoration: none } .by i { font-size: 9px; font-style: normal; opacity: 0 } .by:is(:hover, :focus-visible) i { opacity: .5 } .r .by { flex-direction: row-reverse } [aria-sort] .by { color: var(--ink); font-weight: 650 } [aria-sort] .by i { opacity: 1 }
   /* The table scrolls in its own box. Where all of it fits across, rankings.js adds .fits and the page scrolls instead. */
   .grid-b { overflow: auto; max-height: calc(100dvh - var(--top-h) - 110px) } .grid-b.fits { overflow: visible; max-height: none } .fits .gridt thead th { top: var(--top-h) } .fits .gridt thead th:first-child { border-top-left-radius: var(--r) } .fits .gridt thead th:last-child { border-top-right-radius: var(--r) } .fits .gridt tbody tr:last-child th { border-bottom-left-radius: var(--r) } .fits .gridt tbody tr:last-child td:last-child { border-bottom-right-radius: var(--r) }
   .gridt { min-width: 100%; border-collapse: separate; border-spacing: 0 } .gridt th, .gridt td { height: 44px; min-width: 62px; padding: 4px 10px; border-bottom: 1px solid var(--line); text-align: center; white-space: nowrap }
@@ -43,6 +45,7 @@
     .podium3 { grid-template-columns: minmax(0, 1fr); gap: 12px } .pod { padding: 16px 18px } .lead { font-size: 17px }
     .rr { grid-template-columns: 28px 56px minmax(0, 1fr) auto; gap: 0 12px; padding: 9px 16px } .rr > .rr-n, .rr > .tile { grid-row: 1 / 3 } .rr > b { grid-column: 3; align-self: end } .rr > .rr-m { grid-column: 3; grid-row: 2; align-self: start; text-align: left; font-size: 15px } .rr > .rr-e { grid-column: 4; grid-row: 1; align-self: end } .rr > .rr-s { grid-column: 4; grid-row: 2; align-self: start; font-size: 15px } .rr > .rr-w, .rr-h { display: none }
     .rr.live { grid-template-columns: 28px 56px minmax(0, 1fr) auto } .rr.live > b { grid-row: 1 / 3; align-self: center } .rr.live > :nth-child(4) { grid-column: 4; grid-row: 2 }
+    .by { gap: 3px } th:not([aria-sort]) > .by i { display: none }
     .short :is(td, th) { padding-inline: 5px } .short :is(td, th):first-child { padding-left: 16px } .short :is(td, th):last-child { padding-right: 16px } .short .player { max-width: 38vw }
     .gridt tbody .player { max-width: 104px; min-height: 44px } .gridt tbody th { padding-left: 14px }
     .vs { gap: 10px; padding: 0 16px; font-size: 18px } .vs a, .vs a:first-child { flex-direction: column; justify-content: flex-start; align-items: center; gap: 6px; text-align: center } .vs a:last-child .char { order: -1 } .vs-n { font-size: 34px } .vs-l li { padding-inline: 16px } .vs-w { max-width: 130px }
