@@ -446,7 +446,7 @@ def series_page(request, slug):
     for event in Tournament.objects.select_related('series').filter(id__in=ids).order_by('-date', '-id'):
         won = winners.get(event.id, [])
         event.won_by = people.get(won[0][0]) if len(won) == 1 else None
-        event.year = event.date.year if event.date else 'No date'
+        event.month = event.date.strftime('%B %Y') if event.date else 'No date'
         past.append(event)
     replays = 0
     if feature_enabled('replays_public', request.user):

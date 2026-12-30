@@ -1,5 +1,6 @@
 """The player page on the new look: left column, tabs, results by event and by series, characters."""
 import datetime
+import re
 from unittest import mock
 
 from main import elo
@@ -282,3 +283,16 @@ class PrViewTests(PlayerBase):
         PRSeason.objects.update(is_active=False)
         self.flip('on')
         self.assertEqual(self.opponents(), {3: (3, 2)})
+
+
+class SeriesListTests(PlayerBase):
+    def test_the_series_page_and_its_events_show_the_same_list(self):
+        def rows(url):
+            html = self.page(url).content.decode()
+            pane = html[html.index('<nav class="card pane pics"'):html.index('<article class="detail">')]
+            self.assertIn('<h2>Lake Weekly</h2>', pane)
+            self.assertIn('aria-current="true">This series</a>', pane)
+            return re.findall(r'<h3>.*?</h3>|<a class="pic.*?</a>', pane.replace(' aria-current="page"', ''), re.S)
+        found = rows('/series/lake-weekly/')
+        self.assertEqual(len([r for r in found if 'class="pic' in r]), 4)
+        self.assertEqual(found, rows('/tournaments/202?list=series'))

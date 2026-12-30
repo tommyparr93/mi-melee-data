@@ -9,7 +9,7 @@
 <div class="split{% if not nearby %} alone{% endif %}">
 {% if nearby %}<nav class="card pane pics" aria-label="Other events">
   <div class="pics-h"><h2>{% if in_series %}{{ series.name }}{% else %}Events{% endif %}</h2>{% if series %}<div class="seg"><a href="?"{% if not in_series %} aria-current="true"{% endif %}>All</a><a href="?list=series"{% if in_series %} aria-current="true"{% endif %}>This series</a></div>{% endif %}</div>
-  {% for other in nearby %}{% ifchanged other.month %}<h3>{{ other.month }}</h3>{% endifchanged %}<a class="pic" href="{% url 'tournament_details' other.id %}{% if in_series %}?list=series{% endif %}"{% if other.id == event.id %} aria-current="page"{% endif %}>{% event_art other %}<span class="grow"><span class="pic-n">{{ other.name }}</span><span class="pic-m">{{ other.date|date:"M j" }}{% if other.city %} · {{ other.city }}{% endif %}{% if other.entrant_count %} · {{ other.entrant_count }} player{{ other.entrant_count|pluralize }}{% endif %}</span>{% if other.won_by %}<span class="pic-w"><b>{{ other.won_by|show_name }}</b> won</span>{% endif %}</span></a>{% endfor %}
+  {% for other in nearby %}{% ifchanged other.month %}<h3>{{ other.month }}</h3>{% endifchanged %}{% include 'main/ui/_pics_event.html' %}{% endfor %}
   {% if in_series %}<a class="showall" href="{% url 'series_detail' series.slug %}">All {{ series.name }} events</a>{% endif %}
 </nav>{% endif %}
 <article class="detail">

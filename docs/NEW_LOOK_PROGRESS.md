@@ -47,6 +47,7 @@ Notes for each part: `NEW_LOOK_RANKINGS.md`, `NEW_LOOK_LISTS.md`, `NEW_LOOK_PLAY
 - Check each page against its mockup in `design/blend/` at 1440 and 1920. Tom wants the same fullness.
 - Home shows start times only for series whose details someone confirmed. Until then it says when each was last held.
 - Home has no power ranking (Tom, 2026-12-29).
+- The list on the left is the same on a series page and on its events (`_pics_event.html`); keep it that way (Tom, 2026-12-29).
 - No small explaining text on pages (Tom). "How Elo works" is linked in the footer only.
 - Few filters in the bar; the rest go under "More filters".
 - Compare has an "Add a third player" box. Three players open their own Stats page.
