@@ -7,14 +7,13 @@ from django.shortcuts import render
 
 from .elo_queries import biggest_upsets, top_movers
 from .event_page import event_results, has_podium, ordinal
-from .models import (MICHIGAN_REGION_CODE, Player, PRSeason, PRSeasonResult, Set, Tournament, TournamentResults,
-                     TournamentSeries)
+from .models import MICHIGAN_REGION_CODE, Player, PRSeason, Set, Tournament, TournamentResults, TournamentSeries
 from .series import WEEKDAYS, winners_for
 from .site_settings import feature_enabled
-from .views import _data_version, _rank_sort_key
+from .views import _data_version
 
 BIG_DAYS, MOVER_DAYS = 14, 30
-LATEST, MOVERS, UPSETS, PR_TOP = 12, 5, 4, 5
+LATEST, MOVERS, UPSETS = 12, 5, 4
 
 
 def home(request):
@@ -53,15 +52,11 @@ def _news(today, show_elo):
         won = winners.get(event.id, [])
         event.won_by = people.get(won[0][0]) if len(won) == 1 else None     # some events have no single winner
 
-    seasons = PRSeason.objects.filter(region_code_id=MICHIGAN_REGION_CODE)
-    ranking = seasons.filter(is_active=False, prseasonresult__isnull=False).order_by(
-        F('start_date').desc(nulls_last=True), '-id').first()
-    listed = PRSeasonResult.objects.filter(pr_season=ranking).select_related('player__main_char') if ranking else []
-    listed = sorted((r for r in listed if r.rank.isdigit() and r.rank != '0'), key=_rank_sort_key)
     news = {'event_count': Tournament.objects.count(), 'set_count': Set.objects.count(), 'headline': big, 'recent': recent,
-            'top': top, 'latest': latest, 'ranking': ranking, 'listed': listed[:PR_TOP]}
+            'top': top, 'latest': latest}
     if show_elo:
-        news.update(movers=_movers(), upsets=_upsets(seasons.filter(is_active=True).first()))
+        season = PRSeason.objects.filter(region_code_id=MICHIGAN_REGION_CODE, is_active=True).first()
+        news.update(movers=_movers(), upsets=_upsets(season))
     return news
 
 
