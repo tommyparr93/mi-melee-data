@@ -18,6 +18,7 @@ from .models import MICHIGAN_REGION_CODE, Player, PlayerRating, PRSeason
 from .player_page import FIRST, NO_SERIES, SORTS, Career
 from .site_settings import feature_enabled
 from .views import _completed_pr_results, _pr_rank_label, _replay_set_ids
+from .views_quick_edit import choices
 
 # Tab names used by older pages, so shared links still open the right thing.
 OLD_TABS = {'elo': 'overview', 'tournaments': 'results', 'series': 'results', 'stages': 'characters'}
@@ -87,7 +88,7 @@ def player_page(request, pk):
 
     rating = PlayerRating.objects.select_related('player').filter(pk=player.id).first() if show_elo else None
     context.update(
-        facts=career.facts(), rating=rating,
+        facts=career.facts(), rating=rating, quick=choices(player, user),
         is_new=bool(rating and rating.sets_played < elo.PROVISIONAL_SETS), new_sets=elo.PROVISIONAL_SETS,
         rank=player_board_rank(player.id, rating=rating) if rating else None)
     return _vary(render(request, 'main/ui/player.html', context))

@@ -3,6 +3,10 @@
   .pl { display: grid; grid-template-columns: 280px minmax(0, 1fr); gap: 32px; align-items: start } #pmain { min-width: 0; overflow-anchor: none }
   .prof { position: sticky; top: calc(var(--top-h) + 20px); padding: 8px 0 0 4px } .prof-c { display: flex; align-items: flex-end; gap: 8px }
   .prof h1 { margin-top: 10px; overflow-wrap: anywhere } .prof .sub { margin: 4px 0 0 } .prof .line { margin: 6px 0 0 } .prof .line:empty { display: none }
+  /* staff: fill in a character or set Michigan, here or in the players panel */
+  .quick { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 16px; margin: 6px 0 0; font-size: 14px } .peek .quick { margin: -6px 0 0; padding: 0 24px 12px }
+  .quick > button, .quick summary { min-height: 32px; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; line-height: 32px; cursor: pointer; list-style: none } .quick summary::-webkit-details-marker { display: none } .quick > button:hover, .quick summary:hover { text-decoration: underline }
+  .quick details[open] { flex-basis: 100% } .quick-c { display: grid; grid-template-columns: repeat(auto-fill, minmax(40px, 1fr)); gap: 4px; padding: 4px 0 8px } .quick-c button { display: grid; place-items: center; height: 40px; padding: 0; border: 1px solid var(--line); border-radius: var(--r-s); background: var(--card); cursor: pointer } .quick-c button:hover { background: var(--hover); border-color: var(--accent) }
   .elo { margin-top: 14px; font-size: 38px; font-weight: 720; line-height: 1.1 } .elo small { font-size: 16px; font-weight: 500 }
   .prof dl { margin: 18px 0; border-top: 1px solid var(--field-line) } .prof dl > div { display: flex; justify-content: space-between; align-items: center; gap: 14px; min-height: 42px; padding: 6px 0; border-bottom: 1px solid var(--field-line) } .prof dt { color: var(--muted) } .prof dd { margin: 0; text-align: right; font-weight: 600 } .prof dd .muted { font-weight: 400 }
   .prof-l { display: flex; flex-wrap: wrap; gap: 8px }
@@ -51,6 +55,7 @@
   @media (max-width: 1366px) { .pl { grid-template-columns: 240px minmax(0, 1fr); gap: 24px } .pair { grid-template-columns: minmax(0, 1fr) } .vs-l, .noelo .vs-l { display: none } .vs { grid-template-columns: minmax(0, 1fr) 62px 120px 80px 84px 12px } .noelo .vs { grid-template-columns: minmax(0, 1fr) 62px 120px 12px } }
   @media (max-width: 1280px) { .sr-r { grid-template-columns: 44px minmax(0, 1fr) 92px 40px 52px 76px 84px 12px } .noelo .sr-r { grid-template-columns: 44px minmax(0, 1fr) 92px 40px 52px 76px 12px } .sr-l { display: none } .visits .run-n { display: block } .visits .run-n small { font-size: 14px } }
   @media (max-width: 960px) {
+    .quick > button, .quick summary { min-height: 44px; line-height: 44px } .quick-c { grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)) } .quick-c button { height: 46px }
     .pl { grid-template-columns: minmax(0, 1fr) } .prof { position: relative; top: 0; padding: 0 } .prof .elo { position: absolute; right: 0; top: 0; margin: 0; font-size: 30px } .prof-c { min-height: 48px }
     .prof dl { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px } .prof dl > div { flex-wrap: wrap; gap: 0 10px }
     .tabs { margin-inline: calc(var(--gap) * -1); padding-inline: var(--gap) }

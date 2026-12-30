@@ -27,6 +27,7 @@ from .player_page import Career
 from .records import counts
 from .series import sparkline_points, winners_for
 from .site_settings import feature_enabled
+from .views_quick_edit import choices
 
 PER_PAGE = 20
 
@@ -180,14 +181,14 @@ def players(request):
     })
 
 
-def player_peek(request, pk):
+def player_peek(request, pk, saved=None):
     """The panel beside the players list."""
     player = get_object_or_404(Player.objects.select_related('main_char', 'secondary_char', 'region_code'), pk=pk)
     show_elo = feature_enabled('elo_page', request.user)
     career = Career(player, show_elo)
     rating = PlayerRating.objects.select_related('player').filter(pk=pk).first() if show_elo else None
     return render(request, 'main/ui/_peek_player.html', {
-        'player': player, 'facts': career.facts(), 'runs': career.events[:6], 'show_elo': show_elo, 'rating': rating,
+        'player': player, 'quick': choices(player, request.user, saved), 'facts': career.facts(), 'runs': career.events[:6], 'show_elo': show_elo, 'rating': rating,
         'rank': player_board_rank(pk, rating=rating) if rating else None, 'chart': career.chart() if show_elo else []})
 
 

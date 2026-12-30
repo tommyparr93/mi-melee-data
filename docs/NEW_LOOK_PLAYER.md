@@ -54,3 +54,10 @@ on phones. C is good to look at, but dots pile up for someone who goes every wee
 - Where recorded games came from (replay or start.gg): explaining text.
 - "Expand all" events in the Elo tab: events open one by one, and all are listed under Results.
 - Colours for good and bad stage records: the bar and the percentage say it.
+
+## Quick edits for staff (Tom, 2026-12-29)
+
+- "Add character" (only when they have none) and "Set to Michigan" (only when they are not), under the name here and in the
+  panel on Players. For staff who may change players. Code: `main/views_quick_edit.py`, `_quick_edit.html`.
+- The characters they have played most come first. "Undo" shows right after a change. Each change is in the admin history.
+- It never replaces a character; the Edit button does that.

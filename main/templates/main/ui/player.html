@@ -7,9 +7,7 @@
 {% block content %}
 <div class="pl">
 <aside class="prof" aria-label="{{ player|show_name }} at a glance">
-  {% if player.main_char %}<span class="prof-c">{% include 'main/ui/_char.html' with char=player.main_char big=1 %}{% include 'main/ui/_char.html' with char=player.secondary_char %}</span>{% endif %}
-  <h1>{{ player|show_name }}</h1>
-  <p class="muted sub">{% if player.main_char %}Plays {{ player.main_char.name }}{% if player.secondary_char %} and {{ player.secondary_char.name }}{% endif %}{% endif %}{% if player.region_code %}{% if player.main_char %} · {% endif %}{{ player.region_code.name }}{% endif %}</p>
+  <div id="prof-top">{% include 'main/ui/_player_top.html' %}</div>
   {% if player.main_account %}<p class="line">This is a second account of <a href="{% url 'player_detail' player.main_account_id %}">{{ player.main_account|show_name }}</a>.</p>{% endif %}
   {% if rating %}<div class="elo">{{ rating.rating|floatformat:0 }} <small>Elo</small></div>
   <p class="line">{% if is_new %}New: fewer than {{ new_sets }} rated sets{% elif rank %}<b>#{{ rank }}</b> in Michigan by Elo{% endif %}</p>
