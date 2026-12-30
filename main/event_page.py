@@ -22,7 +22,7 @@ def event_results(tournament_id, placements, show_elo):
     only has sets. Elo keys are None when Elo is hidden or none of their sets were rated.
     """
     people = defaultdict(lambda: {'wins': 0, 'losses': 0, 'has_sets': False, 'before': None, 'after': None,
-                                  'beat': [], 'lost_to': Counter()})
+                                  'lost_to': Counter()})
     upsets = []
     sets = Set.objects.filter(tournament_id=tournament_id).order_by('id').values_list(
         'id', 'player1_id', 'player2_id', 'player1_score', 'player2_score', 'winner_id',
@@ -31,7 +31,7 @@ def event_results(tournament_id, placements, show_elo):
     for set_id, p1, p2, score1, score2, winner, b1, a1, b2, a2, expected in sets:
         counted = counts(score1, score2, winner, p1, p2)
         rated = show_elo and b1 is not None
-        for me, other, before, after, other_before in ((p1, p2, b1, a1, b2), (p2, p1, b2, a2, b1)):
+        for me, other, before, after in ((p1, p2, b1, a1), (p2, p1, b2, a2)):
             if me is None:
                 continue
             person = people[me]
@@ -44,8 +44,6 @@ def event_results(tournament_id, placements, show_elo):
                 continue
             if winner == me:
                 person['wins'] += 1
-                if other:
-                    person['beat'].append((other_before if rated else None, other))
             else:
                 person['losses'] += 1
                 if other:
@@ -62,13 +60,6 @@ def event_results(tournament_id, placements, show_elo):
 
     players = {p.id: p for p in Player.objects.filter(
         id__in=set(people) | set(placements)).select_related('main_char')}
-    last = 10 ** 6
-
-    def best_win(person):
-        """The strongest player they beat: by Elo, or by place when there is no Elo."""
-        beaten = [(elo_before or 0, -(placements.get(other) or last), other) for elo_before, other in person['beat']]
-        return players.get(max(beaten)[2]) if beaten else None
-
     rows = []
     for player_id, player in players.items():
         person, place = people[player_id], placements.get(player_id)
@@ -78,7 +69,6 @@ def event_results(tournament_id, placements, show_elo):
             'wins': person['wins'], 'losses': person['losses'], 'has_sets': person['has_sets'],
             'is_michigan': player.region_code_id == MICHIGAN_REGION_CODE,
             'before': before, 'after': after, 'delta': None if before is None else after - before,
-            'best_win': best_win(person),
             'lost_to': [{'player': players[other], 'times': times}
                         for other, times in person['lost_to'].items() if other in players],
         })

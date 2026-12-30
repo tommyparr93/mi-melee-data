@@ -13,19 +13,19 @@
   .pod-e { display: flex; flex-direction: column; align-items: flex-end; gap: 5px } .pod-e small { white-space: nowrap }
   .pod-s { order: 1; grid-column: 1 / -1; overflow: hidden } .pod-s h3 { padding: 20px var(--pad) 12px }
 
-  /* place, player, best win, lost to, sets, Elo, change, arrow */
-  .run, .cols { --c: 52px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 52px 124px 84px 12px; display: grid; grid-template-columns: var(--c); gap: 14px; align-items: center }
+  /* place, player, lost to, sets, Elo, change, arrow */
+  .run, .cols { --c: 52px minmax(0, 1.2fr) minmax(0, 1fr) 52px 124px 84px 12px; display: grid; grid-template-columns: var(--c); gap: 14px; align-items: center }
   .run { position: relative; padding: 14px var(--pad); border-top: 1px solid var(--line); font-size: 17px } .cols { padding: 14px var(--pad) 10px; color: var(--muted); font-size: 14px }
   .cols + .run { border-top: 0 }
   .run:has(.hit):hover { background: var(--hover) } .run:has([aria-expanded=true]) { background: var(--accent-soft) }
   .run:has(.hit)::after { content: ""; grid-column: -2; width: 8px; height: 8px; border: solid var(--muted); border-width: 0 2px 2px 0; rotate: 45deg; translate: 0 -2px } .run:has([aria-expanded=true])::after { rotate: 225deg; translate: 0 2px }
   .run-n { display: flex; align-items: center; gap: 8px; min-width: 0 } .run-n > a { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600 }
-  .bw, .lt2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px } .run .bw, .run .lt2 { color: var(--muted) }
+  .lt2 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px } .run .lt2 { color: var(--muted) }
   .run-w, .run-ft, .run-d { text-align: right; white-space: nowrap } .run-w, .run-ft { color: var(--muted) } .run-ft { font-size: 15px }
   .rows .run-sets { border-bottom: 10px solid var(--sunk) }
-  .noelo .run, .noelo .cols { --c: 52px minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 52px 12px }
-  .noplace .run-p { visibility: hidden; width: 0 } .noplace .run, .noplace .cols { grid-template-columns: 0 minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 52px 124px 84px 12px; column-gap: 14px }
-  .noplace.noelo .run, .noplace.noelo .cols { grid-template-columns: 0 minmax(0, 1.2fr) minmax(0, 1fr) minmax(0, 1fr) 52px 12px }
+  .noelo .run, .noelo .cols { --c: 52px minmax(0, 1.2fr) minmax(0, 1fr) 52px 12px }
+  .noplace .run-p { visibility: hidden; width: 0 } .noplace .run, .noplace .cols { grid-template-columns: 0 minmax(0, 1.2fr) minmax(0, 1fr) 52px 124px 84px 12px; column-gap: 14px }
+  .noplace.noelo .run, .noplace.noelo .cols { grid-template-columns: 0 minmax(0, 1.2fr) minmax(0, 1fr) 52px 12px }
 
   .two { display: grid; grid-template-columns: 1fr 1fr; gap: 28px }
   .li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 3px 16px; align-items: center; padding: 16px var(--pad); border-top: 1px solid var(--line) }
@@ -35,10 +35,10 @@
   .duel { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; justify-items: center; gap: 2px 8px; padding: 20px 14px 16px; color: var(--ink); text-align: center } .duel:hover { background: var(--hover); text-decoration: none }
   .duel .sc { font-size: 26px; font-weight: 750; letter-spacing: -.02em } .duel .nm { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500 } .duel .nm.w { font-weight: 700 } .duel small { grid-column: 1 / -1; margin-top: 6px }
 
-  /* Best win, Lost to and three cards in a row need a wide screen: between 1280 and 1500 they overlap. */
+  /* Lost to and three cards in a row need a wide screen: between 1280 and 1500 they overlap. */
   @media (max-width: 1499px) {
     .podium { grid-template-columns: 1fr 1fr } .pod[data-pl="1"] { grid-column: 1 / -1 }
-    .bw, .lt2 { display: none }
+    .lt2 { display: none }
     .run, .cols { --c: 52px minmax(0, 1fr) 60px 130px 92px 12px } .noelo .run, .noelo .cols { --c: 52px minmax(0, 1fr) 60px 12px }
     .noplace .run, .noplace .cols { grid-template-columns: 0 minmax(0, 1fr) 60px 130px 92px 12px } .noplace.noelo .run, .noplace.noelo .cols { grid-template-columns: 0 minmax(0, 1fr) 60px 12px }
   }
